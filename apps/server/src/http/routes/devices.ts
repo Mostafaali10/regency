@@ -1,4 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
+import type { Database } from '../../db/client.js';
+import { requireSession } from './auth.js';
 
 /**
  * Devices the signed-in account owns or shares.
@@ -9,10 +11,17 @@ import type { FastifyPluginAsync } from 'fastify';
  *
  * Answer 404 for a device the caller cannot reach, never 403: a 403 confirms the resource
  * exists and turns the endpoint into a device-existence oracle.
- *
- * TODO(regency): require a session on this route once sign-in exists. Until then the route
- * returns no data at all, which is the only safe answer without an authenticated caller.
  */
-export const deviceRoutes: FastifyPluginAsync = async (app) => {
-  app.get('/api/devices', async () => []);
+export const deviceRoutes: FastifyPluginAsync<{ database?: Database }> = async (app, options) => {
+  app.get('/api/devices', async (request, reply) => {
+    if (!options.database) {
+      return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
+    }
+
+    const session = await requireSession(options.database, request.headers.cookie, new Date());
+    if (!session) {
+      return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
+    }
+    return [];
+  });
 };

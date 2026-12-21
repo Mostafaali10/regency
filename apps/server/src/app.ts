@@ -1,9 +1,11 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import type { Config } from './lib/config.js';
+import type { Database } from './db/client.js';
 import { healthRoutes } from './http/routes/health.js';
 import { deviceRoutes } from './http/routes/devices.js';
 import { registerMcpRoute } from './mcp/server.js';
+import { authRoutes, type GoogleOAuth } from './http/routes/auth.js';
 
 /**
  * Builds the HTTP app without listening, so tests can inject requests.
@@ -12,6 +14,8 @@ import { registerMcpRoute } from './mcp/server.js';
 export type AppDependencies = {
   /** One pooled database probe owned by the process. Required: see health.ts. */
   checkDatabase: () => Promise<boolean>;
+  database?: Database;
+  googleOAuth?: GoogleOAuth;
 };
 
 export async function buildApp(
@@ -30,7 +34,16 @@ export async function buildApp(
   });
 
   await app.register(healthRoutes, { checkDatabase: dependencies.checkDatabase });
-  await app.register(deviceRoutes);
+  if (dependencies.database) {
+    await app.register(authRoutes, {
+      config,
+      database: dependencies.database,
+      googleOAuth: dependencies.googleOAuth,
+    });
+    await app.register(deviceRoutes, { database: dependencies.database });
+  } else {
+    await app.register(deviceRoutes);
+  }
   await registerMcpRoute(app);
 
   return app;

@@ -13,7 +13,9 @@ executed).
 | `apps/server` boot | implemented | Fastify starts, graceful shutdown closes the channel and the pool |
 | `GET /api/health`, `GET /health` | implemented | `200 {ok, version}`; 4 vitest cases in `apps/server/test/health.test.ts` |
 | `GET /api/health/ready` | implemented | 200 when the pooled probe answers, 503 when it does not; probe injected, one pool per process |
-| `GET /api/devices` | stub | Returns `[]` with a TODO; no account scoping yet |
+| `GET /api/devices` | stub | Requires a valid P1 session, returns `[]`; account-scoped device data remains P2 |
+| P1 Google sign-in | implemented | Server-side authorization-code flow, signed state cookie, invite allowlist, opaque hashed sessions; 7 Vitest P1 cases pass against PostgreSQL |
+| P1 session management | implemented | 30-day absolute expiry, 24-hour idle expiry, sign-out, revoke-all, Secure/HttpOnly/SameSite/Lax cookies |
 | Agent WebSocket channel | stub | Handshake, nonce challenge and request plumbing exist; auth rejects every connection until P2 |
 | `POST /mcp` | stub | Returns 501 with a TODO; transport wiring is P3 |
 | OAuth discovery | not started | `/.well-known` routes are proxied by Caddy but not served yet |

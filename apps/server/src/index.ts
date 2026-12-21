@@ -8,7 +8,10 @@ const config = loadConfig();
 // One pool for the process: the readiness probe and every future query share it.
 const database = createDb(config.DATABASE_URL);
 
-const app = await buildApp(config, { checkDatabase: () => database.ping() });
+const app = await buildApp(config, {
+  checkDatabase: () => database.ping(),
+  database: database.db,
+});
 
 // The agent dials out to /agent-ws and holds the connection open. No inbound port
 // is ever opened on a user machine.

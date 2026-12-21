@@ -64,6 +64,7 @@ export const sessions = pgTable(
     tokenHash: bytea('token_hash').notNull(),
     ua: text('ua'),
     ip: inet('ip'),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
   },
@@ -71,6 +72,14 @@ export const sessions = pgTable(
     uniqueIndex('uq_sessions_token_hash').on(table.tokenHash),
     index('idx_sessions_account_expires').on(table.accountId, table.expiresAt),
   ],
+);
+
+export const invitedEmails = pgTable(
+  'invited_emails',
+  {
+    emailHash: text('email_hash').primaryKey(),
+    invitedAt: timestamp('invited_at', { withTimezone: true }).notNull().defaultNow(),
+  },
 );
 
 export const devices = pgTable(
