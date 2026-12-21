@@ -5,6 +5,7 @@ import type { Config } from './lib/config.js';
 import { healthRoutes } from './http/routes/health.js';
 import { deviceRoutes } from './http/routes/devices.js';
 import { registerMcpRoute } from './mcp/server.js';
+import type { AgentChannel } from './ws/channel.js';
 import { authRoutes, type GoogleOAuth } from './http/routes/auth.js';
 import { pairingRoutes } from './http/routes/pairing.js';
 
@@ -24,6 +25,11 @@ export type AppDependencies = {
    */
   database: Database;
   googleOAuth?: GoogleOAuth;
+  /**
+   * The agent channel, once src/index.ts has attached it. A getter rather than the channel
+   * itself because the channel needs app.server, which only exists after buildApp returns.
+   */
+  getChannel?: () => AgentChannel | null;
 };
 
 export async function buildApp(
@@ -114,7 +120,11 @@ export async function buildApp(
     database: dependencies.database,
     googleOAuth: dependencies.googleOAuth,
   });
-  await registerMcpRoute(app);
+  await registerMcpRoute(app, {
+    config,
+    database: dependencies.database,
+    getChannel: dependencies.getChannel ?? (() => null),
+  });
 
   return app;
 }

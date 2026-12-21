@@ -8,14 +8,18 @@ const config = loadConfig();
 // One pool for the process: the readiness probe and every future query share it.
 const database = createDb(config.DATABASE_URL);
 
+// The channel is attached below, after app.server exists; the MCP route reads it through this.
+let channel: ReturnType<typeof attachAgentChannel> | null = null;
+
 const app = await buildApp(config, {
   checkDatabase: () => database.ping(),
   database: database.db,
+  getChannel: () => channel,
 });
 
 // The agent dials out to /agent-ws and holds the connection open. No inbound port
 // is ever opened on a user machine.
-const channel = attachAgentChannel(app.server, { log: app.log, database: database.db });
+channel = attachAgentChannel(app.server, { log: app.log, database: database.db });
 
 await app.listen({ port: config.PORT, host: config.HOST });
 
@@ -30,7 +34,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
 
   // Stop accepting connections, drop agent sockets, then close the pool. A dropped channel
   // fails closed on the device side: results are never replayed.
-  channel.close();
+  channel?.close();
   await app.close();
   await database.close();
   process.exit(0);

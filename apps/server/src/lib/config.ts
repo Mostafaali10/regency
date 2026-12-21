@@ -28,6 +28,13 @@ const EnvSchema = z.object({
    * Behind Caddy every request arrives from the proxy. Without this, request.ip is the proxy's
    * address and the session audit trail records the same useless value for everyone.
    */
+  /**
+   * The single test token the MCP endpoint accepts, and the device it acts on. This is not OAuth:
+   * it is the smallest thing that lets a real tool call be made end to end before the
+   * authorization server exists (D16). Unset means the endpoint answers 501.
+   */
+  MCP_TEST_TOKEN: z.string().min(16).optional(),
+  MCP_TEST_DEVICE_ID: z.string().uuid().optional(),
   TRUST_PROXY: z
     .enum(['true', 'false'])
     .default('false')
