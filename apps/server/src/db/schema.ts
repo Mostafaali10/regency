@@ -38,7 +38,11 @@ export const accounts = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     googleSub: text('google_sub').notNull(),
-    /** Plain text today. Encrypt at rest with the deployment key in P1. Never queried directly. */
+    /**
+     * Ciphertext (lib/field-crypto.ts, AES-256-GCM, `v1:iv:tag:data`). Never read directly and
+     * never searched: lookups go through emailHash. Losing EMAIL_ENCRYPTION_KEY makes this
+     * column unreadable, so the key belongs with the backups.
+     */
     email: text('email').notNull(),
     /** SHA-256 of the normalised address, for lookup and uniqueness. */
     emailHash: text('email_hash').notNull(),

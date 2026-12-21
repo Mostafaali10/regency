@@ -382,10 +382,11 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
       .onConflictDoUpdate({
         target: accounts.googleSub,
         set: {
+          // status is deliberately not here: signing in must never lift a suspension or a
+          // disablement. The check below refuses instead.
           email: encryptField(normalizedEmail, config.EMAIL_ENCRYPTION_KEY),
           emailHash: hashEmail(normalizedEmail),
           name: identity.name,
-          status: 'active',
         },
       })
       .returning();
@@ -402,6 +403,13 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
     const account = accountRows[0];
     if (!account) {
       return reply.code(500).send({ code: 'E_INTERNAL', message: 'Sign-in could not be completed.' });
+    }
+
+    if (account.status !== 'active') {
+      return reply.code(403).send({
+        code: 'E_ACCOUNT_INACTIVE',
+        message: 'This account is not active.',
+      });
     }
 
     // Other sessions of this account are left alone: the plan revokes on sign-out and on a

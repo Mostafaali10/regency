@@ -449,6 +449,44 @@ describe('P1 Google sign-in', () => {
     expect(after.length).toBe(before.length + 1);
   });
 
+  it('refuses a suspended account and does not quietly reactivate it', async () => {
+    const row = await database.db
+      .select()
+      .from(accounts)
+      .where(eq(accounts.googleSub, 'google-test-user'))
+      .limit(1);
+    expect(row).toHaveLength(1);
+    await database.db
+      .update(accounts)
+      .set({ status: 'suspended' })
+      .where(eq(accounts.id, row[0].id));
+
+    const start = await app.inject({ method: 'GET', url: '/api/auth/google' });
+    const state = new URL(start.headers.location as string).searchParams.get('state')!;
+    const callback = await app.inject({
+      method: 'GET',
+      url: `/api/auth/google/callback?code=test-code&state=${encodeURIComponent(state)}`,
+      headers: { cookie: cookieHeader(start.headers['set-cookie'], 'oauth_state') },
+    });
+    expect(callback.statusCode, callback.body).toBe(403);
+    expect(callback.json()).toEqual({
+      code: 'E_ACCOUNT_INACTIVE',
+      message: 'This account is not active.',
+    });
+    const cookies = callback.headers['set-cookie']?.toString() ?? '';
+    expect(cookies).not.toContain('regency_session=');
+
+    const after = await database.db
+      .select()
+      .from(accounts)
+      .where(eq(accounts.id, row[0].id))
+      .limit(1);
+    expect(after[0].status).toBe('suspended');
+
+    // leave the fixture as the other tests expect it
+    await database.db.update(accounts).set({ status: 'active' }).where(eq(accounts.id, row[0].id));
+  });
+
   it('rejects idle-expired and absolute-expired sessions', async () => {
     const row = await database.db
       .select()
