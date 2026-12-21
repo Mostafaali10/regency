@@ -51,11 +51,12 @@ export async function buildApp(
    * agent and any other non-browser client authenticate without ambient cookies, so it is
    * allowed. Rejecting those would break P2's device endpoints for no security gain.
    */
+  const allowedOrigins = new Set([config.PUBLIC_BASE_URL, ...config.ALLOWED_ORIGINS]);
+
   app.addHook('onRequest', async (request, reply) => {
     if (!WRITE_METHODS.has(request.method)) {
       return;
     }
-    const expected = config.PUBLIC_BASE_URL;
     const origin = request.headers.origin;
     const referer = request.headers.referer;
     let claimed: string | undefined;
@@ -71,7 +72,7 @@ export async function buildApp(
     if (claimed === undefined) {
       return;
     }
-    if (claimed !== expected) {
+    if (!allowedOrigins.has(claimed)) {
       return reply.code(403).send({
         code: 'E_BAD_ORIGIN',
         message: 'Request origin is not allowed.',

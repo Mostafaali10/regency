@@ -12,6 +12,8 @@ const config = loadConfig({
   GOOGLE_CLIENT_SECRET: 'test-client-secret',
   PUBLIC_BASE_URL: 'http://localhost:3000',
   MCP_BASE_URL: 'http://localhost:3001',
+  // The development dashboard is a second allowed origin; production has one host and none.
+  ALLOWED_ORIGINS: 'http://localhost:3001',
   LOG_LEVEL: 'silent',
 });
 
@@ -87,6 +89,20 @@ describe('requests that used to break the server', () => {
       headers: { referer: 'http://localhost:3000/dashboard' },
     });
     expect(referer.statusCode, referer.body).toBe(401);
+  });
+
+  it('accepts a write from an origin listed in ALLOWED_ORIGINS', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/signout',
+      headers: { origin: 'http://localhost:3001' },
+    });
+    // Past the origin gate: the route's own 401, not E_BAD_ORIGIN.
+    expect(response.statusCode, response.body).toBe(401);
+    expect(response.json()).toEqual({
+      code: 'E_UNAUTHENTICATED',
+      message: 'Sign-in required.',
+    });
   });
 
   it('does not answer a GET differently for a foreign origin', async () => {

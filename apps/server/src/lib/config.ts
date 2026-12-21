@@ -32,6 +32,20 @@ const EnvSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+  /**
+   * Further origins allowed to make write requests, comma separated. In development the
+   * dashboard runs on :3000 while the API runs on :3001, so the browser's Origin is not
+   * PUBLIC_BASE_URL; in production one host serves both and this stays empty.
+   */
+  ALLOWED_ORIGINS: z
+    .string()
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+    ),
 });
 
 export type Config = z.infer<typeof EnvSchema> & { version: string };
