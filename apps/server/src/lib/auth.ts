@@ -1,0 +1,61 @@
+import { betterAuth } from 'better-auth';
+import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { jwt } from 'better-auth/plugins';
+import { mcp } from '@better-auth/mcp';
+import type { BetterAuthPlugin } from 'better-auth';
+import type { Database } from '../db/client.js';
+import type { Config } from './config.js';
+
+/**
+ * The options both the running server and the schema generator read.
+ *
+ * Split out so a script can ask for the table definitions without opening a pool: the generator
+ * calls getSchema(authOptions(config)) and writes the drizzle tables from the answer, which is
+ * the only way the committed schema and the library cannot drift apart.
+ *
+ * D18: better-auth owns sign-in and the OAuth 2.1 endpoints. Its `user.email` holds the address
+ * in clear, because it looks users up by that column's value; the encrypted copy stays in
+ * `accounts` and `email_hash` stays the key this product's own queries use.
+ */
+export function authOptions(config: Config) {
+  return {
+    baseURL: config.PUBLIC_BASE_URL,
+    secret: config.SESSION_SECRET,
+    socialProviders: {
+      google: {
+        clientId: config.GOOGLE_CLIENT_ID,
+        clientSecret: config.GOOGLE_CLIENT_SECRET,
+      },
+    },
+    /**
+     * The JWT plugin's own /token route would hand out a session JWT that a resource server
+     * could mistake for an access token. The MCP plugin needs the plugin's signing key and its
+     * /jwks endpoint, not that route, so it is switched off.
+     */
+    disabledPaths: ['/token'],
+    /**
+     * The cast is a version skew, not a design choice: @better-auth/mcp 1.7.31 types its plugin
+     * against a different copy of the core plugin type than better-auth 1.7.31 exports, so the
+     * two refuse to be the same array. Both packages are pinned to 1.7.31 and their own tests
+     * cover the pairing; this only tells the compiler what the runtime already accepts.
+     */
+    plugins: [
+      jwt({ disableSettingJwtHeader: true }),
+      mcp({
+        loginPage: '/signin',
+        consentPage: '/consent',
+        resource: `${config.MCP_BASE_URL}/mcp`,
+      }),
+    ] as unknown as BetterAuthPlugin[],
+  };
+}
+
+/** The instance the server uses. One per process. */
+export function createAuth(config: Config, database: Database) {
+  return betterAuth({
+    ...authOptions(config),
+    database: drizzleAdapter(database, { provider: 'pg' }),
+  });
+}
+
+export type Auth = ReturnType<typeof createAuth>;
