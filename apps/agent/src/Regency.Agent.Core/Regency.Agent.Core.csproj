@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Regency.Agent.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Regency.Agent.Journal\Regency.Agent.Journal.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,63 @@
+import { afterAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { loadConfig } from '../src/lib/config.js';
+
+const config = loadConfig({
+  NODE_ENV: 'test',
+  DATABASE_URL: 'postgres://regency:test@localhost:5432/regency_test',
+  SESSION_SECRET: 'test-session-secret-000000000000000000',
+  GOOGLE_CLIENT_ID: 'test-client-id',
+  GOOGLE_CLIENT_SECRET: 'test-client-secret',
+  PUBLIC_BASE_URL: 'http://localhost:3000',
+  MCP_BASE_URL: 'http://localhost:3001',
+  LOG_LEVEL: 'silent',
+});
+
+const app = await buildApp(config, {
+  checkDatabase: async () => true,
+});
+
+afterAll(async () => {
+  await app.close();
+});
+
+describe('GET /api/health', () => {
+  it('answers 200 with ok and a version', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/health' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ok: true, version: expect.any(String) });
+  });
+
+  it('exposes the P0 health alias', async () => {
+    const response = await app.inject({ method: 'GET', url: '/health' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ok: true, version: expect.any(String) });
+  });
+
+  it('reports database readiness', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/health/ready' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ok: true, version: expect.any(String), database: 'connected' });
+  });
+
+  it('returns 503 when database readiness fails', async () => {
+    const unavailableApp = await buildApp(config, {
+      checkDatabase: async () => false,
+    });
+
+    try {
+      const response = await unavailableApp.inject({ method: 'GET', url: '/api/health/ready' });
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toEqual({
+        ok: false,
+        version: expect.any(String),
+        database: 'disconnected',
+      });
+    } finally {
+      await unavailableApp.close();
+    }
+  });
+});

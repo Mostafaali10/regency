@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Regency.PrivilegedService</RootNamespace>
+    <AssemblyName>Regency.PrivilegedService</AssemblyName>
+  </PropertyGroup>
+</Project>

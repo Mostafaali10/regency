@@ -1,0 +1,39 @@
+# Regency reverse proxy.
+# One host: the Next.js site at /, the Fastify service behind /api, /mcp and /agent-ws.
+# Certificates are issued and renewed automatically by Caddy.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$REGENCY_HOST:localhost} {
+	encode zstd gzip
+
+	handle /health {
+		reverse_proxy server:3001
+	}
+
+	# REST API used by the dashboard.
+	handle /api/* {
+		reverse_proxy server:3001
+	}
+
+	# The MCP endpoint AI clients connect to. OAuth discovery lives under /.well-known.
+	handle /mcp* {
+		reverse_proxy server:3001
+	}
+
+	handle /.well-known/* {
+		reverse_proxy server:3001
+	}
+
+	# The agent dials out to this WebSocket and holds it open.
+	handle /agent-ws {
+		reverse_proxy server:3001
+	}
+
+	# Everything else is the website.
+	handle {
+		reverse_proxy web:3000
+	}
+}

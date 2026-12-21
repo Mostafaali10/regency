@@ -1,0 +1,251 @@
+import { sql } from 'drizzle-orm';
+import {
+  customType,
+  index,
+  inet,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+/**
+ * Appendix A of the plan, one table per row. Column names match the plan; index names are
+ * spelled out here because the plan lists each index's columns and predicate, not its name.
+ *
+ * Two rules that shape this file:
+ *  - Only hashes are stored for anything that acts as a credential (session tokens, OAuth
+ *    tokens, pairing codes). A stolen backup must not be enough to impersonate a session.
+ *  - `email` is encrypted at rest; `email_hash` is what lookups use.
+ */
+
+/** Postgres bytea, which drizzle has no first-class column for. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return 'bytea';
+  },
+});
+
+export const accounts = pgTable(
+  'accounts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    googleSub: text('google_sub').notNull(),
+    /** Encrypted at rest with the deployment key. Never queried directly. */
+    email: text('email').notNull(),
+    /** SHA-256 of the normalised address, for lookup and uniqueness. */
+    emailHash: text('email_hash').notNull(),
+    name: text('name').notNull(),
+    status: text('status').notNull().default('active'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('uq_accounts_google_sub').on(table.googleSub),
+    uniqueIndex('uq_accounts_email_hash').on(table.emailHash),
+  ],
+);
+
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    /** SHA-256 of the session token. The token itself is never stored. */
+    tokenHash: bytea('token_hash').notNull(),
+    ua: text('ua'),
+    ip: inet('ip'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('uq_sessions_token_hash').on(table.tokenHash),
+    index('idx_sessions_account_expires').on(table.accountId, table.expiresAt),
+  ],
+);
+
+export const devices = pgTable(
+  'devices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** Ed25519 public key. Public keys are stored as-is, never encrypted. */
+    publicKey: bytea('public_key').notNull(),
+    keyAlg: text('key_alg').notNull().default('ed25519'),
+    status: text('status').notNull().default('pending'),
+    lastSeen: timestamp('last_seen', { withTimezone: true }),
+    agentVersion: text('agent_version'),
+    runtimeVersion: text('runtime_version'),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('idx_devices_account_active')
+      .on(table.accountId)
+      .where(sql`${table.status} = 'active'`),
+    index('idx_devices_last_seen').on(table.lastSeen),
+  ],
+);
+
+/** Which accounts may use a device, and with what scope. Composite primary key. */
+export const deviceAccounts = pgTable(
+  'device_accounts',
+  {
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    role: text('role').notNull().default('owner'),
+    scope: text('scope').array().notNull().default(sql`ARRAY[]::text[]`),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.deviceId, table.accountId] }),
+    index('idx_device_accounts_account').on(table.accountId),
+  ],
+);
+
+/** A pairing attempt. Holds no secret: the link is confirmed on the device itself. */
+export const pairingRequests = pgTable(
+  'pairing_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    publicKey: bytea('public_key').notNull(),
+    status: text('status').notNull().default('pending'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('idx_pairing_requests_device_status').on(table.deviceId, table.status),
+    index('idx_pairing_requests_expires').on(table.expiresAt),
+  ],
+);
+
+export const oauthClients = pgTable('oauth_clients', {
+  clientId: text('client_id').primaryKey(),
+  name: text('name').notNull(),
+  redirectUris: text('redirect_uris').array().notNull(),
+  grantTypes: text('grant_types').array().notNull(),
+  authMethod: text('auth_method').notNull(),
+  metadata: jsonb('metadata'),
+});
+
+export const oauthTokens = pgTable(
+  'oauth_tokens',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => oauthClients.clientId, { onDelete: 'cascade' }),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    deviceId: uuid('device_id').references(() => devices.id, { onDelete: 'cascade' }),
+    accessHash: bytea('access_hash').notNull(),
+    refreshHash: bytea('refresh_hash'),
+    familyId: uuid('family_id').notNull(),
+    rotatedFrom: uuid('rotated_from'),
+    scope: text('scope').array().notNull(),
+    aud: text('aud').notNull(),
+    accessExpiresAt: timestamp('access_expires_at', { withTimezone: true }).notNull(),
+    refreshExpiresAt: timestamp('refresh_expires_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('uq_oauth_tokens_access_hash').on(table.accessHash),
+    index('idx_oauth_tokens_family').on(table.familyId),
+    index('idx_oauth_tokens_account_client').on(table.accountId, table.clientId),
+  ],
+);
+
+/** One row per tool call: metadata only. Arguments are stored as a shape, never as values. */
+export const toolCalls = pgTable(
+  'tool_calls',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    tool: text('tool').notNull(),
+    /** Names and types only, no values: a path or a file body never lands in the database. */
+    argsShape: jsonb('args_shape'),
+    argsHash: bytea('args_hash'),
+    decision: text('decision'),
+    outcome: text('outcome'),
+    durationMs: integer('duration_ms'),
+    errorCode: text('error_code'),
+    /** Client-supplied idempotency key; the device journal uses the same value. */
+    idempotencyKey: text('idempotency_key'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('uq_tool_calls_account_idempotency')
+      .on(table.accountId, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} is not null`),
+    index('idx_tool_calls_device_created').on(table.deviceId, table.createdAt),
+  ],
+);
+
+/**
+ * A device-local approval. The plan's appendix A calls this table `confirmations`; it is
+ * renamed here to match the approval vocabulary the rest of the repo uses.
+ */
+export const approvals = pgTable(
+  'approvals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    toolCallId: uuid('tool_call_id')
+      .notNull()
+      .references(() => toolCalls.id, { onDelete: 'cascade' }),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    sessionId: uuid('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    decision: text('decision'),
+  },
+  (table) => [index('idx_approvals_expires').on(table.expiresAt).where(sql`${table.consumedAt} is null`)],
+);
+
+/** Everything that happened, for the user and for an incident review. Meta is redacted. */
+export const auditEvents = pgTable(
+  'audit_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    accountId: uuid('account_id').references(() => accounts.id, { onDelete: 'cascade' }),
+    actor: text('actor').notNull(),
+    action: text('action').notNull(),
+    subjectType: text('subject_type').notNull(),
+    subjectId: uuid('subject_id'),
+    ip: inet('ip'),
+    meta: jsonb('meta'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_audit_events_account_created').on(table.accountId, table.createdAt),
+    index('idx_audit_events_action_created').on(table.action, table.createdAt),
+  ],
+);

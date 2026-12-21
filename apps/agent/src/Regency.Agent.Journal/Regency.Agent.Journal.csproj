@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Regency.Agent.Journal</RootNamespace>
+  </PropertyGroup>
+</Project>

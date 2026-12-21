@@ -1,0 +1,44 @@
+export default function LandingPage() {
+  return (
+    <main>
+      <h1>Regency</h1>
+      <p className="muted">
+        Regency lets your own AI client work on your Windows PC. You install a small agent, you
+        connect the client, and the AI decides what to do. Regency only carries the action out.
+      </p>
+
+      <h2>Three guarantees</h2>
+
+      <div className="panel">
+        <strong>1. Approval happens on your device.</strong>
+        <p className="muted">
+          Every write, delete, command or privileged action needs an approval produced at the
+          machine. A stolen session cannot produce one.
+        </p>
+      </div>
+
+      <div className="panel">
+        <strong>2. Your content stays on your machine.</strong>
+        <p className="muted">
+          The server keeps metadata: which tool ran, when, and what you decided. Not file
+          contents, not command output, not screenshots.
+        </p>
+      </div>
+
+      <div className="panel">
+        <strong>3. The limits are enforced on the device.</strong>
+        <p className="muted">
+          Allowed folders, scopes and the device key are checked by the agent itself, not only
+          by the server. A compromised server still cannot read your disk.
+        </p>
+      </div>
+
+      <p>
+        <a className="button" href="/signin">
+          Sign in
+        </a>
+      </p>
+      <p className="muted">The beta is invite-only while the device path is being proven.</p>
+    </main>
+  );
+}
