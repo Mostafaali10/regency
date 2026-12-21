@@ -11,7 +11,15 @@ public enum ChannelState
     Disconnected,
     Connecting,
     Connected,
+    /// <summary>The server refused this device: it was revoked, or it is no longer active.</summary>
     Unpaired,
+}
+
+/// <summary>How a connection attempt ended when it ended without an error.</summary>
+internal enum ConnectionOutcome
+{
+    Closed,
+    Refused,
 }
 
 /// <summary>
@@ -71,7 +79,15 @@ public sealed class AgentChannelClient : IAsyncDisposable
             try
             {
                 _onState(ChannelState.Connecting, "Connecting");
-                await ConnectOnceAsync(cancellationToken).ConfigureAwait(false);
+                var outcome = await ConnectOnceAsync(cancellationToken).ConfigureAwait(false);
+                if (outcome == ConnectionOutcome.Refused)
+                {
+                    // The server said no: this device is revoked, or no longer active. Retrying
+                    // forever leaves the tray flickering between Connecting and Offline and never
+                    // fixes itself. Stop, say so, and let the person link again.
+                    _onState(ChannelState.Unpaired, "This PC is no longer linked");
+                    return;
+                }
                 attempt = 0;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -124,7 +140,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
         _socket = null;
     }
 
-    private async Task ConnectOnceAsync(CancellationToken cancellationToken)
+    private async Task<ConnectionOutcome> ConnectOnceAsync(CancellationToken cancellationToken)
     {
         using var socket = new ClientWebSocket();
         _socket = socket;
@@ -164,7 +180,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
                     result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellationToken).ConfigureAwait(false);
                     if (result.MessageType == WebSocketMessageType.Close)
                     {
-                        return;
+                        return IsRefusal(socket.CloseStatus) ? ConnectionOutcome.Refused : ConnectionOutcome.Closed;
                     }
                     received.AddRange(buffer.AsSpan(0, result.Count).ToArray());
                 }
@@ -179,7 +195,16 @@ public sealed class AgentChannelClient : IAsyncDisposable
             await Task.WhenAny(heartbeatTask, Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None)).ConfigureAwait(false);
             _socket = null;
         }
+
+        return ConnectionOutcome.Closed;
     }
+
+    /// <summary>
+    /// The close codes the server uses to refuse a device: 4401 when authentication fails and
+    /// 4403 when the device was revoked. Both mean "do not come back with this identity".
+    /// </summary>
+    private static bool IsRefusal(WebSocketCloseStatus? status) =>
+        status is { } code && ((int)code == 4401 || (int)code == 4403);
 
     private async Task HandleMessageAsync(ClientWebSocket socket, byte[] message, CancellationToken cancellationToken)
     {
