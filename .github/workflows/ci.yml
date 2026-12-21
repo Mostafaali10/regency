@@ -12,7 +12,10 @@ concurrency:
 jobs:
   node:
     name: node
-    runs-on: ubuntu-latest
+    # Pinned: the runner's default PostgreSQL client tools have to match the 16 server below.
+    # On a floating image the client moved to 17 and pg_restore started emitting
+    # `SET transaction_timeout`, which a 16 server rejects.
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16-alpine
@@ -38,6 +41,13 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+
+      - name: PostgreSQL 16 client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/16/bin/pg_dump --version
 
       - name: Install
         run: pnpm install --frozen-lockfile

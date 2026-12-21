@@ -18,7 +18,7 @@ executed).
 | `POST /mcp` | stub | Returns 501 with a TODO; transport wiring is P3 |
 | OAuth discovery | not started | `/.well-known` routes are proxied by Caddy but not served yet |
 | Database schema | implemented (DDL only) | Tables and indexes in `src/db/schema.ts`; **no migrations yet** |
-| Database connection | unverified | No PostgreSQL has been reachable in this environment |
+| Database connection | implemented | Verified in CI on 2026-12-21: `SELECT 1` against the `postgres:16-alpine` service answered |
 | `apps/web` | stub | Landing, sign-in, dashboard and connect pages render with TODOs; `next build` passes |
 | Windows agent (`.NET 10`) | stub | Hosts and builds; no WebSocket client, no pairing, no tray |
 | `ActionJournal` | implemented | Reserve/commit/fail/query with fsync; 5 xunit tests pass |
@@ -27,8 +27,8 @@ executed).
 | Docker Compose + Caddy | unverified | Written, never started: no Docker on the development machine |
 | `infra/scripts/backup.sh` | unverified | Local dump only; off-box upload is a TODO |
 | `infra/scripts/restore.sh` | unverified | No guard against restoring into the production database |
-| `infra/scripts/test-backup-restore.sh` | implemented (logic) | URL derivation and control flow proven with stub clients; the SQL needs a real server |
-| CI (`ci.yml`) | unverified | Written, never executed: no GitHub remote yet |
+| `infra/scripts/test-backup-restore.sh` | partly verified | In CI on 2026-12-21 the dump and the scratch `CREATE DATABASE` both succeeded; the restore failed because the runner's client tools were newer than the 16 server, and the workflow now pins them |
+| CI (`ci.yml`) | implemented | Running on GitHub since 2026-12-21. The node job reaches the database checks; the restore step is the one that failed and was fixed |
 | `tests/isolation` | not started | The release gate. Commented out in CI until P1 lands |
 
 ## Known gaps that are decisions, not bugs
