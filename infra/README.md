@@ -21,6 +21,28 @@
 - Database: `bash infra/scripts/verify-db.sh`
 - Backup and restore: `bash infra/scripts/test-backup-restore.sh`
 
+## Off-box backups (Cloudflare R2)
+
+The dump is uploaded to the `regency-backups` bucket through an rclone remote named `r2`.
+
+The API token is scoped to that one bucket, and a bucket-scoped R2 token cannot list the
+account's buckets. rclone reads that refusal as "the bucket does not exist" and tries to create
+it, which the token is not allowed to do, so the upload fails with a 403 on CreateBucket. The
+remote therefore needs one extra line:
+
+```
+[r2]
+type = s3
+provider = Cloudflare
+endpoint = https://<account-id>.r2.cloudflarestorage.com
+acl = private
+no_check_bucket = true
+```
+
+Keys live in the rclone config on the server (`~/.config/rclone/rclone.conf`), never in the
+repository. On the server, run the nightly backup with `REQUIRE_OFFBOX=1` so a missing or broken
+remote fails the run instead of passing quietly.
+
 ## Rules
 - Nothing is stored on disk that came from a user's machine. Backups cover accounts, devices and metadata only.
 - Secrets live in `.env` on the box, never in the repo.
