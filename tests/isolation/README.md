@@ -23,3 +23,21 @@ No device access in any case, and no row written that links B to A.
 - A 403 anywhere in this suite is a failure, not a pass.
 - Coverage must include every endpoint added in the same PR.
 - Run in CI on every pull request, not only before release.
+
+## Where the suite is
+
+`apps/server/test/isolation.test.ts`. It sits in the server package because it needs that
+package's harness: the app, the test database and the WebSocket channel. It runs as part of
+`pnpm test`, and the CI `node` job also runs it as its own named step, so a failure reads as a
+failed gate rather than one red line in a longer run.
+
+It was proven to fail when it should: deleting the account filter from the revoke handler makes
+three of its cases fail. A gate nobody has seen fail is a gate nobody knows works.
+
+## Not covered yet
+
+- MCP: the tools directory is empty, so there is nothing to attempt as B.
+- OAuth: the same, that flow is not built.
+- Usage and pairing paths other than the ones the suite names.
+
+Each of those belongs here the moment the endpoint exists, per the coverage rule above.
