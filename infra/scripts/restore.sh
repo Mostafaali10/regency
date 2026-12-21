@@ -32,7 +32,17 @@ fi
 echo "restoring $DUMP_FILE into $DB_NAME"
 pg_restore --dbname="$DATABASE_URL" --clean --if-exists --no-owner "$DUMP_FILE"
 
-# TODO(regency): stop the server container before the restore and start it afterwards, and
-# invalidate every session row so a restore cannot resurrect a token that was revoked later.
+# A dump carries the sessions table as it was when it was taken, so a token revoked afterwards
+# comes back alive. Every restored session is revoked before the server is allowed to serve
+# again: a restore that skips this is a way to un-revoke a stolen session.
+echo "revoking every restored session"
+if ! psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q \
+  -c "update sessions set revoked_at = now() where revoked_at is null"; then
+  echo "could not revoke the restored sessions. Do not start the server against this database." >&2
+  exit 66
+fi
+
+# TODO(regency): stop the server container around the restore (docker compose stop server) so
+# nothing serves from the database while pg_restore is dropping and recreating its tables.
 
 echo "restore finished"

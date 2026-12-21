@@ -13,4 +13,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Regency.Agent.Journal\Regency.Agent.Journal.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The key tests need the seed to prove it never reaches the disk unsealed. Nothing else does. -->
+    <InternalsVisibleTo Include="Regency.Agent.Tests" />
+  </ItemGroup>
 </Project>

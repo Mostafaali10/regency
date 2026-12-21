@@ -354,6 +354,105 @@ describe('P2 agent channel authentication', () => {
     });
   }
 
+  function openSocket(port: number): Promise<WebSocket> {
+    return new Promise((resolve, reject) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/agent-ws`);
+      socket.on('open', () => resolve(socket));
+      socket.on('error', reject);
+    });
+  }
+
+  function envelope(type: string, payload: unknown): string {
+    return JSON.stringify({
+      v: PROTOCOL_VERSION,
+      id: randomUUID(),
+      type,
+      ts: new Date().toISOString(),
+      nonce: randomBytes(16).toString('base64url'),
+      payload,
+    });
+  }
+
+  it('closes a socket that talks before it authenticates', async () => {
+    await revokeAllDevices();
+    const paired = await confirmPairing('Chatty PC');
+
+    const server = createServer();
+    const channel = attachAgentChannel(server, { log: app.log, database: database.db });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as AddressInfo).port;
+
+    try {
+      const socket = await openSocket(port);
+      const closed = new Promise<number>((resolve) => socket.on('close', (code) => resolve(code)));
+      // A heartbeat before auth used to keep the socket alive forever without a key.
+      socket.send(envelope('heartbeat', { seq: 1 }));
+      expect(await closed).toBe(4401);
+    } finally {
+      channel.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+    expect(paired.status).toBe('active');
+  });
+
+  /** Connect, and answer the challenge as soon as it arrives (handlers attach before open). */
+  function connectAndAuth(
+    port: number,
+    deviceId: string,
+    keyPem: string,
+  ): Promise<{ socket: WebSocket; closed: Promise<number>; authed: Promise<boolean> }> {
+    return new Promise((resolve, reject) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/agent-ws`);
+      const closed = new Promise<number>((done) => socket.on('close', (code) => done(code)));
+      const authed = new Promise<boolean>((done) => {
+        socket.on('message', (raw) => {
+          const message = JSON.parse(raw.toString()) as {
+            type: string;
+            payload: { nonce?: string };
+          };
+          if (message.type === 'challenge') {
+            const signature = sign(
+              null,
+              Buffer.from(message.payload.nonce!, 'utf8'),
+              keyPem,
+            ).toString('base64');
+            socket.send(envelope('auth', { device_id: deviceId, signature }));
+          }
+          if (message.type === 'auth_ok') {
+            done(true);
+          }
+        });
+      });
+      socket.on('open', () => resolve({ socket, closed, authed }));
+      socket.on('error', reject);
+    });
+  }
+
+  it('replaces an earlier socket for the same device instead of shadowing it', async () => {
+    await revokeAllDevices();
+    const paired = await confirmPairing('Two Tabs PC');
+
+    const server = createServer();
+    const channel = attachAgentChannel(server, { log: app.log, database: database.db });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as AddressInfo).port;
+
+    try {
+      const first = await connectAndAuth(port, paired.deviceId, paired.key.privateKeyPem);
+      expect(await first.authed).toBe(true);
+
+      const second = await connectAndAuth(port, paired.deviceId, paired.key.privateKeyPem);
+      expect(await second.authed).toBe(true);
+
+      // The first socket is closed by the server, not left running as a shadow of the device.
+      expect(await first.closed).toBe(4409);
+      second.socket.close();
+    } finally {
+      channel.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   it('accepts the paired key and refuses a signature from any other key', async () => {
     await revokeAllDevices();
     const paired = await confirmPairing('Channel PC');

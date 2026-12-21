@@ -45,7 +45,10 @@ public sealed class PairingClient : IDisposable
 
     public PairingClient(Uri serverBase, HttpClient http)
     {
-        _serverBase = serverBase ?? throw new ArgumentNullException(nameof(serverBase));
+        // Refused here rather than at the first request: a pairing code and a public key must
+        // never travel to a remote host in the clear.
+        _serverBase = Regency.Agent.Core.Channel.ServerEndpoint.Validate(
+            serverBase ?? throw new ArgumentNullException(nameof(serverBase)));
         _http = http ?? throw new ArgumentNullException(nameof(http));
     }
 

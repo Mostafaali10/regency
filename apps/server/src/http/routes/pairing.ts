@@ -2,7 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { deviceAccounts, devices, pairingRequests } from '../../db/schema.js';
+import { accounts, deviceAccounts, devices, pairingRequests } from '../../db/schema.js';
 import { resolveAccount } from '../../lib/accounts.js';
 import type { Config } from '../../lib/config.js';
 import { isEd25519PublicKey } from '../../lib/ed25519.js';
@@ -244,76 +244,96 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
       return reply.code(400).send({ code: 'E_PAIR_CODE_INVALID', message: 'This pairing code is not valid.' });
     }
 
-    const existing = await database
-      .select({ id: devices.id, name: devices.name, status: devices.status, publicKey: devices.publicKey })
-      .from(devices)
-      .where(and(eq(devices.accountId, entry.accountId), isNull(devices.revokedAt)));
+    // One transaction, and the account row locked while it runs. Two confirmations arriving
+    // together would otherwise both read the same device count and both insert, ending with
+    // three devices on a two-device account. A failure part-way through also cannot leave a
+    // device row without its device_accounts or pairing_requests row.
+    const outcome = await database.transaction(async (tx) => {
+      await tx
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(eq(accounts.id, entry.accountId))
+        .for('update');
 
-    // The same machine pairing again is not a new device. Its key is its identity, so a second
-    // confirm with a key that is already on the account answers with the row that exists: the
-    // tray can be clicked twice, and that must not leave a duplicate to approve or revoke.
-    const sameMachine = existing.find((row) => row.publicKey.equals(publicKey));
-    if (sameMachine) {
-      return reply.code(200).send({
-        device_id: sameMachine.id,
-        status: sameMachine.status,
-        name: sameMachine.name,
-        account_email: entry.email,
+      const existing = await tx
+        .select({
+          id: devices.id,
+          name: devices.name,
+          status: devices.status,
+          publicKey: devices.publicKey,
+        })
+        .from(devices)
+        .where(and(eq(devices.accountId, entry.accountId), isNull(devices.revokedAt)));
+
+      // The same machine pairing again is not a new device. Its key is its identity, so a second
+      // confirm with a key that is already on the account answers with the row that exists: the
+      // tray can be clicked twice, and that must not leave a duplicate to approve or revoke.
+      const sameMachine = existing.find((row) => row.publicKey.equals(publicKey));
+      if (sameMachine) {
+        return {
+          kind: 'existing' as const,
+          device: { id: sameMachine.id, status: sameMachine.status, name: sameMachine.name },
+        };
+      }
+
+      if (existing.length >= MAX_DEVICES_PER_ACCOUNT) {
+        return { kind: 'limit' as const };
+      }
+
+      // The first device is the one the person is sitting at, so it goes live immediately. A
+      // second one waits for approval from the dashboard: passkeys (plan layer 3, P6) are not
+      // built yet, and this is the interim that keeps a stolen session from quietly attaching a
+      // machine of its own.
+      const status = existing.some((row) => row.status === 'active') ? 'pending' : 'active';
+      const name = (body.device?.name || body.device?.host || 'Windows PC').slice(0, 100);
+
+      const inserted = await tx
+        .insert(devices)
+        .values({
+          accountId: entry.accountId,
+          name,
+          publicKey,
+          keyAlg: 'ed25519',
+          status,
+          agentVersion: body.device?.agent_version?.slice(0, 50) ?? null,
+        })
+        .returning({ id: devices.id, status: devices.status, name: devices.name });
+
+      const device = inserted[0];
+      if (!device) {
+        throw new Error('device insert returned no row');
+      }
+
+      await tx.insert(deviceAccounts).values({
+        deviceId: device.id,
+        accountId: entry.accountId,
+        role: 'owner',
+        scope: DEFAULT_DEVICE_SCOPES,
       });
-    }
 
-    if (existing.length >= MAX_DEVICES_PER_ACCOUNT) {
+      await tx.insert(pairingRequests).values({
+        deviceId: device.id,
+        accountId: entry.accountId,
+        publicKey,
+        status: 'confirmed',
+        expiresAt: new Date(Date.now() + PAIR_STATE_MS),
+        confirmedAt: new Date(),
+      });
+
+      return { kind: 'created' as const, device };
+    });
+
+    if (outcome.kind === 'limit') {
       return reply.code(409).send({
         code: 'E_DEVICE_LIMIT',
         message: `This account already has ${MAX_DEVICES_PER_ACCOUNT} devices. Revoke one first.`,
       });
     }
 
-    // The first device is the one the person is sitting at, so it goes live immediately. A
-    // second one waits for approval from the dashboard: passkeys (plan layer 3, P6) are not
-    // built yet, and this is the interim that keeps a stolen session from quietly attaching a
-    // machine of its own.
-    const status = existing.some((row) => row.status === 'active') ? 'pending' : 'active';
-
-    const name = (body.device?.name || body.device?.host || 'Windows PC').slice(0, 100);
-
-    const inserted = await database
-      .insert(devices)
-      .values({
-        accountId: entry.accountId,
-        name,
-        publicKey,
-        keyAlg: 'ed25519',
-        status,
-        agentVersion: body.device?.agent_version?.slice(0, 50) ?? null,
-      })
-      .returning({ id: devices.id, status: devices.status, name: devices.name });
-
-    const device = inserted[0];
-    if (!device) {
-      return reply.code(500).send({ code: 'E_INTERNAL', message: 'The device could not be created.' });
-    }
-
-    await database.insert(deviceAccounts).values({
-      deviceId: device.id,
-      accountId: entry.accountId,
-      role: 'owner',
-      scope: DEFAULT_DEVICE_SCOPES,
-    });
-
-    await database.insert(pairingRequests).values({
-      deviceId: device.id,
-      accountId: entry.accountId,
-      publicKey,
-      status: 'confirmed',
-      expiresAt: new Date(Date.now() + PAIR_STATE_MS),
-      confirmedAt: new Date(),
-    });
-
-    return reply.code(201).send({
-      device_id: device.id,
-      status: device.status,
-      name: device.name,
+    return reply.code(outcome.kind === 'created' ? 201 : 200).send({
+      device_id: outcome.device.id,
+      status: outcome.device.status,
+      name: outcome.device.name,
       account_email: entry.email,
     });
   });

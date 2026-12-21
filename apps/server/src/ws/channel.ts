@@ -42,6 +42,12 @@ const HEARTBEAT_INTERVAL_MS = 25_000;
 /** Two missed heartbeats means offline. The server decides the state, not the agent. */
 const HEARTBEAT_MISSES_ALLOWED = 2;
 const REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * How long a socket may stay unauthenticated. A connection that has not proved a device key in
+ * this window is not an agent; holding the socket open costs a file descriptor and a heartbeat
+ * timer, and nothing about it can become legitimate later.
+ */
+const AUTH_DEADLINE_MS = 10_000;
 
 export interface ChannelRequest {
   tool: string;
@@ -121,6 +127,15 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
 
     send(socket, 'challenge', { nonce });
 
+    // Nothing is accepted from this socket until it proves its key, and it only has a few
+    // seconds to do it.
+    const authDeadline = setTimeout(() => {
+      if (!deviceId) {
+        log.warn('no authentication within the deadline, closing');
+        socket.close(4401, 'auth timeout');
+      }
+    }, AUTH_DEADLINE_MS);
+
     const heartbeat = setInterval(() => {
       if (missedHeartbeats >= HEARTBEAT_MISSES_ALLOWED) {
         log.warn({ deviceId }, 'agent missed two heartbeats, closing');
@@ -168,13 +183,38 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
               return;
             }
 
+            // One live socket per device. A second connection replaces the first, and the first
+            // is closed rather than left running as a shadow of the same device.
+            const previous = deviceSockets.get(row.id);
+            if (previous && previous !== socket) {
+              log.info({ deviceId: row.id }, 'replacing an existing socket for this device');
+              previous.close(4409, 'replaced by a newer connection');
+            }
+
             deviceId = row.id;
             deviceSockets.set(row.id, socket);
+            clearTimeout(authDeadline);
             send(socket, 'auth_ok', { session_id: randomUUID() });
             await deps.database
               .update(devices)
               .set({ lastSeen: new Date() })
               .where(eq(devices.id, row.id));
+
+            // A revoke can land between the status check above and this registration: it finds
+            // no socket to close, and the device would stay connected. Ask again after
+            // registering, and drop the socket if the answer changed.
+            const after = await deps.database
+              .select({ status: devices.status })
+              .from(devices)
+              .where(and(eq(devices.id, row.id), isNull(devices.revokedAt)))
+              .limit(1);
+            if (after[0]?.status !== 'active') {
+              log.warn({ deviceId: row.id }, 'device stopped being active during auth, closing');
+              deviceSockets.delete(row.id);
+              socket.close(4403, 'device revoked');
+              return;
+            }
+
             log.info({ deviceId: row.id }, 'agent authenticated');
           })().catch((error: unknown) => {
             log.warn({ err: (error as Error).message }, 'auth failed');
@@ -203,6 +243,12 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
         }
 
         case 'heartbeat': {
+          // An unauthenticated socket answering heartbeats could keep itself alive forever
+          // without ever proving a key, so a heartbeat before auth is treated as a refusal.
+          if (!deviceId) {
+            socket.close(4401, 'heartbeat before auth');
+            return;
+          }
           missedHeartbeats = 0;
           return;
         }
@@ -238,7 +284,19 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
         }
 
         case 'response': {
+          if (!deviceId) {
+            socket.close(4401, 'response before auth');
+            return;
+          }
+
           const waiter = pending.get(message.id);
+
+          // The answer must come from the device the request went to. Without this, any
+          // authenticated device could answer another device's request by guessing its id.
+          if (waiter && waiter.deviceId !== deviceId) {
+            log.warn({ requestId: message.id }, 'response from a device the request was not sent to');
+            return;
+          }
 
           if (!waiter) {
             // A late result is dropped: a cancelled call never shows a result to the client.
@@ -285,7 +343,10 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
 
     socket.on('close', (code) => {
       clearInterval(heartbeat);
-      if (deviceId) {
+      clearTimeout(authDeadline);
+      if (deviceId && deviceSockets.get(deviceId) === socket) {
+        // Only drop the entry if it is still this socket: a replacement connection may already
+        // own it, and deleting on the old socket's close would make the device look offline.
         deviceSockets.delete(deviceId);
       }
       log.info({ deviceId, code }, 'agent disconnected');

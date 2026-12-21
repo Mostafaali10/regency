@@ -58,7 +58,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
         TimeSpan heartbeatInterval,
         Action<ChannelState, string> onState)
     {
-        _endpoint = endpoint ?? throw new ArgumentNullException(nameof(endpoint));
+        _endpoint = ServerEndpoint.Validate(endpoint ?? throw new ArgumentNullException(nameof(endpoint)));
         _deviceId = deviceId ?? throw new ArgumentNullException(nameof(deviceId));
         _key = key ?? throw new ArgumentNullException(nameof(key));
         _agentVersion = agentVersion;

@@ -18,10 +18,12 @@ export default function LandingPage() {
       </div>
 
       <div className="panel">
-        <strong>2. Your content stays on your machine.</strong>
+        <strong>2. Your content is not stored on our servers.</strong>
         <p className="muted">
-          The server keeps metadata: which tool ran, when, and what you decided. Not file
-          contents, not command output, not screenshots.
+          A request passes through the server in memory on its way to your PC, and the answer
+          comes back the same way. Nothing is written to disk: no file contents, no command
+          output, no screenshots. What is kept is metadata: which tool ran, when, and what you
+          decided.
         </p>
       </div>
 

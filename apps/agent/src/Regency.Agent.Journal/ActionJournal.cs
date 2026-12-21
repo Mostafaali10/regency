@@ -56,16 +56,35 @@ public sealed class ActionJournal
         ArgumentException.ThrowIfNullOrWhiteSpace(actionId);
 
         var path = PathFor(actionId);
-        var existing = TryRead(path);
+        var entry = new JournalEntry(actionId, JournalState.InProgress, DateTimeOffset.UtcNow, null, null);
 
-        if (existing is not null)
+        try
         {
+            // CreateNew rather than "check File.Exists, then create". Two callers can both pass a
+            // check and the loser would overwrite the winner's entry with its own timestamp; the
+            // filesystem makes creation atomic, so exactly one reservation can win.
+            WriteNew(path, entry);
+        }
+        catch (IOException)
+        {
+            // The winner may still hold the file open (FileShare.None), so reading it back can
+            // fail too. That must not turn the refusal into an IOException escaping from here.
+            JournalEntry? existing = null;
+            try
+            {
+                existing = TryRead(path);
+            }
+            catch (IOException)
+            {
+                // Held by the writer that won; the refusal below still stands.
+            }
+
             throw new InvalidOperationException(
-                $"action {actionId} was already journaled in state {existing.State}; use a new action id");
+                existing is null
+                    ? $"action {actionId} could not be reserved; another writer holds the journal"
+                    : $"action {actionId} was already journaled in state {existing.State}; use a new action id");
         }
 
-        var entry = new JournalEntry(actionId, JournalState.InProgress, DateTimeOffset.UtcNow, null, null);
-        Write(path, entry);
         return entry;
     }
 
@@ -168,14 +187,19 @@ public sealed class ActionJournal
         return JsonSerializer.Deserialize<JournalEntry>(stream, SerializerOptions);
     }
 
-    private static void Write(string path, JournalEntry entry)
+    private static void Write(string path, JournalEntry entry) => WriteEntry(path, entry, FileMode.Create);
+
+    /// <summary>Create a file that must not already exist. Throws IOException when it does.</summary>
+    private static void WriteNew(string path, JournalEntry entry) => WriteEntry(path, entry, FileMode.CreateNew);
+
+    private static void WriteEntry(string path, JournalEntry entry, FileMode mode)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(entry, SerializerOptions);
 
         // WriteThrough plus Flush(true) puts the bytes on the device before the side effect runs.
         using var stream = new FileStream(
             path,
-            FileMode.Create,
+            mode,
             FileAccess.Write,
             FileShare.None,
             bufferSize: 4096,

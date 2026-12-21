@@ -26,8 +26,14 @@ public sealed class DeviceKey
     /// <summary>The raw 32-byte public key, exactly what the server stores and expects on the wire.</summary>
     public byte[] PublicKey { get; }
 
-    /// <summary>The 32-byte seed. Only <see cref="DeviceKeyStore"/> should ever see this.</summary>
-    public byte[] Seed => _privateKey.GetEncoded();
+    /// <summary>
+    /// The 32-byte seed, for sealing only.
+    ///
+    /// Internal on purpose: it used to be public, which meant any code holding a DeviceKey could
+    /// read the private key out of it. Only <see cref="DeviceKeyStore"/> seals it, and the tests
+    /// see it through InternalsVisibleTo.
+    /// </summary>
+    internal byte[] Seed => _privateKey.GetEncoded();
 
     public static DeviceKey Generate() => new(new Ed25519PrivateKeyParameters(new SecureRandom()));
 

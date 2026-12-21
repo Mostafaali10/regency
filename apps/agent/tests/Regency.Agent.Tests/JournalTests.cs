@@ -48,6 +48,31 @@ public sealed class JournalTests : IDisposable
     }
 
     [Fact]
+    public void Two_reservations_of_the_same_action_cannot_both_win()
+    {
+        var journal = new ActionJournal(_directory);
+        var wins = 0;
+        var refusals = 0;
+
+        Parallel.For(0, 16, _ =>
+        {
+            try
+            {
+                journal.Reserve("racing-action");
+                Interlocked.Increment(ref wins);
+            }
+            catch (InvalidOperationException)
+            {
+                Interlocked.Increment(ref refusals);
+            }
+        });
+
+        // The check-then-create version let several callers through; creation is atomic now.
+        Assert.Equal(1, wins);
+        Assert.Equal(15, refusals);
+    }
+
+    [Fact]
     public void An_interrupted_entry_is_failed_on_the_next_start()
     {
         var first = new ActionJournal(_directory);
