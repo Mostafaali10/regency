@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # Proves a dump taken with pg_dump restores into a scratch database and reads back.
 #
+# The role in DATABASE_URL needs CREATEDB: the scratch database is created through the same
+# connection. In CI the service user is a superuser; locally, grant it to the development role.
+#
 # The scratch database is created if it is missing and is never dropped by this script, so a
 # failure leaves it in place for inspection. Restore targets are derived with a real URL parser
 # (node) rather than a regex: a query string such as ?sslmode=require must survive the rewrite,
 # otherwise the restore silently lands on the source database.
 set -euo pipefail
+
+# psql takes --dbname= rather than a positional: on Windows it stops parsing options at the
+# first positional argument, so `psql "$URL" --command=...` drops the options there.
 
 : "${DATABASE_URL:?DATABASE_URL must be set}"
 
@@ -31,7 +37,7 @@ fi
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-psql "$DATABASE_URL" --no-password --set=ON_ERROR_STOP=1 --command="
+psql --no-password --set=ON_ERROR_STOP=1 --dbname="$DATABASE_URL" --command="
   CREATE TABLE IF NOT EXISTS p0_backup_probe (
     id integer PRIMARY KEY,
     marker text NOT NULL
@@ -41,10 +47,10 @@ psql "$DATABASE_URL" --no-password --set=ON_ERROR_STOP=1 --command="
   ON CONFLICT (id) DO UPDATE SET marker = EXCLUDED.marker;
 "
 
-if [[ "$(psql "$MAINTENANCE_URL" --no-password --tuples-only --no-align --set=ON_ERROR_STOP=1 \
+if [[ "$(psql --no-password --tuples-only --no-align --set=ON_ERROR_STOP=1 --dbname="$MAINTENANCE_URL" \
     --command="SELECT 1 FROM pg_database WHERE datname = '$RESTORE_DB'")" != "1" ]]; then
   echo "creating scratch database $RESTORE_DB"
-  psql "$MAINTENANCE_URL" --no-password --set=ON_ERROR_STOP=1 \
+  psql --no-password --set=ON_ERROR_STOP=1 --dbname="$MAINTENANCE_URL" \
     --command="CREATE DATABASE \"$RESTORE_DB\""
 fi
 
@@ -53,7 +59,7 @@ pg_dump --dbname="$DATABASE_URL" --format=custom --file="$BACKUP_FILE"
 
 pg_restore --dbname="$RESTORE_URL" --clean --if-exists --no-owner --exit-on-error "$BACKUP_FILE"
 
-MARKER="$(psql "$RESTORE_URL" --no-password --tuples-only --no-align --set=ON_ERROR_STOP=1 \
+MARKER="$(psql --no-password --tuples-only --no-align --set=ON_ERROR_STOP=1 --dbname="$RESTORE_URL" \
   --command="SELECT marker FROM p0_backup_probe WHERE id = 1;")"
 
 if [[ "$MARKER" != "backup-restore-ok" ]]; then

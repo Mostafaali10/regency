@@ -4,6 +4,8 @@ set -euo pipefail
 
 : "${DATABASE_URL:?DATABASE_URL must be set}"
 
-psql "$DATABASE_URL" --no-password --set=ON_ERROR_STOP=1 --command="SELECT 1;" >/dev/null
+# --dbname= rather than a bare positional: psql stops parsing options at the first positional
+# argument on Windows, so `psql "$URL" --command=...` silently drops the options there.
+psql --no-password --set=ON_ERROR_STOP=1 --dbname="$DATABASE_URL" --command="SELECT 1;" >/dev/null
 
 echo "database connectivity ok"
