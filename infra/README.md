@@ -8,7 +8,7 @@
 - `redis` - optional: queues and rate limits (v1 can run without it)
 
 ## Operations
-- `scripts/backup.sh` - nightly database dump, kept off the box
+- `scripts/backup.sh` - nightly database dump. **Local only today**: the off-box upload is a TODO in the script, so a copy on the VPS is not yet a backup
 - `scripts/restore.sh` - documented restore, tested before the beta
 - `scripts/rotate-keys.sh` - rotate the OAuth signing keys and the broker secret
 - `monitoring/` - Uptime Kuma checks for the site, the API and one MCP handshake

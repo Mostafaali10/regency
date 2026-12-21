@@ -6,7 +6,9 @@ RUN corepack enable
 WORKDIR /repo
 COPY . .
 RUN pnpm install --frozen-lockfile=false
-RUN pnpm --filter @regency/protocol build && pnpm --filter @regency/server build
+# The trailing ... builds the package together with its workspace dependencies,
+# in order. Naming the packages one by one broke as soon as server imported mcp-tools.
+RUN pnpm --filter "@regency/server..." build
 
 FROM node:24-alpine AS run
 RUN corepack enable

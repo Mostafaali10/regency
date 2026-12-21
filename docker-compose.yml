@@ -56,6 +56,11 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3001"
+      # Inside the compose network the database answers on `postgres`, never on localhost, so
+      # the URL is built from the same variables the postgres service is given. A .env written
+      # for a local shell points at localhost and would make the server fail to reach its own
+      # database; this line is why that cannot happen here.
+      DATABASE_URL: postgres://${POSTGRES_USER:-regency}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-regency}
     depends_on:
       postgres:
         condition: service_healthy
@@ -71,7 +76,9 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-regency}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      # No default: a stack that starts with a guessable password is a stack someone will
+      # forget. Compose refuses to start without it.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
       POSTGRES_DB: ${POSTGRES_DB:-regency}
     volumes:
       - postgres_data:/var/lib/postgresql/data

@@ -24,10 +24,10 @@ executed).
 | `ActionJournal` | implemented | Reserve/commit/fail/query with fsync; 5 xunit tests pass |
 | `FsTools` path check | stub | Root check exists; reparse points and the check-then-open race are not handled yet |
 | `ExecTools` | stub | Returns `E_APPROVAL_REQUIRED`; no execution path exists |
-| Docker Compose + Caddy | unverified | Written, never started: no Docker on the development machine |
-| `infra/scripts/backup.sh` | unverified | Local dump only; off-box upload is a TODO |
+| Docker Compose + Caddy | unverified | The CI job validates the Caddyfile, validates compose and builds both images. The first run failed because the server image built `server` without building the `mcp-tools` package it imports; the Dockerfiles now build the dependency graph. Not yet re-run |
+| `infra/scripts/backup.sh` | implemented | Writes a dump to `BACKUP_DIR`; exercised end to end by the restore test. **Off-box upload is still a TODO**, so a copy on the VPS is not yet a backup |
 | `infra/scripts/restore.sh` | implemented | Refuses any target whose name does not end in `_restore_test` unless `RESTORE_CONFIRM=yes`; the guard was exercised in three cases |
-| `infra/scripts/test-backup-restore.sh` | implemented | Passed end to end on a real PostgreSQL 16.13: dump, scratch database, restore, marker read back |
+| `infra/scripts/test-backup-restore.sh` | implemented | Passed end to end on a real PostgreSQL 16.13, and it now drives `backup.sh` and `restore.sh` themselves rather than a parallel copy of their commands |
 | CI (`ci.yml`) | implemented | Running on GitHub since 2026-12-21. The node job reaches the database checks; the restore step is the one that failed and was fixed |
 | `tests/isolation` | not started | The release gate. Commented out in CI until P1 lands |
 

@@ -20,7 +20,10 @@ import {
  * Two rules that shape this file:
  *  - Only hashes are stored for anything that acts as a credential (session tokens, OAuth
  *    tokens, pairing codes). A stolen backup must not be enough to impersonate a session.
- *  - `email` is encrypted at rest; `email_hash` is what lookups use.
+ *  - `email` is plain text today and must be encrypted at rest before the first real
+ *    account exists (P1). `email_hash` is what lookups use, so encryption can be added
+ *    without touching a single query. An earlier version of this comment claimed the column
+ *    was already encrypted; it was not, and a false guarantee is worse than none.
  */
 
 /** Postgres bytea, which drizzle has no first-class column for. */
@@ -35,7 +38,7 @@ export const accounts = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     googleSub: text('google_sub').notNull(),
-    /** Encrypted at rest with the deployment key. Never queried directly. */
+    /** Plain text today. Encrypt at rest with the deployment key in P1. Never queried directly. */
     email: text('email').notNull(),
     /** SHA-256 of the normalised address, for lookup and uniqueness. */
     emailHash: text('email_hash').notNull(),

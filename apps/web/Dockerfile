@@ -7,7 +7,9 @@ RUN corepack enable
 WORKDIR /repo
 COPY . .
 RUN pnpm install --frozen-lockfile=false
-RUN pnpm --filter @regency/protocol build && pnpm --filter @regency/web build
+# The trailing ... builds the package together with its workspace dependencies,
+# in order.
+RUN pnpm --filter "@regency/web..." build
 
 FROM node:24-alpine AS run
 RUN corepack enable
