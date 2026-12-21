@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:16-alpine
         env:
           POSTGRES_USER: regency
           POSTGRES_PASSWORD: regency-test
@@ -36,7 +36,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Install
@@ -87,7 +87,7 @@ jobs:
   #         version: 12.30.1
   #     - uses: actions/setup-node@v4
   #       with:
-  #         node-version: 22
+  #         node-version: 24
   #         cache: pnpm
   #     - run: pnpm install --frozen-lockfile
   #     # Two complete accounts, every path from B to A's device must fail.

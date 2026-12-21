@@ -18,7 +18,10 @@ Scope: this log covers the Regency **product** only. The personal build is a sep
 | D9 | Idempotency: client-supplied action_id with a device-side journal (hash + fsync before side effects) | Deriving the key from an argument hash | An argument hash blocks legitimate repeats of the same command | 2026-12-21 |
 | D10 | UI automation and screenshots are post-beta | Ship them in the beta | They break with OS and app updates and would dominate support | 2026-12-21 |
 | D11 proposed | PostgreSQL is the only durable data store. Redis, if enabled, is ephemeral-only for presence/rate limits and is never authoritative for accounts, devices or sessions. | Use Redis or another engine as persistent product storage | The plan references Redis as infrastructure, while D7 is PostgreSQL-only for authoritative state. This resolution preserves D7 without treating a cache or coordination broker as a second product database | Proposed 2026-12-21 |
+| D12 | Runtime versions are pinned to the plan: PostgreSQL 16 and Node 24 LTS in CI and in the images. A newer Node on a development machine is allowed, CI is the reference. | Track the newest release of each | The plan is the approved document and a version drift between plan, CI and image is how a bug that only appears in production gets built | 2026-12-21 |
 
 ## Change history
+
+- 2026-12-21: added D12. The scaffold had shipped PostgreSQL 17 and Node 22 while the plan specifies PostgreSQL 16, so the image, the CI service and the plan now agree.
 
 - 2026-12-21: added D0c and restated D1, D2, D3 and D7 as product-only decisions. Their earlier wording described a personal build (stdio transport, a configurable model provider with Ollama, a Telegram interface, SQLite) that is no longer part of this repository.

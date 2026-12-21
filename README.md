@@ -3,7 +3,7 @@
 Regency is an MCP-only control layer for Windows PCs. A user signs in on the website, installs a small Windows agent, and connects their own AI client (Claude, and ChatGPT where the plan allows it) to a hosted MCP endpoint. The AI decides; Regency only carries the action out. There is no model of ours.
 
 **Read the plan before writing code: `docs/plan/Product_Plan_AR_v1.3.pdf`.**
-Decisions already made: `docs/decisions.md`. Rules for AI agents: `AGENTS.md`.
+Decisions already made: `docs/decisions.md`. What actually runs today: `docs/status.md`. Rules for AI agents: `AGENTS.md`.
 
 ## Non-goals for v1
 - No model, no prompt logic, no chat UI of our own.

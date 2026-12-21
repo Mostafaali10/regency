@@ -1,0 +1,38 @@
+# Nothing here belongs in an image.
+# The build context is the repository root: every Dockerfile runs `COPY . .`, so this file is
+# the only thing standing between the context and the image.
+
+# The reverse-engineering project is a separate repository. It must never be copied.
+Rea/
+
+# Version control and CI metadata
+.git/
+.github/
+
+# Dependencies and build output: the image installs and builds its own
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.next/
+**/.next/
+bin/
+**/bin/
+obj/
+**/obj/
+*.tsbuildinfo
+coverage/
+
+# Secrets. .env.example is a template and is allowed through.
+.env
+.env.*
+!.env.example
+
+# Documents are for humans reading the repository, not for a runtime image
+docs/
+*.pdf
+*.zip
+
+*.log
+.DS_Store
+Thumbs.db
