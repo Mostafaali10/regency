@@ -90,7 +90,10 @@ function isLoopbackRedirect(value: string): boolean {
 function serializeStateCookie(value: string, config: Config): string {
   const parts = [
     `${PAIR_STATE_COOKIE}=${encodeURIComponent(value)}`,
-    'Path=/api/pair',
+    // Path=/ on purpose: Google sends the callback to /api/auth/google/callback, and a cookie
+    // scoped to /api/pair is never sent there. Scoping it narrower than the callback is how this
+    // flow first failed in a real browser while every test passed.
+    'Path=/',
     'HttpOnly',
     `Max-Age=${PAIR_STATE_MS / 1000}`,
     'SameSite=Lax',
@@ -102,7 +105,7 @@ function serializeStateCookie(value: string, config: Config): string {
 }
 
 function clearStateCookie(config: Config): string {
-  const parts = [`${PAIR_STATE_COOKIE}=`, 'Path=/api/pair', 'HttpOnly', 'Max-Age=0', 'SameSite=Lax'];
+  const parts = [`${PAIR_STATE_COOKIE}=`, 'Path=/', 'HttpOnly', 'Max-Age=0', 'SameSite=Lax'];
   if (config.NODE_ENV === 'production') {
     parts.push('Secure');
   }

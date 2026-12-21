@@ -94,6 +94,10 @@ async function startPairing(): Promise<PairAttempt> {
       `&code_challenge=${challenge}&state=${appState}`,
   });
   expect(start.statusCode, start.body).toBe(302);
+  // The callback lands on /api/auth/google/callback, so the state cookie must be scoped to the
+  // whole site. Scoping it to /api/pair made a real browser fail while these tests passed,
+  // because a test sends the cookie header by hand.
+  expect(start.headers['set-cookie']?.toString()).toContain('Path=/;');
 
   const state = new URL(start.headers.location as string).searchParams.get('state');
   const callback = await app.inject({
