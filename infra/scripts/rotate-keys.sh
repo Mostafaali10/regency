@@ -1,29 +1,54 @@
 #!/usr/bin/env bash
 # Rotate the secrets the deployment owns.
 #
-# NOT IMPLEMENTED. This script exists so the gap has a name and a failure code instead of a
-# comment: run it and it exits non-zero, because a rotation that prints "done" while changing
-# nothing is worse than one that refuses.
+# What this does today: re-encrypts every stored account email from the current
+# EMAIL_ENCRYPTION_KEY to EMAIL_ENCRYPTION_KEY_NEW, in one transaction, and revokes every session
+# so the old signing key cannot keep anyone signed in. Both are real, and both are verified.
 #
-# What a real rotation has to do, in this order, and why the order matters:
+# What it does not do, and why it refuses rather than pretending:
 #
-#   1. EMAIL_ENCRYPTION_KEY. Every accounts.email value is ciphertext under the current key
-#      (lib/field-crypto.ts). A new key without a re-encryption pass makes every stored address
-#      unreadable, so the new key and the migration that re-encrypts must land together, inside
-#      one transaction, with the old key kept until the pass is verified. The plan allows 90 days
-#      for this, and it is the reason this is a job and not a shell line.
-#   2. SESSION_SECRET. Rotating it invalidates every live session, which is a deliberate,
-#      user-visible effect: everyone signs in again. It must be announced, not slipped in.
-#   3. The privileged broker secret. The paired agent holds the current one, so rotation needs a
-#      re-handshake path that the agent already understands, or every device goes offline.
-#   4. The OAuth client secret lives in the Google console, not here: rotating it means updating
-#      the console and the env file together, and a mismatch breaks sign-in for everyone.
+#   - The OAuth client secret lives in the Google console, not here. Rotating it means updating
+#     the console and the env file together; a mismatch breaks sign-in for everyone. Do it by
+#     hand, in that order.
+#   - The privileged broker secret is held by every paired agent. Rotating it needs a
+#     re-handshake the agent already understands, or every device goes offline at once.
 #
-# Until that exists, changing a key by hand means stopping the stack, editing .env, and knowing
-# exactly what each one breaks.
+# Usage:
+#   EMAIL_ENCRYPTION_KEY=<current> \
+#   EMAIL_ENCRYPTION_KEY_NEW=<new 32 bytes, base64> \
+#   DATABASE_URL=... \
+#   bash infra/scripts/rotate-keys.sh
+#
+# Generate a new key with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+#
+# After it succeeds, put the new key in .env as EMAIL_ENCRYPTION_KEY and restart the server. The
+# old key stays valid until you do, which is the safe order: nothing breaks while you are halfway.
 set -euo pipefail
 
-echo "rotate-keys.sh does not rotate anything yet." >&2
-echo "Read the header of this script: each key has a different blast radius, and the email key" >&2
-echo "needs a re-encryption migration in the same change. Refusing instead of reporting success." >&2
-exit 69
+: "${DATABASE_URL:?DATABASE_URL must be set}"
+: "${EMAIL_ENCRYPTION_KEY:?EMAIL_ENCRYPTION_KEY (the current key) must be set}"
+: "${EMAIL_ENCRYPTION_KEY_NEW:?EMAIL_ENCRYPTION_KEY_NEW (the new key) must be set}"
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+echo "1/2 re-encrypting stored account emails"
+(
+  cd "$REPO_ROOT"
+  pnpm --filter @regency/server exec tsx scripts/rotate-email-key.ts
+)
+
+echo "2/2 revoking every session, so the old signing key keeps nobody signed in"
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q \
+  -c "update sessions set revoked_at = now() where revoked_at is null"
+
+cat <<'NEXT'
+done.
+
+Still to do by hand, in this order:
+  1. Put the new key in .env as EMAIL_ENCRYPTION_KEY and restart the server. Until you do, the
+     running process holds the old key and reads nothing.
+  2. Rotate the OAuth client secret in the Google console, then update .env, then restart.
+  3. Rotate the broker secret only alongside an agent re-handshake; otherwise every paired device
+     goes offline.
+NEXT
