@@ -8,7 +8,7 @@
 - `redis` - optional: queues and rate limits (v1 can run without it)
 
 ## Operations
-- `scripts/backup.sh` - nightly database dump. **Local only today**: the off-box upload is a TODO in the script, so a copy on the VPS is not yet a backup
+- `scripts/backup.sh` - nightly database dump. With `BACKUP_REMOTE` set (an rclone remote such as `r2:regency-backups`) it uploads the dump and reads it back to prove it arrived; without it the dump is a local staging copy and the script says so. Set `REQUIRE_OFFBOX=1` on the server so a missing remote fails the run instead of passing quietly
 - `scripts/restore.sh` - documented restore, tested before the beta
 - `scripts/rotate-keys.sh` - rotate the OAuth signing keys and the broker secret
 - `monitoring/` - Uptime Kuma checks for the site, the API and one MCP handshake

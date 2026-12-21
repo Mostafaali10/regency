@@ -58,6 +58,9 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Install rclone
+        run: curl -fsSL https://rclone.org/install.sh | sudo bash
+
       - name: Apply migrations
         env:
           DATABASE_URL: postgres://regency:regency-test@localhost:5432/regency
@@ -66,10 +69,14 @@ jobs:
       - name: Test
         env:
           DATABASE_URL: postgres://regency:regency-test@localhost:5432/regency
+          # A local rclone backend stands in for the bucket, so the upload and its read-back
+          # verification are exercised on every run without a cloud credential.
+          BACKUP_REMOTE: :local:/tmp/regency-offbox
         run: |
           pnpm test
           bash infra/scripts/verify-db.sh
           bash infra/scripts/test-backup-restore.sh
+          ls -l /tmp/regency-offbox
 
   dotnet:
     name: dotnet
