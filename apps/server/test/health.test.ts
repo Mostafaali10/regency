@@ -1,11 +1,13 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { createDb } from '../src/db/client.js';
 import { loadConfig } from '../src/lib/config.js';
 
 const config = loadConfig({
   NODE_ENV: 'test',
   DATABASE_URL: 'postgres://regency:test@localhost:5432/regency_test',
   SESSION_SECRET: 'test-session-secret-000000000000000000',
+  EMAIL_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
   GOOGLE_CLIENT_ID: 'test-client-id',
   GOOGLE_CLIENT_SECRET: 'test-client-secret',
   PUBLIC_BASE_URL: 'http://localhost:3000',
@@ -13,12 +15,17 @@ const config = loadConfig({
   LOG_LEVEL: 'silent',
 });
 
+// The pool opens no connection until it is queried, so building the app needs no server here.
+const database = createDb(config.DATABASE_URL);
+
 const app = await buildApp(config, {
   checkDatabase: async () => true,
+  database: database.db,
 });
 
 afterAll(async () => {
   await app.close();
+  await database.close();
 });
 
 describe('GET /api/health', () => {
@@ -46,6 +53,7 @@ describe('GET /api/health', () => {
   it('returns 503 when database readiness fails', async () => {
     const unavailableApp = await buildApp(config, {
       checkDatabase: async () => false,
+      database: database.db,
     });
 
     try {

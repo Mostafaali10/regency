@@ -14,8 +14,12 @@ executed).
 | `GET /api/health`, `GET /health` | implemented | `200 {ok, version}`; 4 vitest cases in `apps/server/test/health.test.ts` |
 | `GET /api/health/ready` | implemented | 200 when the pooled probe answers, 503 when it does not; probe injected, one pool per process |
 | `GET /api/devices` | stub | Requires a valid P1 session, returns `[]`; account-scoped device data remains P2 |
-| P1 Google sign-in | implemented | Server-side authorization-code flow, signed state cookie, invite allowlist, opaque hashed sessions; 7 Vitest P1 cases pass against PostgreSQL |
+| P1 Google sign-in | implemented | Server-side authorization-code flow, signed state cookie, invite allowlist, opaque hashed sessions. An address the provider has not verified is refused before the invite check, and a second Google identity on an address already claimed answers 409 rather than 500. 10 Vitest cases in `apps/server/test/auth.test.ts` pass against PostgreSQL 16.13 |
 | P1 session management | implemented | 30-day absolute expiry, 24-hour idle expiry, sign-out, revoke-all, Secure/HttpOnly/SameSite/Lax cookies |
+| Account email at rest | implemented | AES-256-GCM with a versioned envelope (`v1:iv:tag:data`), key from `EMAIL_ENCRYPTION_KEY`; a test reads the row back and proves the address is not stored in plain text. Lookups still go through `email_hash`, so encryption cannot break a query. Losing the key makes every stored address unreadable: it belongs with the backups |
+| Invite allowlist CLI | implemented | `pnpm --filter @regency/server invite someone@example.com` inserts the SHA-256 of the normalised address and reports whether it was new. It cannot list who is invited, by design: only hashes are stored |
+| Sign-in rate limit | implemented | 20 sign-in starts per IP per five minutes on the unauthenticated endpoint that makes Google do work. In memory, so it is per process: a shared store is a P6 decision |
+| `TRUST_PROXY` | implemented | Config flag, default false. Behind the compose Caddy it must be true, otherwise every request carries the proxy's address and the rate limit treats the whole internet as one caller |
 | Agent WebSocket channel | stub | Handshake, nonce challenge and request plumbing exist; auth rejects every connection until P2 |
 | `POST /mcp` | stub | Returns 501 with a TODO; transport wiring is P3 |
 | OAuth discovery | not started | `/.well-known` routes are proxied by Caddy but not served yet |
@@ -38,5 +42,8 @@ executed).
 - PostgreSQL 16 is the version in the plan; see D12.
 - Node 24 LTS in CI and images; a newer Node on a development machine is allowed but CI is the
   reference.
+- The invite list has no read side. Adding an address twice is harmless and reported, but there is
+  no way to audit who is on it without the original addresses; a small `--list` that stores the
+  address encrypted alongside the hash would fix that, and it is not built yet.
 - The image still copies the whole workspace. `pnpm deploy --filter @regency/server --prod` in
   the runtime stage is the fix, and it needs a Docker run to verify before it lands.

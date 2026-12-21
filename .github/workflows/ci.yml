@@ -69,6 +69,8 @@ jobs:
       - name: Test
         env:
           DATABASE_URL: postgres://regency:regency-test@localhost:5432/regency
+          # A fixed, published key: it protects nothing in CI and must not be a real one.
+          EMAIL_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
           # A local rclone backend stands in for the bucket, so the upload and its read-back
           # verification are exercised on every run without a cloud credential.
           BACKUP_REMOTE: :local:/tmp/regency-offbox
@@ -135,6 +137,7 @@ jobs:
             -e HOST=0.0.0.0 \
             -e DATABASE_URL=postgres://regency:regency-test@127.0.0.1:5432/regency \
             -e SESSION_SECRET=ci-session-secret-000000000000000000 \
+            -e EMAIL_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
             -e GOOGLE_CLIENT_ID=ci-client-id \
             -e GOOGLE_CLIENT_SECRET=ci-client-secret \
             -e PUBLIC_BASE_URL=http://localhost:3000 \

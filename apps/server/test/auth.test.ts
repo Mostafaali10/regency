@@ -5,11 +5,13 @@ import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
 import { accounts, invitedEmails, sessions } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
+import { encryptField } from '../src/lib/field-crypto.js';
 
 const config = loadConfig({
   NODE_ENV: 'test',
   DATABASE_URL: process.env.DATABASE_URL,
   SESSION_SECRET: 'test-session-secret-000000000000000000',
+  EMAIL_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
   GOOGLE_CLIENT_ID: 'test-client-id',
   GOOGLE_CLIENT_SECRET: 'test-client-secret',
   PUBLIC_BASE_URL: 'http://localhost:3000',
@@ -31,6 +33,7 @@ const app = await buildApp(config, {
         sub: 'google-test-user',
         email: 'invited@example.test',
         name: 'Invited Test',
+        emailVerified: true,
       };
     },
   },
@@ -121,6 +124,7 @@ describe('P1 Google sign-in', () => {
           sub: 'google-uninvited',
           email: 'outsider@example.test',
           name: 'Outsider',
+          emailVerified: true,
         }),
       },
     });
@@ -138,6 +142,87 @@ describe('P1 Google sign-in', () => {
       expect(callback.json()).toEqual({ code: 'E_NOT_INVITED', message: 'This account is not invited.' });
     } finally {
       await appWithoutInvite.close();
+    }
+  });
+
+  it('rejects a Google account whose address the provider has not verified', async () => {
+    const appUnverified = await buildApp(config, {
+      checkDatabase: () => database.ping(),
+      database: database.db,
+      googleOAuth: {
+        exchangeCode: async () => ({ accessToken: 'test-access-token-unverified' }),
+        getIdentity: async () => ({
+          sub: 'google-unverified',
+          email: 'invited@example.test',
+          name: 'Unverified',
+          emailVerified: false,
+        }),
+      },
+    });
+
+    try {
+      const start = await appUnverified.inject({ method: 'GET', url: '/api/auth/google' });
+      const state = new URL(start.headers.location as string).searchParams.get('state')!;
+      const callback = await appUnverified.inject({
+        method: 'GET',
+        url: `/api/auth/google/callback?code=test-code&state=${encodeURIComponent(state)}`,
+        headers: { cookie: cookieHeader(start.headers['set-cookie'], 'oauth_state') },
+      });
+      expect(callback.statusCode, callback.body).toBe(403);
+      expect(callback.json()).toEqual({
+        code: 'E_EMAIL_UNVERIFIED',
+        message: 'This email address is not verified by the sign-in provider.',
+      });
+      const cookies = callback.headers['set-cookie']?.toString() ?? '';
+      expect(cookies).not.toContain('regency_session=');
+    } finally {
+      await appUnverified.close();
+    }
+  });
+
+  it('keeps the account address encrypted at rest', async () => {
+    const row = await database.db
+      .select()
+      .from(accounts)
+      .where(eq(accounts.googleSub, 'google-test-user'))
+      .limit(1);
+    expect(row).toHaveLength(1);
+    expect(row[0].email).not.toBe('invited@example.test');
+    expect(row[0].email.startsWith('v1:')).toBe(true);
+    // Lookup still works: the hash is derived from the address before encryption.
+    expect(row[0].emailHash).toBe(emailHash('invited@example.test'));
+  });
+
+  it('reports a second sign-in on the same address as a conflict, not a crash', async () => {
+    const appSecondSub = await buildApp(config, {
+      checkDatabase: () => database.ping(),
+      database: database.db,
+      googleOAuth: {
+        exchangeCode: async () => ({ accessToken: 'test-access-token-second' }),
+        getIdentity: async () => ({
+          sub: 'google-second-sub',
+          email: 'invited@example.test',
+          name: 'Second Sub',
+          emailVerified: true,
+        }),
+      },
+    });
+
+    try {
+      const start = await appSecondSub.inject({ method: 'GET', url: '/api/auth/google' });
+      const state = new URL(start.headers.location as string).searchParams.get('state')!;
+      const callback = await appSecondSub.inject({
+        method: 'GET',
+        url: `/api/auth/google/callback?code=test-code&state=${encodeURIComponent(state)}`,
+        headers: { cookie: cookieHeader(start.headers['set-cookie'], 'oauth_state') },
+      });
+      expect(callback.statusCode, callback.body).toBe(409);
+      expect(callback.json()).toEqual({
+        code: 'E_EMAIL_IN_USE',
+        message: 'This email address is already attached to another sign-in.',
+      });
+    } finally {
+      await appSecondSub.close();
     }
   });
 
@@ -178,7 +263,7 @@ describe('P1 Google sign-in', () => {
       .insert(accounts)
       .values({
         googleSub: 'google-other-account',
-        email: 'other@example.test',
+        email: encryptField('other@example.test', config.EMAIL_ENCRYPTION_KEY),
         emailHash: emailHash('other@example.test'),
         name: 'Other Account',
         status: 'active',
@@ -217,6 +302,7 @@ describe('P1 Google sign-in', () => {
       NODE_ENV: 'production',
       DATABASE_URL: process.env.DATABASE_URL,
       SESSION_SECRET: 'test-production-session-secret-000000000',
+      EMAIL_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
       GOOGLE_CLIENT_ID: 'test-client-id',
       GOOGLE_CLIENT_SECRET: 'test-client-secret',
       PUBLIC_BASE_URL: 'https://regency.example.test',
@@ -232,6 +318,7 @@ describe('P1 Google sign-in', () => {
           sub: 'google-test-user',
           email: 'invited@example.test',
           name: 'Production Test',
+          emailVerified: true,
         }),
       },
     });

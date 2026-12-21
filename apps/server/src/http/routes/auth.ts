@@ -4,10 +4,14 @@ import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { accounts, invitedEmails, sessions } from '../../db/schema.js';
 import type { Config } from '../../lib/config.js';
+import { encryptField } from '../../lib/field-crypto.js';
+import { createRateLimiter } from '../../lib/rate-limit.js';
 
 export type GoogleOAuth = {
   exchangeCode(code: string, redirectUri: string): Promise<{ accessToken: string }>;
-  getIdentity(accessToken: string): Promise<{ sub: string; email: string; name: string }>;
+  getIdentity(
+    accessToken: string,
+  ): Promise<{ sub: string; email: string; name: string; emailVerified: boolean }>;
 };
 
 export type AuthOptions = {
@@ -26,6 +30,25 @@ type SessionAccount = {
 const ABSOLUTE_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const IDLE_SESSION_MS = 24 * 60 * 60 * 1000;
 const STATE_MS = 10 * 60 * 1000;
+
+/**
+ * Postgres unique_violation on a named constraint.
+ *
+ * The driver error arrives wrapped (drizzle rethrows it with `cause`), so this walks the chain
+ * rather than trusting the outer object to be the pg error itself.
+ */
+function isUniqueViolation(error: unknown, constraint: string): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && typeof current === 'object' && current !== null; depth += 1) {
+    const code = (current as { code?: unknown }).code;
+    const name = (current as { constraint?: unknown }).constraint;
+    if (code === '23505' && name === constraint) {
+      return true;
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -159,6 +182,7 @@ function defaultGoogleOAuth(config: Config): GoogleOAuth {
         sub?: string;
         email?: string;
         name?: string;
+        email_verified?: boolean;
       };
       if (!body.sub || !body.email) {
         throw new Error('google identity is incomplete');
@@ -167,6 +191,9 @@ function defaultGoogleOAuth(config: Config): GoogleOAuth {
         sub: body.sub,
         email: body.email,
         name: body.name || normalizeEmail(body.email),
+        // Google only reports true for an address it has verified. The invite decision rests
+        // on this address, so an unverified one must not reach it.
+        emailVerified: body.email_verified === true,
       };
     },
   };
@@ -230,7 +257,18 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
   const { config, database } = options;
   const googleOAuth = options.googleOAuth ?? defaultGoogleOAuth(config);
 
-  app.get('/api/auth/google', async (_request, reply) => {
+  // Starting a sign-in makes Google do work and is unauthenticated. Twenty attempts per IP per
+  // five minutes is far above a person signing in and far below a script.
+  const startLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 20 });
+
+  app.get('/api/auth/google', async (request, reply) => {
+    if (!startLimiter.check(request.ip)) {
+      return reply.code(429).send({
+        code: 'E_RATE_LIMITED',
+        message: 'Too many sign-in attempts. Try again shortly.',
+      });
+    }
+
     const signed = signState(config.SESSION_SECRET);
     const redirectUri = `${config.PUBLIC_BASE_URL}/api/auth/google/callback`;
     const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
@@ -275,7 +313,7 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
     }
 
     const redirectUri = `${config.PUBLIC_BASE_URL}/api/auth/google/callback`;
-    let identity: { sub: string; email: string; name: string };
+    let identity: { sub: string; email: string; name: string; emailVerified: boolean };
     try {
       const exchanged = await googleOAuth.exchangeCode(query.code, redirectUri);
       identity = await googleOAuth.getIdentity(exchanged.accessToken);
@@ -283,6 +321,13 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
       return reply.code(502).send({
         code: 'E_OAUTH_UPSTREAM',
         message: 'Google sign-in could not be completed.',
+      });
+    }
+
+    if (!identity.emailVerified) {
+      return reply.code(403).send({
+        code: 'E_EMAIL_UNVERIFIED',
+        message: 'This email address is not verified by the sign-in provider.',
       });
     }
 
@@ -299,11 +344,13 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
     }
 
     const normalizedEmail = normalizeEmail(identity.email);
-    const accountRows = await database
+    let accountRows;
+    try {
+      accountRows = await database
       .insert(accounts)
       .values({
         googleSub: identity.sub,
-        email: normalizedEmail,
+        email: encryptField(normalizedEmail, config.EMAIL_ENCRYPTION_KEY),
         emailHash: hashEmail(normalizedEmail),
         name: identity.name,
         status: 'active',
@@ -311,7 +358,7 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
       .onConflictDoUpdate({
         target: accounts.googleSub,
         set: {
-          email: normalizedEmail,
+          email: encryptField(normalizedEmail, config.EMAIL_ENCRYPTION_KEY),
           emailHash: hashEmail(normalizedEmail),
           name: identity.name,
           status: 'active',
@@ -319,6 +366,15 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
         },
       })
       .returning();
+    } catch (error) {
+      if (isUniqueViolation(error, 'uq_accounts_email_hash')) {
+        return reply.code(409).send({
+          code: 'E_EMAIL_IN_USE',
+          message: 'This email address is already attached to another sign-in.',
+        });
+      }
+      throw error;
+    }
 
     const account = accountRows[0];
     if (!account) {

@@ -1,7 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
-import type { Config } from './lib/config.js';
 import type { Database } from './db/client.js';
+import type { Config } from './lib/config.js';
 import { healthRoutes } from './http/routes/health.js';
 import { deviceRoutes } from './http/routes/devices.js';
 import { registerMcpRoute } from './mcp/server.js';
@@ -14,7 +14,11 @@ import { authRoutes, type GoogleOAuth } from './http/routes/auth.js';
 export type AppDependencies = {
   /** One pooled database probe owned by the process. Required: see health.ts. */
   checkDatabase: () => Promise<boolean>;
-  database?: Database;
+  /**
+   * The pool the authenticated routes read and write. Required: every account route needs it,
+   * and an app built without one would answer 401 to a signed-in user instead of failing here.
+   */
+  database: Database;
   googleOAuth?: GoogleOAuth;
 };
 
@@ -26,6 +30,9 @@ export async function buildApp(
     // Logs carry method, path, status and timing. Never a request body: bodies can carry
     // file content, and nothing from a user's machine belongs in a log.
     logger: { level: config.LOG_LEVEL },
+    // Behind Caddy every connection comes from the proxy. Without this, request.ip is the
+    // proxy's address and the rate limit would treat the whole internet as one caller.
+    trustProxy: config.TRUST_PROXY,
   });
 
   await app.register(cors, {
@@ -34,16 +41,12 @@ export async function buildApp(
   });
 
   await app.register(healthRoutes, { checkDatabase: dependencies.checkDatabase });
-  if (dependencies.database) {
-    await app.register(authRoutes, {
-      config,
-      database: dependencies.database,
-      googleOAuth: dependencies.googleOAuth,
-    });
-    await app.register(deviceRoutes, { database: dependencies.database });
-  } else {
-    await app.register(deviceRoutes);
-  }
+  await app.register(authRoutes, {
+    config,
+    database: dependencies.database,
+    googleOAuth: dependencies.googleOAuth,
+  });
+  await app.register(deviceRoutes, { database: dependencies.database });
   await registerMcpRoute(app);
 
   return app;
