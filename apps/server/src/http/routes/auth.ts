@@ -74,8 +74,14 @@ function parseCookies(header: string | undefined): Map<string, string> {
     }
     const name = part.slice(0, separator).trim();
     const value = part.slice(separator + 1).trim();
-    if (name) {
+    if (!name) {
+      continue;
+    }
+    try {
       cookies.set(name, decodeURIComponent(value));
+    } catch {
+      // A value we cannot decode is not a value this server ever set. Skip it rather than
+      // throwing: any client can send a broken cookie, and that must cost it a 401, not a 500.
     }
   }
   return cookies;

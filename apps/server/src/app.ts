@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import type { Database } from './db/client.js';
 import type { Config } from './lib/config.js';
@@ -6,6 +6,9 @@ import { healthRoutes } from './http/routes/health.js';
 import { deviceRoutes } from './http/routes/devices.js';
 import { registerMcpRoute } from './mcp/server.js';
 import { authRoutes, type GoogleOAuth } from './http/routes/auth.js';
+
+/** Methods that change state. A browser sends Origin on all of them cross-site. */
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /**
  * Builds the HTTP app without listening, so tests can inject requests.
@@ -38,6 +41,63 @@ export async function buildApp(
   await app.register(cors, {
     origin: [config.PUBLIC_BASE_URL],
     credentials: true,
+  });
+
+  /**
+   * CSRF, per the plan (2.2): every write request must come from our own origin.
+   *
+   * A browser always attaches Origin to a cross-site write, so a mismatch is the attack and is
+   * refused. A request with no Origin at all is not a browser making a cross-site call, and the
+   * agent and any other non-browser client authenticate without ambient cookies, so it is
+   * allowed. Rejecting those would break P2's device endpoints for no security gain.
+   */
+  app.addHook('onRequest', async (request, reply) => {
+    if (!WRITE_METHODS.has(request.method)) {
+      return;
+    }
+    const expected = config.PUBLIC_BASE_URL;
+    const origin = request.headers.origin;
+    const referer = request.headers.referer;
+    let claimed: string | undefined;
+    if (origin) {
+      claimed = origin;
+    } else if (referer) {
+      try {
+        claimed = new URL(referer).origin;
+      } catch {
+        claimed = undefined;
+      }
+    }
+    if (claimed === undefined) {
+      return;
+    }
+    if (claimed !== expected) {
+      return reply.code(403).send({
+        code: 'E_BAD_ORIGIN',
+        message: 'Request origin is not allowed.',
+      });
+    }
+  });
+
+  /**
+   * One error shape for everything unhandled. The default handler puts the thrown message in the
+   * body, and for a database error that message is the SQL plus its parameters: schema details,
+   * ciphertext and hashes, handed to whoever triggered it. The client gets a code; the log gets
+   * the error.
+   */
+  app.setErrorHandler((error: FastifyError, request, reply) => {
+    const status = error.statusCode ?? 500;
+    if (status >= 500) {
+      request.log.error({ err: error }, 'unhandled error');
+      return reply.code(500).send({
+        code: 'E_INTERNAL',
+        message: 'Something went wrong on our side.',
+      });
+    }
+    return reply.code(status).send({
+      code: error.code ?? 'E_BAD_REQUEST',
+      message: error.message,
+    });
   });
 
   await app.register(healthRoutes, { checkDatabase: dependencies.checkDatabase });
