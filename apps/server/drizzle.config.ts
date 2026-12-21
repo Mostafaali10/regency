@@ -20,7 +20,10 @@ if (process.env.NODE_ENV !== 'production') {
  * DATABASE_URL is only read by migrate; generate works offline.
  */
 export default defineConfig({
-  schema: './src/db/schema.ts',
+  // Two files, one schema: this product's own tables, and the ones better-auth brings for
+  // sign-in and the OAuth 2.1 endpoints. auth-schema.ts is generated (scripts/generate-auth-schema.mjs)
+  // so the library's tables cannot drift from the version that is installed.
+  schema: ['./src/db/schema.ts', './src/db/auth-schema.ts'],
   out: './src/db/migrations',
   dialect: 'postgresql',
   strict: true,
