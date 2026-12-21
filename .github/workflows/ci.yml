@@ -85,6 +85,62 @@ jobs:
       - name: Test
         run: dotnet test apps/agent/Regency.sln --no-build --configuration Release
 
+  infra:
+    name: infra
+    # The image, the compose file and the reverse proxy are only proven when something builds
+    # and starts them. There is no Docker on the development machine, so this is the only place
+    # that happens.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate the Caddyfile
+        run: |
+          docker run --rm \
+            -e ACME_EMAIL=ci@example.com \
+            -e REGENCY_HOST=localhost \
+            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Validate the compose file
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          docker compose config --services
+
+      - name: Build the server image
+        run: docker build -f apps/server/Dockerfile -t regency-server:ci .
+
+      - name: Build the web image
+        run: docker build -f apps/web/Dockerfile -t regency-web:ci .
+
+      - name: The server image answers its own health check
+        run: |
+          docker run -d --name regency-server-ci -p 3001:3001 \
+            -e NODE_ENV=production \
+            -e PORT=3001 \
+            -e HOST=0.0.0.0 \
+            -e DATABASE_URL=postgres://regency:regency-test@127.0.0.1:5432/regency \
+            -e SESSION_SECRET=ci-session-secret-000000000000000000 \
+            -e GOOGLE_CLIENT_ID=ci-client-id \
+            -e GOOGLE_CLIENT_SECRET=ci-client-secret \
+            -e PUBLIC_BASE_URL=http://localhost:3000 \
+            -e MCP_BASE_URL=http://localhost:3001 \
+            regency-server:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3001/api/health; then
+              echo
+              docker rm -f regency-server-ci
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "the server image never answered /api/health" >&2
+          docker logs regency-server-ci >&2
+          docker rm -f regency-server-ci
+          exit 1
+
   # The release gate. This job is not wired yet, and the beta does not open until it is green.
   # isolation:
   #   name: isolation (release gate)
