@@ -97,3 +97,15 @@ ul {
 li {
   margin-bottom: 0.4rem;
 }
+
+/* The dashboard header: who is signed in, and the way out. */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
