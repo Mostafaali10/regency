@@ -51,12 +51,12 @@ public sealed class ActionJournal
     public string DirectoryPath => _directory;
 
     /// <summary>Reserves an action. Refuses an id that was already journaled, in any state.</summary>
-    public JournalEntry Reserve(string actionId)
+    public JournalEntry Reserve(string actionId, string? detail = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actionId);
 
         var path = PathFor(actionId);
-        var entry = new JournalEntry(actionId, JournalState.InProgress, DateTimeOffset.UtcNow, null, null);
+        var entry = new JournalEntry(actionId, JournalState.InProgress, DateTimeOffset.UtcNow, null, detail);
 
         try
         {
@@ -128,7 +128,14 @@ public sealed class ActionJournal
         {
             State = state,
             FinishedAt = DateTimeOffset.UtcNow,
-            Detail = detail,
+            // The reservation's detail says which tool with which arguments took this id; the
+            // outcome is appended rather than replacing it, so the entry still answers
+            // "was this the same call?" after it has finished.
+            Detail = detail is null
+                ? existing.Detail
+                : existing.Detail is null
+                    ? detail
+                    : $"{existing.Detail} -> {detail}",
         };
 
         Write(path, entry);

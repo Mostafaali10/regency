@@ -25,14 +25,49 @@ public sealed class ToolDispatcher
 {
     private readonly FsTools _fs;
 
-    public ToolDispatcher(FsTools fs)
+    private readonly Regency.Agent.Journal.ActionJournal? _journal;
+
+    public ToolDispatcher(FsTools fs, Regency.Agent.Journal.ActionJournal? journal = null)
     {
         _fs = fs ?? throw new ArgumentNullException(nameof(fs));
+        _journal = journal;
     }
 
-    public async Task<ToolOutcome> ExecuteAsync(string tool, JsonElement args, CancellationToken cancellationToken)
+    /// <summary>Tools that change the machine, and therefore have to be journaled before they run.</summary>
+    private static bool ChangesTheMachine(string tool) => tool is "fs_write" or "fs_delete" or "run_command";
+
+    public async Task<ToolOutcome> ExecuteAsync(
+        string tool,
+        JsonElement args,
+        string actionId,
+        CancellationToken cancellationToken)
     {
         var started = System.Diagnostics.Stopwatch.StartNew();
+
+        // Reserve first, and let a refusal stop the call. The reservation is the proof that this
+        // action id had not already run, and it reaches the disk before anything is touched: a
+        // process that dies mid-action leaves a Failed entry, never a silent replay.
+        var reserved = false;
+
+        if (ChangesTheMachine(tool))
+        {
+            if (_journal is null)
+            {
+                return ToolOutcome.Failed("E_NO_JOURNAL", "This agent has no action journal; refusing to change the machine.", 0);
+            }
+
+            try
+            {
+                // The fingerprint records which tool with which arguments used this id, so an
+                // entry can answer "was this the same call?", not only "did the id exist?".
+                _journal.Reserve(actionId, $"{tool} {Fingerprint(args)}");
+                reserved = true;
+            }
+            catch (InvalidOperationException error)
+            {
+                return ToolOutcome.Failed("E_ACTION_REPLAYED", error.Message, started.ElapsedMilliseconds);
+            }
+        }
 
         try
         {
@@ -67,6 +102,11 @@ public sealed class ToolDispatcher
         }
         catch (OperationCanceledException)
         {
+            if (reserved)
+            {
+                _journal?.Fail(actionId, "cancelled");
+            }
+
             throw;
         }
         catch (Exception error)
@@ -74,8 +114,30 @@ public sealed class ToolDispatcher
             // The message stays here. A .NET exception message carries full local paths, and the
             // protocol is not the place to send a person's directory layout to the server.
             System.Diagnostics.Debug.WriteLine($"{tool} failed: {error}");
+            if (reserved)
+            {
+                _journal?.Fail(actionId, "exception");
+            }
+
             return ToolOutcome.Failed("E_INTERNAL", "The tool failed on this machine.", started.ElapsedMilliseconds);
         }
+        finally
+        {
+            // A call that got past the switch without a side effect still closes its reservation,
+            // so the journal never keeps an entry open for a call that has ended.
+            if (reserved && _journal?.Query(actionId)?.State == Regency.Agent.Journal.JournalState.InProgress)
+            {
+                _journal.Fail(actionId, "finished without a side effect");
+            }
+        }
+    }
+
+    /// <summary>A stable digest of the arguments, so an entry says which call it was.</summary>
+    private static string Fingerprint(JsonElement args)
+    {
+        var raw = args.ValueKind == JsonValueKind.Undefined ? "{}" : args.GetRawText();
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw));
+        return Convert.ToHexString(hash)[..16].ToLowerInvariant();
     }
 
     private async Task<ToolOutcome> ReadAsync(JsonElement args, System.Diagnostics.Stopwatch started, CancellationToken cancellationToken)

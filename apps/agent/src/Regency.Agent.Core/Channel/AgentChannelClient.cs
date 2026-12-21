@@ -329,6 +329,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
         var tool = payload.TryGetProperty("tool", out var toolElement) ? toolElement.GetString() ?? string.Empty : string.Empty;
         var args = payload.TryGetProperty("args", out var argsElement) ? argsElement : default;
+        var actionId = payload.TryGetProperty("action_id", out var actionElement) ? actionElement.GetString() ?? string.Empty : string.Empty;
 
         var started = System.Diagnostics.Stopwatch.StartNew();
 
@@ -349,7 +350,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
         Tools.ToolOutcome outcome;
         try
         {
-            outcome = await _dispatcher.ExecuteAsync(tool, args, callCancellation.Token).ConfigureAwait(false);
+            outcome = await _dispatcher.ExecuteAsync(tool, args, actionId, callCancellation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
