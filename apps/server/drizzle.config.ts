@@ -1,5 +1,15 @@
 import { defineConfig } from 'drizzle-kit';
 
+// Same rule as src/lib/config.ts: a local command reads the repository .env, a deploy does not.
+// Without this, `db:studio` and `db:migrate` see no DATABASE_URL unless the shell exported one.
+if (process.env.NODE_ENV !== 'production') {
+  try {
+    process.loadEnvFile(new URL('../../.env', import.meta.url));
+  } catch {
+    // No file: the caller's environment is the configuration.
+  }
+}
+
 /**
  * Migration generation and application for the control-plane schema.
  *
