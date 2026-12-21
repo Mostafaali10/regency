@@ -80,7 +80,6 @@ function newDeviceKey(): DeviceKey {
   };
 }
 
-let cookie = '';
 let accountId = '';
 let deviceId = '';
 let key: DeviceKey = newDeviceKey();
@@ -95,7 +94,9 @@ beforeAll(async () => {
     .values({ emailHash: emailHash(EMAIL) })
     .onConflictDoNothing();
 
-  cookie = await signIn();
+  // Signing in is what creates the account the device belongs to; the cookie itself is not used
+  // by this suite, which talks to the channel directly.
+  await signIn();
   const rows = await database.db
     .select({ id: accounts.id })
     .from(accounts)

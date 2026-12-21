@@ -66,6 +66,80 @@ public sealed class FsTools
         return false;
     }
 
+    /// <summary>
+    /// The full guard: inside a root, and no link or junction on the way that leaves them.
+    /// Every tool path goes through this, not only the file read: listing a junction pointed
+    /// outside the roots leaks the same names a read would have leaked the contents of.
+    /// </summary>
+    public bool IsAllowed(string candidate, out string resolved) =>
+        IsWithinRoots(candidate, out resolved) && !EscapesThroughALink(resolved);
+
+    /// <summary>
+    /// Reads the bytes, bounded, with the same guards as <see cref="ReadAsync"/>. Binary content
+    /// has no business being decoded as text first: a PNG is not an unreadable text file.
+    /// </summary>
+    public async Task<(bool Ok, string? ErrorCode, string? Path, byte[]? Bytes)> ReadBytesAsync(
+        string path,
+        int maxBytes = MaxReadBytes,
+        CancellationToken cancellationToken = default)
+    {
+        maxBytes = Math.Clamp(maxBytes, 1, MaxReadBytes);
+
+        if (!IsAllowed(path, out var resolved))
+        {
+            return (false, "E_PATH_DENIED", null, null);
+        }
+
+        if (!File.Exists(resolved))
+        {
+            return (false, "E_NOT_FOUND", resolved, null);
+        }
+
+        try
+        {
+            await using var stream = new FileStream(
+                resolved,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 64 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+            var length = stream.Length;
+            if (length > maxBytes)
+            {
+                return (false, "E_RANGE_TOO_LARGE", resolved, null);
+            }
+
+            var buffer = new byte[length];
+            var total = 0;
+
+            while (total < buffer.Length)
+            {
+                var read = await stream.ReadAsync(buffer.AsMemory(total), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    return (false, "E_FILE_CHANGED", resolved, null);
+                }
+                total += read;
+            }
+
+            return (true, null, resolved, buffer);
+        }
+        catch (FileNotFoundException)
+        {
+            return (false, "E_NOT_FOUND", resolved, null);
+        }
+        catch (IOException)
+        {
+            return (false, "E_FILE_UNREADABLE", resolved, null);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return (false, "E_PATH_DENIED", resolved, null);
+        }
+    }
+
     public async Task<FileReadResult> ReadAsync(
         string path,
         int maxBytes = MaxReadBytes,

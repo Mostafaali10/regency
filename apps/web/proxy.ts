@@ -18,10 +18,19 @@ export const config = {
   matcher: ['/dashboard/:path*'],
 };
 
-const SESSION_COOKIE = 'regency_session';
+/**
+ * The session cookie's name depends on the environment: the server uses the __Host- prefix in
+ * production, which browsers only accept over HTTPS with Path=/ and no Domain. Looking for the
+ * development name alone meant this refresh never ran in production.
+ */
+const SESSION_COOKIES = ['__Host-regency_session', 'regency_session'];
+
+function hasSession(request: NextRequest): boolean {
+  return SESSION_COOKIES.some((name) => request.cookies.has(name));
+}
 
 export default async function proxy(request: NextRequest): Promise<NextResponse> {
-  if (!request.cookies.has(SESSION_COOKIE)) {
+  if (!hasSession(request)) {
     return NextResponse.next();
   }
 

@@ -31,8 +31,10 @@ fi
 
 # Nothing may serve from this database while pg_restore drops and recreates its tables. The stop
 # is a trap, so the server comes back even when the restore fails part-way.
-COMPOSE_FILE="${COMPOSE_FILE:-$(pwd)/docker-compose.yml}"
-if [[ "${RESTORE_SKIP_STOP:-0}" != "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$COMPOSE_FILE" ]]; then
+# Opt in, never guess: a CI runner has docker installed and no stack running, and stopping a
+# "server" that is not there failed a restore drill for the wrong reason.
+COMPOSE_FILE="${COMPOSE_FILE:-}"
+if [[ "${RESTORE_STOP_SERVER:-0}" == "1" ]] && [[ -n "$COMPOSE_FILE" ]] && [[ -f "$COMPOSE_FILE" ]] && command -v docker >/dev/null 2>&1; then
   echo "stopping the server so nothing serves from the database during the restore"
   docker compose -f "$COMPOSE_FILE" stop server
   trap 'echo "starting the server again"; docker compose -f "$COMPOSE_FILE" start server' EXIT

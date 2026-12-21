@@ -72,6 +72,17 @@ export async function registerMcpRoute(app: FastifyInstance, options: McpOptions
       .send({ error: { code: 'E_UNAUTHENTICATED', message: 'A bearer token is required.' } });
 
   app.post('/mcp', async (request, reply) => {
+    // The test token is one shared credential for one device. It exists to see a call before OAuth
+    // does, and it must never be a way into a production deployment.
+    if (config.NODE_ENV === 'production' && testToken) {
+      return reply.code(501).send({
+        error: {
+          code: 'E_NOT_IMPLEMENTED',
+          message: 'The MCP endpoint needs OAuth in production; the test token is refused here.',
+        },
+      });
+    }
+
     if (!testToken || !testDeviceId) {
       return reply.code(501).send({
         error: {

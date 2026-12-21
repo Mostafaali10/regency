@@ -71,7 +71,10 @@ public sealed class ToolDispatcher
         }
         catch (Exception error)
         {
-            return ToolOutcome.Failed("E_INTERNAL", error.Message, started.ElapsedMilliseconds);
+            // The message stays here. A .NET exception message carries full local paths, and the
+            // protocol is not the place to send a person's directory layout to the server.
+            System.Diagnostics.Debug.WriteLine($"{tool} failed: {error}");
+            return ToolOutcome.Failed("E_INTERNAL", "The tool failed on this machine.", started.ElapsedMilliseconds);
         }
     }
 
@@ -84,26 +87,46 @@ public sealed class ToolDispatcher
         }
 
         var encoding = OptionalString(args, "encoding") ?? "utf8";
-        var maxBytes = OptionalInt(args, "max_bytes") ?? FsTools.MaxReadBytes;
+        // The cap is the device's, whatever the caller asked for.
+        var maxBytes = Math.Clamp(OptionalInt(args, "max_bytes") ?? FsTools.MaxReadBytes, 1, FsTools.MaxReadBytes);
 
-        var read = await _fs.ReadAsync(path, maxBytes, cancellationToken).ConfigureAwait(false);
+        var read = await _fs.ReadBytesAsync(path, maxBytes, cancellationToken).ConfigureAwait(false);
 
-        if (!read.Ok)
+        if (!read.Ok || read.Bytes is null)
         {
             return ToolOutcome.Failed(read.ErrorCode ?? "E_INTERNAL", Describe(read.ErrorCode), started.ElapsedMilliseconds);
         }
 
-        object result = encoding == "base64"
-            ? new
-            {
-                path = read.Path,
-                bytes = read.Bytes,
-                sha256 = read.Sha256,
-                base64 = read.Text is null ? null : Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(read.Text)),
-            }
-            : new { path = read.Path, bytes = read.Bytes, sha256 = read.Sha256, text = read.Text };
+        var sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(read.Bytes)).ToLowerInvariant();
 
-        return new ToolOutcome(true, result, null, null, started.ElapsedMilliseconds);
+        if (encoding == "base64")
+        {
+            // The bytes, not a re-encoding of a decoded string: a PNG read as text is not a PNG.
+            return new ToolOutcome(
+                true,
+                new { path = read.Path, bytes = read.Bytes.Length, sha256, base64 = Convert.ToBase64String(read.Bytes) },
+                null,
+                null,
+                started.ElapsedMilliseconds);
+        }
+
+        string text;
+        try
+        {
+            text = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true)
+                .GetString(read.Bytes);
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+            return ToolOutcome.Failed("E_NOT_TEXT", Describe("E_NOT_TEXT"), started.ElapsedMilliseconds);
+        }
+
+        return new ToolOutcome(
+            true,
+            new { path = read.Path, bytes = read.Bytes.Length, sha256, text },
+            null,
+            null,
+            started.ElapsedMilliseconds);
     }
 
     private ToolOutcome List(JsonElement args, System.Diagnostics.Stopwatch started)
@@ -116,7 +139,7 @@ public sealed class ToolDispatcher
 
         var limit = Math.Clamp(OptionalInt(args, "limit") ?? 200, 1, 500);
 
-        if (!_fs.IsWithinRoots(path, out var resolved))
+        if (!_fs.IsAllowed(path, out var resolved))
         {
             return ToolOutcome.Failed("E_PATH_DENIED", "That path is outside the allowed roots.", started.ElapsedMilliseconds);
         }
