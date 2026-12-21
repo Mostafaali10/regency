@@ -58,6 +58,11 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Apply migrations
+        env:
+          DATABASE_URL: postgres://regency:regency-test@localhost:5432/regency
+        run: pnpm --filter @regency/server db:migrate
+
       - name: Test
         env:
           DATABASE_URL: postgres://regency:regency-test@localhost:5432/regency
