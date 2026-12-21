@@ -6,3 +6,8 @@ packages:
 # pnpm 12 reads this from pnpm-workspace.yaml; the "pnpm" field in package.json is no longer read.
 allowBuilds:
   esbuild: true
+
+# pnpm puts its content-addressed store on the project's drive by default, which scattered a
+# half-gigabyte folder at the root of H:. Everything installed for this project lives in
+# H:\Services (see AGENTS.md).
+storeDir: H:/Services/pnpm-store

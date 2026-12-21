@@ -19,6 +19,8 @@ This repository is the hosted product only (D0c). The personal build is a separa
 - Never claim a feature works without running it. If you cannot run it, say so.
 - No invented APIs or packages. If a library is needed, verify it exists and note the version and licence.
 - Update `docs/decisions.md` when a decision changes. Do not silently diverge.
+- Anything installed for this project on this machine lives under `H:\Services` (PostgreSQL,
+  rclone, cloudflared, the pnpm store). Nothing new goes at the root of `H:`.
 - Keep `packages/protocol` authoritative: both server and agent import the message types from there. Never duplicate a message shape.
 
 ## Definition of done
