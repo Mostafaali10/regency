@@ -36,11 +36,36 @@ const EnvSchema = z.object({
 
 export type Config = z.infer<typeof EnvSchema> & { version: string };
 
+let envFileLoaded = false;
+
+/**
+ * A local run reads the repository .env; a container gets real environment variables.
+ *
+ * Nothing loaded the file before this, so `pnpm dev` on a machine with a filled-in .env still
+ * failed every required key: the process only ever saw what the shell exported. Production is
+ * excluded on purpose, so a stray .env inside an image can never override the platform's values.
+ */
+function loadLocalEnvFile(): void {
+  if (process.env.NODE_ENV === 'production') {
+    return;
+  }
+  try {
+    process.loadEnvFile(new URL('../../../../.env', import.meta.url));
+  } catch {
+    // No file, or a runtime without loadEnvFile: the environment is whatever the caller set.
+  }
+}
+
 /**
  * Validated environment. Fails loudly at boot rather than serving with a half-configured
  * process. The error names the missing keys and never prints their values.
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  if (!envFileLoaded) {
+    loadLocalEnvFile();
+    envFileLoaded = true;
+  }
+
   const parsed = EnvSchema.safeParse(env);
 
   if (!parsed.success) {
