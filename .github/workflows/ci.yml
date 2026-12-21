@@ -74,6 +74,10 @@ jobs:
           # A local rclone backend stands in for the bucket, so the upload and its read-back
           # verification are exercised on every run without a cloud credential.
           BACKUP_REMOTE: :local:/tmp/regency-offbox
+          # The restore drill must not try to stop a compose stack: there is none here, and
+          # compose interpolates the whole file before it does anything, so a missing
+          # POSTGRES_PASSWORD in this step's env aborted the drill before it restored anything.
+          RESTORE_STOP_SERVER: "0"
         run: |
           pnpm test
           bash infra/scripts/verify-db.sh
