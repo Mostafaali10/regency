@@ -125,6 +125,7 @@ internal sealed class TrayContext : ApplicationContext
             var result = await client.ConfirmAsync(pairCode, verifier, _key, device, cancellation.Token).ConfigureAwait(true);
 
             _settings.DeviceId = result.DeviceId;
+            _settings.AccountEmail = result.AccountEmail;
             _settingsStore.Save(_settings);
 
             // The window has done its job; leaving it open let a second click start the whole
@@ -186,7 +187,21 @@ internal sealed class TrayContext : ApplicationContext
     }
 
     private void OnChannelState(ChannelState state, string text) =>
-        _ui.Post(_ => SetStatus(text), null);
+        _ui.Post(
+            _ =>
+            {
+                var connected = state == ChannelState.Connected;
+                SetStatus(
+                    connected && !string.IsNullOrEmpty(_settings.AccountEmail)
+                        ? $"Connected - {_settings.AccountEmail}"
+                        : text);
+
+                // While the machine is talking to the server there is nothing to link, and an
+                // enabled "Link this PC" invites a second sign-in for no reason. The option comes
+                // back when the connection is down, which is when re-linking can actually help.
+                _pairItem.Enabled = !connected;
+            },
+            null);
 
     private void SetStatus(string text)
     {

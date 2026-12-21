@@ -12,6 +12,10 @@ public sealed class AgentSettings
     [JsonPropertyName("device_id")]
     public string? DeviceId { get; set; }
 
+    /// <summary>The account this machine is linked to. Shown in the tray, never used as a secret.</summary>
+    [JsonPropertyName("account_email")]
+    public string? AccountEmail { get; set; }
+
     [JsonPropertyName("device_name")]
     public string DeviceName { get; set; } = Environment.MachineName;
 
