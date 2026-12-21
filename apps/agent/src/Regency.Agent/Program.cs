@@ -127,6 +127,10 @@ internal sealed class TrayContext : ApplicationContext
             _settings.DeviceId = result.DeviceId;
             _settingsStore.Save(_settings);
 
+            // The window has done its job; leaving it open let a second click start the whole
+            // flow again and create a duplicate device on the account.
+            form.Close();
+
             if (string.Equals(result.Status, "pending", StringComparison.Ordinal))
             {
                 SetStatus("Waiting for approval in the dashboard");

@@ -245,9 +245,22 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
     }
 
     const existing = await database
-      .select({ id: devices.id, status: devices.status })
+      .select({ id: devices.id, name: devices.name, status: devices.status, publicKey: devices.publicKey })
       .from(devices)
       .where(and(eq(devices.accountId, entry.accountId), isNull(devices.revokedAt)));
+
+    // The same machine pairing again is not a new device. Its key is its identity, so a second
+    // confirm with a key that is already on the account answers with the row that exists: the
+    // tray can be clicked twice, and that must not leave a duplicate to approve or revoke.
+    const sameMachine = existing.find((row) => row.publicKey.equals(publicKey));
+    if (sameMachine) {
+      return reply.code(200).send({
+        device_id: sameMachine.id,
+        status: sameMachine.status,
+        name: sameMachine.name,
+        account_email: entry.email,
+      });
+    }
 
     if (existing.length >= MAX_DEVICES_PER_ACCOUNT) {
       return reply.code(409).send({

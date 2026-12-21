@@ -225,6 +225,26 @@ describe('P2 pairing', () => {
     expect(rows.some((row) => row.id === first.deviceId && row.status === 'active')).toBe(true);
   });
 
+  it('answers with the existing device when the same machine pairs again', async () => {
+    await revokeAllDevices();
+    const key = newDeviceKey();
+    const first = await confirmPairing('Studio PC', key);
+
+    const attempt = await startPairing();
+    const again = await app.inject({
+      method: 'POST',
+      url: '/api/pair/confirm',
+      payload: {
+        pair_code: attempt.pairCode,
+        code_verifier: attempt.verifier,
+        public_key: key.publicKeyBase64,
+      },
+    });
+
+    expect(again.statusCode, again.body).toBe(200);
+    expect(again.json()).toMatchObject({ device_id: first.deviceId, status: 'active' });
+  });
+
   it('cannot confirm the same pair code twice', async () => {
     await revokeAllDevices();
     const attempt = await startPairing();
