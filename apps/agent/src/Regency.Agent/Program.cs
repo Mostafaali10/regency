@@ -174,10 +174,15 @@ internal sealed class TrayContext : ApplicationContext
 
         // The roots the device will read from. The server may narrow this list per request; it
         // can never widen it (D6), and the check runs here, on the machine, not there.
+        // Deliberately not the whole user profile: that directory holds AppData, browser profiles
+        // and every application's config, and fs_read needs no approval, so a compromised server
+        // could ask for any of it. These three folders are what a person expects an assistant to
+        // see; anything else is a deliberate addition, not a default.
         var roots = new[]
         {
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"),
         }.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase);
 
         var dispatcher = new ToolDispatcher(new FsTools(roots));

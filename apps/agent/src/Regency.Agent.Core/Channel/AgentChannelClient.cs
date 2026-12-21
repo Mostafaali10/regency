@@ -58,6 +58,13 @@ public sealed class AgentChannelClient : IAsyncDisposable
     /// </summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _inflight = new();
 
+    /// <summary>
+    /// One send at a time. A heartbeat and a response can be produced at the same instant, and
+    /// ClientWebSocket does not allow two concurrent sends on one socket: the second throws and
+    /// takes the connection with it.
+    /// </summary>
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
+
     public AgentChannelClient(
         Uri endpoint,
         string deviceId,
@@ -378,17 +385,17 @@ public sealed class AgentChannelClient : IAsyncDisposable
         await SendResponseAsync(socket, requestId, response, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task SendAsync(ClientWebSocket socket, string type, object payload, CancellationToken cancellationToken)
+    private Task SendAsync(ClientWebSocket socket, string type, object payload, CancellationToken cancellationToken)
     {
-        await SendAsync(socket, type, payload, Guid.NewGuid().ToString(), cancellationToken).ConfigureAwait(false);
+        return SendAsync(socket, type, payload, Guid.NewGuid().ToString(), cancellationToken);
     }
 
-    private static async Task SendResponseAsync(ClientWebSocket socket, string requestId, object payload, CancellationToken cancellationToken)
+    private Task SendResponseAsync(ClientWebSocket socket, string requestId, object payload, CancellationToken cancellationToken)
     {
-        await SendAsync(socket, "response", payload, requestId, cancellationToken).ConfigureAwait(false);
+        return SendAsync(socket, "response", payload, requestId, cancellationToken);
     }
 
-    private static async Task SendAsync(ClientWebSocket socket, string type, object payload, string id, CancellationToken cancellationToken)
+    private async Task SendAsync(ClientWebSocket socket, string type, object payload, string id, CancellationToken cancellationToken)
     {
         if (socket.State != WebSocketState.Open)
         {
@@ -406,7 +413,16 @@ public sealed class AgentChannelClient : IAsyncDisposable
         });
 
         var bytes = Encoding.UTF8.GetBytes(envelope);
-        await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, endOfMessage: true, cancellationToken).ConfigureAwait(false);
+
+        await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, endOfMessage: true, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
     }
 
     /// <summary>http(s) becomes ws(s); the path is already /agent-ws.</summary>
