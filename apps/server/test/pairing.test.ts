@@ -98,7 +98,8 @@ async function startPairing(): Promise<PairAttempt> {
   const state = new URL(start.headers.location as string).searchParams.get('state');
   const callback = await app.inject({
     method: 'GET',
-    url: `/api/pair/native/callback?code=test-code&state=${encodeURIComponent(state!)}`,
+    // The same callback the browser flow uses: the pair_state cookie is what tells them apart.
+    url: `/api/auth/google/callback?code=test-code&state=${encodeURIComponent(state!)}`,
     headers: { cookie: cookieHeader(start.headers['set-cookie'], 'pair_state') },
   });
   expect(callback.statusCode, callback.body).toBe(302);

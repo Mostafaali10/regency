@@ -6,6 +6,7 @@ import { accounts, sessions } from '../../db/schema.js';
 import { resolveAccount } from '../../lib/accounts.js';
 import type { Config } from '../../lib/config.js';
 import { defaultGoogleOAuth, type GoogleOAuth } from '../../lib/google-oauth.js';
+import { handleNativePairCallback } from './pairing.js';
 import { createRateLimiter } from '../../lib/rate-limit.js';
 
 export type { GoogleOAuth };
@@ -230,6 +231,17 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
   });
 
   app.get('/api/auth/google/callback', async (request, reply) => {
+    // A pairing attempt comes back to this same registered URI; see pairing.ts. It is decided by
+    // its own state cookie, so the browser flow below never sees a request that is not its own.
+    const pairing = await handleNativePairCallback(
+      { config, database, googleOAuth },
+      request,
+      reply,
+    );
+    if (pairing) {
+      return pairing;
+    }
+
     const query = request.query as { code?: string; state?: string; error?: string };
     if (query.error) {
       return reply.code(400).send({ code: 'E_OAUTH_DENIED', message: 'Google sign-in was cancelled.' });

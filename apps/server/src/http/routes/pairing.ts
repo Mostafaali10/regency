@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { FastifyPluginAsync, FastifyReply } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { deviceAccounts, devices, pairingRequests } from '../../db/schema.js';
@@ -168,7 +168,7 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
     const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     authorize.searchParams.set('response_type', 'code');
     authorize.searchParams.set('client_id', config.GOOGLE_CLIENT_ID);
-    authorize.searchParams.set('redirect_uri', `${config.PUBLIC_BASE_URL}/api/pair/native/callback`);
+    authorize.searchParams.set('redirect_uri', callbackUri(config));
     authorize.searchParams.set('scope', 'openid email profile');
     authorize.searchParams.set('state', packed);
     authorize.searchParams.set('access_type', 'online');
@@ -178,52 +178,10 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
     return reply.redirect(authorize.toString(), 302);
   });
 
-  app.get('/api/pair/native/callback', async (request, reply) => {
-    const query = request.query as { code?: string; state?: string; error?: string };
-    const cookies = new Map(
-      (request.headers.cookie ?? '')
-        .split(';')
-        .map((part) => part.trim().split('='))
-        .filter((pair) => pair.length === 2)
-        .map(([name, value]) => [name, decodeURIComponent(value ?? '')] as const),
-    );
-    const cookieState = cookies.get(PAIR_STATE_COOKIE);
-    const state = query.state ? unpackState(config.SESSION_SECRET, query.state) : null;
-
-    if (!state || !cookieState || cookieState !== query.state) {
-      return reply.code(400).send({ code: 'E_INVALID_STATE', message: 'Pairing state is invalid.' });
-    }
-    reply.header('set-cookie', clearStateCookie(config));
-
-    if (query.error || !query.code) {
-      return backToApp(reply, state, { error: 'E_OAUTH_DENIED' });
-    }
-
-    let identity: Awaited<ReturnType<GoogleOAuth['getIdentity']>>;
-    try {
-      const exchanged = await googleOAuth.exchangeCode(
-        query.code,
-        `${config.PUBLIC_BASE_URL}/api/pair/native/callback`,
-      );
-      identity = await googleOAuth.getIdentity(exchanged.accessToken);
-    } catch {
-      return backToApp(reply, state, { error: 'E_OAUTH_UPSTREAM' });
-    }
-
-    const resolved = await resolveAccount(database, config, identity);
-    if (!resolved.ok) {
-      return backToApp(reply, state, { error: resolved.code });
-    }
-
-    const pairCode = issuePairCode({
-      accountId: resolved.account.id,
-      email: identity.email.trim().toLowerCase(),
-      codeChallenge: state.code_challenge,
-    });
-
-    return backToApp(reply, state, { pair_code: pairCode });
-  });
-
+  // The callback itself lives in handleNativePairCallback, because Google sends it to the one
+  // redirect URI the OAuth client already has registered: /api/auth/google/callback. That route
+  // hands it here when the request carries a pairing state cookie, so a pairing attempt needs no
+  // second URI in the console and no change to the browser flow.
   /**
    * Which account is this device about to join?
    *
@@ -348,4 +306,82 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
 /** A random state value for a caller that wants one (tests and the agent's own bookkeeping). */
 export function newAppState(): string {
   return randomBytes(16).toString('base64url');
+}
+
+
+function callbackUri(config: Config): string {
+  return `${config.PUBLIC_BASE_URL}/api/auth/google/callback`;
+}
+
+function readCookie(header: string | undefined, name: string): string | null {
+  if (!header) {
+    return null;
+  }
+  for (const part of header.split(';')) {
+    const separator = part.indexOf('=');
+    if (separator < 0) {
+      continue;
+    }
+    if (part.slice(0, separator).trim() !== name) {
+      continue;
+    }
+    try {
+      return decodeURIComponent(part.slice(separator + 1).trim());
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Finish an in-app sign-in, if that is what this callback is.
+ *
+ * Returns null when the request is an ordinary browser sign-in, so the caller can carry on with
+ * it untouched. When it is a pairing attempt, the reply is always a redirect back to the app's
+ * loopback listener - success and failure alike, because the app is the surface that can explain
+ * what happened.
+ */
+export async function handleNativePairCallback(
+  options: { config: Config; database: Database; googleOAuth: GoogleOAuth },
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<FastifyReply | null> {
+  const { config, database, googleOAuth } = options;
+  const cookieState = readCookie(request.headers.cookie, PAIR_STATE_COOKIE);
+  if (!cookieState) {
+    return null;
+  }
+
+  const query = request.query as { code?: string; state?: string; error?: string };
+  const state = query.state ? unpackState(config.SESSION_SECRET, query.state) : null;
+  if (!state || query.state !== cookieState) {
+    return reply.code(400).send({ code: 'E_INVALID_STATE', message: 'Pairing state is invalid.' });
+  }
+  reply.header('set-cookie', clearStateCookie(config));
+
+  if (query.error || !query.code) {
+    return backToApp(reply, state, { error: 'E_OAUTH_DENIED' });
+  }
+
+  let identity: Awaited<ReturnType<GoogleOAuth['getIdentity']>>;
+  try {
+    const exchanged = await googleOAuth.exchangeCode(query.code, callbackUri(config));
+    identity = await googleOAuth.getIdentity(exchanged.accessToken);
+  } catch {
+    return backToApp(reply, state, { error: 'E_OAUTH_UPSTREAM' });
+  }
+
+  const resolved = await resolveAccount(database, config, identity);
+  if (!resolved.ok) {
+    return backToApp(reply, state, { error: resolved.code });
+  }
+
+  const pairCode = issuePairCode({
+    accountId: resolved.account.id,
+    email: identity.email.trim().toLowerCase(),
+    codeChallenge: state.code_challenge,
+  });
+
+  return backToApp(reply, state, { pair_code: pairCode });
 }
