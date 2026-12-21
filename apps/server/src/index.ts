@@ -1,9 +1,14 @@
 import { buildApp } from './app.js';
+import { createDb } from './db/client.js';
 import { loadConfig } from './lib/config.js';
 import { attachAgentChannel } from './ws/channel.js';
 
 const config = loadConfig();
-const app = await buildApp(config);
+
+// One pool for the process: the readiness probe and every future query share it.
+const database = createDb(config.DATABASE_URL);
+
+const app = await buildApp(config, { checkDatabase: () => database.ping() });
 
 // The agent dials out to /agent-ws and holds the connection open. No inbound port
 // is ever opened on a user machine.
@@ -20,10 +25,11 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   shuttingDown = true;
   app.log.info({ signal }, 'shutting down');
 
-  // Stop accepting connections, drop agent sockets, then exit. A dropped channel
+  // Stop accepting connections, drop agent sockets, then close the pool. A dropped channel
   // fails closed on the device side: results are never replayed.
   channel.close();
   await app.close();
+  await database.close();
   process.exit(0);
 }
 

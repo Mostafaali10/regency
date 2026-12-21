@@ -10,12 +10,13 @@ import { registerMcpRoute } from './mcp/server.js';
  * src/index.ts adds the agent WebSocket channel and the listen call.
  */
 export type AppDependencies = {
-  checkDatabase?: () => Promise<boolean>;
+  /** One pooled database probe owned by the process. Required: see health.ts. */
+  checkDatabase: () => Promise<boolean>;
 };
 
 export async function buildApp(
   config: Config,
-  dependencies: AppDependencies = {},
+  dependencies: AppDependencies,
 ): Promise<FastifyInstance> {
   const app = Fastify({
     // Logs carry method, path, status and timing. Never a request body: bodies can carry
@@ -28,10 +29,7 @@ export async function buildApp(
     credentials: true,
   });
 
-  await app.register(healthRoutes, {
-    checkDatabase: dependencies.checkDatabase,
-    databaseUrl: config.DATABASE_URL,
-  });
+  await app.register(healthRoutes, { checkDatabase: dependencies.checkDatabase });
   await app.register(deviceRoutes);
   await registerMcpRoute(app);
 

@@ -1,0 +1,18 @@
+# Text files are LF in the repository and in the working tree, on every OS.
+# Without this, a shell script written on Windows arrives with CRLF and bash fails on it
+# with "unexpected end of file".
+* text=auto eol=lf
+
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.dll binary
+*.exe binary

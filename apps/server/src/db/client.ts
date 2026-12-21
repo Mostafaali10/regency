@@ -14,6 +14,18 @@ export function createDb(databaseUrl: string) {
 
   return {
     db,
+    /**
+     * Readiness probe. Reuses the process pool and swallows the driver error: the caller only
+     * needs the boolean, and a driver error message can carry a host, a user or a password hint.
+     */
+    async ping(): Promise<boolean> {
+      try {
+        await pool.query('SELECT 1');
+        return true;
+      } catch {
+        return false;
+      }
+    },
     async close(): Promise<void> {
       await pool.end();
     },
