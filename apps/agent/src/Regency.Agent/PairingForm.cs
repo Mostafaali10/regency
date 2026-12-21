@@ -72,7 +72,9 @@ public sealed class PairingForm : Form
     /// <summary>Show the account and ask. Returns true only when the person clicked confirm.</summary>
     public Task<bool> AskAsync(string email)
     {
-        _status.Text = "This PC will be linked to the account below. Nothing is sent until you confirm.";
+        // The PC has already introduced itself with its own public key by the time this shows;
+        // what is still withheld is the link to the account. Saying "nothing is sent" was false.
+        _status.Text = "This PC has registered its own key. Nothing is linked to the account below until you confirm.";
         _account.Text = email;
         _confirm.Enabled = true;
         _confirm.Focus();

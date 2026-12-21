@@ -10,13 +10,27 @@ export type RateLimiter = {
   reset(): void;
 };
 
+/**
+ * Every limiter this process created. Test-only surface: a suite that pairs several machines
+ * legitimately spends the same budget a real attacker would, and the alternative was raising the
+ * production limit to make tests pass.
+ */
+const created = new Set<RateLimiter>();
+
+/** Clear every limiter's window. Tests call this between cases; production never does. */
+export function resetAllRateLimiters(): void {
+  for (const limiter of created) {
+    limiter.reset();
+  }
+}
+
 export function createRateLimiter(options: {
   windowMs: number;
   max: number;
 }): RateLimiter {
   const hits = new Map<string, { count: number; resetAt: number }>();
 
-  return {
+  const limiter: RateLimiter = {
     check(key: string, now = Date.now()): boolean {
       const entry = hits.get(key);
       if (!entry || entry.resetAt <= now) {
@@ -33,4 +47,7 @@ export function createRateLimiter(options: {
       hits.clear();
     },
   };
+
+  created.add(limiter);
+  return limiter;
 }

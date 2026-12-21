@@ -56,6 +56,11 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3001"
+      # In this stack every request reaches the server through Caddy, and the server's port is
+      # never published. With TRUST_PROXY=false the rate limiter and the session audit trail see
+      # the proxy's address for every person, which makes both useless. This overrides the value
+      # in .env, which is written for a local shell where there is no proxy.
+      TRUST_PROXY: "true"
       # Inside the compose network the database answers on `postgres`, never on localhost, so
       # the URL is built from the same variables the postgres service is given. A .env written
       # for a local shell points at localhost and would make the server fail to reach its own

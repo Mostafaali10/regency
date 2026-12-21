@@ -29,6 +29,18 @@ if [[ "$DB_NAME" != *_restore_test && "${RESTORE_CONFIRM:-}" != "yes" ]]; then
   exit 65
 fi
 
+# Nothing may serve from this database while pg_restore drops and recreates its tables. The stop
+# is a trap, so the server comes back even when the restore fails part-way.
+COMPOSE_FILE="${COMPOSE_FILE:-$(pwd)/docker-compose.yml}"
+if [[ "${RESTORE_SKIP_STOP:-0}" != "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$COMPOSE_FILE" ]]; then
+  echo "stopping the server so nothing serves from the database during the restore"
+  docker compose -f "$COMPOSE_FILE" stop server
+  trap 'echo "starting the server again"; docker compose -f "$COMPOSE_FILE" start server' EXIT
+else
+  echo "WARNING: the server was not stopped for this restore." >&2
+  echo "  Set COMPOSE_FILE, or stop it yourself; a running server will serve half-restored tables." >&2
+fi
+
 echo "restoring $DUMP_FILE into $DB_NAME"
 pg_restore --dbname="$DATABASE_URL" --clean --if-exists --no-owner "$DUMP_FILE"
 
@@ -41,8 +53,5 @@ if ! psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q \
   echo "could not revoke the restored sessions. Do not start the server against this database." >&2
   exit 66
 fi
-
-# TODO(regency): stop the server container around the restore (docker compose stop server) so
-# nothing serves from the database while pg_restore is dropping and recreating its tables.
 
 echo "restore finished"

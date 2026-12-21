@@ -13,7 +13,7 @@ import {
 } from '@regency/protocol';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { devices } from '../db/schema.js';
+import { accounts, devices } from '../db/schema.js';
 import { verifyDeviceSignature } from '../lib/ed25519.js';
 import { can, requiresApproval, type Scope } from '../policy/scopes.js';
 
@@ -76,7 +76,20 @@ interface PendingRequest {
 
 interface RecordedApproval {
   approvalId: string;
+  /**
+   * The request this approval was given for. Keyed by (device, action_id) alone, an approval the
+   * person gave for one call would authorise the next call that reused the same idempotency key.
+   */
+  requestId: string;
+  /** When the record stops being usable. A stale approval must not authorise a later result. */
+  expiresAt: number;
 }
+
+/**
+ * How long a recorded approval stays usable. The device owns the 60 second prompt; this adds
+ * room for the response to arrive and no more, so an approval cannot be banked for later.
+ */
+const APPROVAL_TTL_MS = 5 * 60 * 1000;
 
 export interface AgentChannelDeps {
   log: FastifyBaseLogger;
@@ -159,15 +172,23 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
         case 'auth': {
           void (async () => {
             const claimedId = message.payload.device_id;
+            // The account's own status is part of the answer. A suspension is meant to stop the
+            // machine, not just the next sign-in, and the device row alone cannot say that.
             const rows = await deps.database
-              .select({ id: devices.id, publicKey: devices.publicKey, status: devices.status })
+              .select({
+                id: devices.id,
+                publicKey: devices.publicKey,
+                status: devices.status,
+                accountStatus: accounts.status,
+              })
               .from(devices)
+              .innerJoin(accounts, eq(accounts.id, devices.accountId))
               .where(and(eq(devices.id, claimedId), isNull(devices.revokedAt)))
               .limit(1);
 
             const row = rows[0];
-            if (!row || row.status !== 'active') {
-              log.warn({ deviceId: claimedId }, 'auth refused: unknown or inactive device');
+            if (!row || row.status !== 'active' || row.accountStatus !== 'active') {
+              log.warn({ deviceId: claimedId }, 'auth refused: unknown, inactive or suspended');
               socket.close(4401, 'auth failed');
               return;
             }
@@ -250,6 +271,27 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             return;
           }
           missedHeartbeats = 0;
+
+          // Revoking closes the socket directly. Suspending the account has no such hook, so the
+          // heartbeat carries the re-check: a suspended account loses its machines within one
+          // interval instead of staying connected until the socket happens to drop.
+          const checkedId = deviceId;
+          void (async () => {
+            const live = await deps.database
+              .select({ device: devices.status, account: accounts.status })
+              .from(devices)
+              .innerJoin(accounts, eq(accounts.id, devices.accountId))
+              .where(and(eq(devices.id, checkedId), isNull(devices.revokedAt)))
+              .limit(1);
+
+            const state = live[0];
+            if (!state || state.device !== 'active' || state.account !== 'active') {
+              log.warn({ deviceId: checkedId }, 'device or account stopped being active, closing');
+              socket.close(4403, 'no longer active');
+            }
+          })().catch((error: unknown) => {
+            log.warn({ err: (error as Error).message }, 'status re-check failed');
+          });
           return;
         }
 
@@ -269,10 +311,19 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             return;
           }
 
-          const { action_id: actionId, decision, approval_id: approvalId } = message.payload;
+          const {
+            action_id: actionId,
+            decision,
+            approval_id: approvalId,
+            request_id: requestId,
+          } = message.payload;
 
           if (decision === 'approved' && approvalId) {
-            approvals.set(approvalKey(deviceId, actionId), { approvalId });
+            approvals.set(approvalKey(deviceId, actionId), {
+              approvalId,
+              requestId,
+              expiresAt: Date.now() + APPROVAL_TTL_MS,
+            });
           } else {
             approvals.delete(approvalKey(deviceId, actionId));
           }
@@ -311,12 +362,22 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
           // action_id and the result carries the same approval_id. Otherwise the result dies
           // here: the client learns the call did not complete, and nothing ran unapproved.
           if (requiresApproval(waiter.tool)) {
-            const recorded = approvals.get(approvalKey(waiter.deviceId, waiter.actionId));
+            const key = approvalKey(waiter.deviceId, waiter.actionId);
+            const recorded = approvals.get(key);
+            // Consumed on the way through: one approval authorises one result, so a replayed
+            // response cannot ride on the approval the person already gave.
+            approvals.delete(key);
 
-            if (!recorded || message.payload.approval_id !== recorded.approvalId) {
+            const usable =
+              recorded !== undefined &&
+              recorded.approvalId === message.payload.approval_id &&
+              recorded.requestId === message.id &&
+              recorded.expiresAt > Date.now();
+
+            if (!usable) {
               log.warn(
                 { requestId: message.id, actionId: waiter.actionId },
-                'mutating result without a matching device approval, refusing to relay',
+                'mutating result without a matching, current device approval, refusing to relay',
               );
               waiter.reject(new ProtocolError('E_APPROVAL_REQUIRED'));
               return;

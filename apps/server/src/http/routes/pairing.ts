@@ -6,7 +6,7 @@ import { accounts, deviceAccounts, devices, pairingRequests } from '../../db/sch
 import { resolveAccount } from '../../lib/accounts.js';
 import type { Config } from '../../lib/config.js';
 import { isEd25519PublicKey } from '../../lib/ed25519.js';
-import { defaultGoogleOAuth, type GoogleOAuth } from '../../lib/google-oauth.js';
+import type { GoogleOAuth } from '../../lib/google-oauth.js';
 import { issuePairCode, peekPairCode, takePairCode } from '../../lib/pairing-codes.js';
 import { createRateLimiter } from '../../lib/rate-limit.js';
 
@@ -127,7 +127,6 @@ function backToApp(reply: FastifyReply, state: PairState, params: Record<string,
 
 export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, options) => {
   const { config, database } = options;
-  const googleOAuth = options.googleOAuth ?? defaultGoogleOAuth(config);
   // Sign-in makes Google do work and is unauthenticated. Same budget as the browser flow.
   const startLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 20 });
 
@@ -249,11 +248,18 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
     // three devices on a two-device account. A failure part-way through also cannot leave a
     // device row without its device_accounts or pairing_requests row.
     const outcome = await database.transaction(async (tx) => {
-      await tx
-        .select({ id: accounts.id })
+      const locked = await tx
+        .select({ id: accounts.id, status: accounts.status })
         .from(accounts)
         .where(eq(accounts.id, entry.accountId))
         .for('update');
+
+      // A suspension has to bite here too. Sign-in already refuses an inactive account, but a
+      // session issued before the suspension stays valid until it expires, and without this
+      // check that session could still attach a new machine.
+      if (locked[0]?.status !== 'active') {
+        return { kind: 'inactive' as const };
+      }
 
       const existing = await tx
         .select({
@@ -284,7 +290,10 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
       // second one waits for approval from the dashboard: passkeys (plan layer 3, P6) are not
       // built yet, and this is the interim that keeps a stolen session from quietly attaching a
       // machine of its own.
-      const status = existing.some((row) => row.status === 'active') ? 'pending' : 'active';
+      // The rule is no other device on the account, not no active device. Reading it as active
+      // left a hole: with A active and B pending, revoking A made the next device active on the
+      // spot, so the approval step could be skipped by revoking first.
+      const status = existing.length === 0 ? 'active' : 'pending';
       const name = (body.device?.name || body.device?.host || 'Windows PC').slice(0, 100);
 
       const inserted = await tx
@@ -322,6 +331,13 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
 
       return { kind: 'created' as const, device };
     });
+
+    if (outcome.kind === 'inactive') {
+      return reply.code(403).send({
+        code: 'E_ACCOUNT_INACTIVE',
+        message: 'This account is not active.',
+      });
+    }
 
     if (outcome.kind === 'limit') {
       return reply.code(409).send({

@@ -33,11 +33,19 @@ else
   TARGET="$BACKUP_REMOTE/regency-$STAMP.dump"
   echo "uploading to $TARGET"
   rclone copyto "$DUMP" "$TARGET"
-  if ! rclone lsf "$BACKUP_REMOTE" --files-only | grep -qx "regency-$STAMP.dump"; then
-    echo "upload verification failed: regency-$STAMP.dump is not in $BACKUP_REMOTE" >&2
+
+  # A listing only proves a name exists: an object truncated by a failed multipart upload still
+  # appears in it. This reads the stored object back and compares it byte for byte with the local
+  # dump, which is the only thing that answers "could I restore from this".
+  LOCAL_SHA="$(sha256sum "$DUMP" | awk '{print $1}')"
+  REMOTE_SHA="$(rclone cat "$TARGET" | sha256sum | awk '{print $1}')"
+  if [[ "$LOCAL_SHA" != "$REMOTE_SHA" ]]; then
+    echo "upload verification failed: $TARGET does not read back as the local dump" >&2
+    echo "  local  $LOCAL_SHA" >&2
+    echo "  remote $REMOTE_SHA" >&2
     exit 68
   fi
-  echo "uploaded and verified: $TARGET"
+  echo "uploaded and read back: $TARGET (sha256 $LOCAL_SHA)"
 fi
 
 # Local copies are only the staging area; the remote keeps the history.

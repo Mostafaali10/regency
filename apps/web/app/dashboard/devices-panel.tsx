@@ -11,10 +11,15 @@ type Device = {
   agent_version: string | null;
 };
 
-function statusLabel(status: string): string {
-  if (status === "active") return "connected";
+/**
+ * `active` means the person approved this machine. It does not mean the machine is running: only
+ * a live WebSocket does, and last_seen is the only evidence of that. Labelling active as
+ * "connected" told people a PC was online when it had been shut down for a week.
+ */
+function statusLabel(status: string, lastSeen: string | null): string {
   if (status === "pending") return "waiting for your approval";
-  return status;
+  if (status !== "active") return status;
+  return lastSeen ? "approved" : "approved, never connected";
 }
 
 function lastSeenLabel(value: string | null): string {
@@ -113,7 +118,7 @@ export function DevicesPanel() {
           <p>
             <strong>{device.name}</strong>{" "}
             <span className="muted">
-              {statusLabel(device.status)} · {lastSeenLabel(device.last_seen)}
+              {statusLabel(device.status, device.last_seen)} · {lastSeenLabel(device.last_seen)}
               {device.agent_version ? ` · v${device.agent_version}` : ""}
             </span>
           </p>

@@ -71,6 +71,10 @@ public sealed class FsTools
         int maxBytes = MaxReadBytes,
         CancellationToken cancellationToken = default)
     {
+        // A caller cannot raise the ceiling by asking for more. The constant is the contract, and
+        // an unbounded maxBytes turned one read into an out-of-memory on a large file.
+        maxBytes = Math.Clamp(maxBytes, 1, MaxReadBytes);
+
         if (!IsWithinRoots(path, out var resolved))
         {
             return new FileReadResult(false, "E_PATH_DENIED", null, 0, null, null);
@@ -81,22 +85,70 @@ public sealed class FsTools
             return new FileReadResult(false, "E_NOT_FOUND", resolved, 0, null, null);
         }
 
-        // A link or junction can point outside the roots even when its own path is inside.
-        var linkTarget = File.ResolveLinkTarget(resolved, returnFinalTarget: true);
-
-        if (linkTarget is not null && !IsWithinRoots(linkTarget.FullName, out _))
+        if (EscapesThroughALink(resolved))
         {
             return new FileReadResult(false, "E_PATH_DENIED", resolved, 0, null, null);
         }
 
-        var info = new FileInfo(resolved);
+        // Read through one open handle, bounded, instead of stat-then-read: the file can grow or
+        // be swapped between the two, and a length check on the earlier stat proved nothing about
+        // the bytes that were actually read.
+        byte[] bytes;
+        long length;
 
-        if (info.Length > maxBytes)
+        try
         {
-            return new FileReadResult(false, "E_RANGE_TOO_LARGE", resolved, info.Length, null, null);
-        }
+            await using var stream = new FileStream(
+                resolved,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 64 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
 
-        var bytes = await File.ReadAllBytesAsync(resolved, cancellationToken).ConfigureAwait(false);
+            length = stream.Length;
+
+            if (length > maxBytes)
+            {
+                return new FileReadResult(false, "E_RANGE_TOO_LARGE", resolved, length, null, null);
+            }
+
+            var buffer = new byte[length];
+            var total = 0;
+
+            while (total < buffer.Length)
+            {
+                var read = await stream.ReadAsync(buffer.AsMemory(total), cancellationToken).ConfigureAwait(false);
+
+                if (read == 0)
+                {
+                    break;
+                }
+
+                total += read;
+            }
+
+            if (total < buffer.Length)
+            {
+                // The file shrank while it was being read. Returning the shorter content with the
+                // hash of the whole thing would be a lie about what was read.
+                return new FileReadResult(false, "E_FILE_CHANGED", resolved, total, null, null);
+            }
+
+            bytes = buffer;
+        }
+        catch (FileNotFoundException)
+        {
+            return new FileReadResult(false, "E_NOT_FOUND", resolved, 0, null, null);
+        }
+        catch (IOException)
+        {
+            return new FileReadResult(false, "E_FILE_UNREADABLE", resolved, 0, null, null);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return new FileReadResult(false, "E_PATH_DENIED", resolved, 0, null, null);
+        }
 
         string text;
 
@@ -112,5 +164,49 @@ public sealed class FsTools
         var sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
         return new FileReadResult(true, null, resolved, bytes.Length, sha256, text);
+    }
+
+    /// <summary>
+    /// True when the file, or any directory above it, is a link or junction whose final target
+    /// leaves the roots.
+    ///
+    /// Resolving only the file itself was not enough: a junction at C:\Users\me\link pointing at
+    /// C:\Windows is a plain directory as far as the file inside it is concerned, so the file
+    /// resolved inside the root and the bytes came from outside it.
+    /// </summary>
+    private bool EscapesThroughALink(string resolved)
+    {
+        var current = resolved;
+
+        while (!string.IsNullOrEmpty(current))
+        {
+            FileSystemInfo info = Directory.Exists(current)
+                ? new DirectoryInfo(current)
+                : new FileInfo(current);
+
+            if (info.Exists || info.LinkTarget is not null)
+            {
+                if (info.LinkTarget is not null)
+                {
+                    var target = info.ResolveLinkTarget(returnFinalTarget: true);
+
+                    if (target is not null && !IsWithinRoots(target.FullName, out _))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            var parent = Path.GetDirectoryName(current);
+
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            current = parent;
+        }
+
+        return false;
     }
 }

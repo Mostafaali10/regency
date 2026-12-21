@@ -1,7 +1,7 @@
 import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@regency/protocol';
@@ -9,6 +9,7 @@ import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
 import { accounts, devices, invitedEmails } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
+import { resetAllRateLimiters } from '../src/lib/rate-limit.js';
 import { attachAgentChannel } from '../src/ws/channel.js';
 
 const config = loadConfig({
@@ -148,6 +149,12 @@ async function revokeAllDevices(): Promise<void> {
     .set({ status: 'revoked', revokedAt: new Date() })
     .where(eq(devices.accountId, accountId));
 }
+
+// The sign-in start is rate limited to 20 per window, which is the point of it. This file pairs
+// more machines than one person would, so each case starts with a clear window.
+beforeEach(() => {
+  resetAllRateLimiters();
+});
 
 beforeAll(async () => {
   await database.db
@@ -306,6 +313,54 @@ describe('P2 pairing', () => {
   });
 });
 
+describe('P2 approval and suspension rules', () => {
+  it('keeps the next device waiting even when the only device left is not active', async () => {
+    await revokeAllDevices();
+    const first = await confirmPairing('Desk PC');
+    expect(first.status).toBe('active');
+
+    const second = await confirmPairing('Laptop');
+    expect(second.status).toBe('pending');
+
+    // The old rule asked "is any device active". With A active and B pending, revoking A made the
+    // next machine active on the spot, so the approval step could be skipped by revoking first.
+    await database.db
+      .update(devices)
+      .set({ status: 'revoked', revokedAt: new Date() })
+      .where(eq(devices.id, first.deviceId));
+
+    const third = await confirmPairing('Tablet');
+    expect(third.status).toBe('pending');
+  });
+
+  it('refuses to pair a machine for an account that was suspended after sign-in', async () => {
+    await revokeAllDevices();
+    const attempt = await startPairing();
+    const key = newDeviceKey();
+
+    // The session predates the suspension and is still valid, so the pair route has to check.
+    await database.db.update(accounts).set({ status: 'suspended' }).where(eq(accounts.id, accountId));
+
+    try {
+      const confirmed = await app.inject({
+        method: 'POST',
+        url: '/api/pair/confirm',
+        payload: {
+          pair_code: attempt.pairCode,
+          code_verifier: attempt.verifier,
+          public_key: key.publicKeyBase64,
+          key_alg: 'ed25519',
+          device: { name: 'Suspended PC', host: 'TEST-PC', os: 'Windows' },
+        },
+      });
+      expect(confirmed.statusCode, confirmed.body).toBe(403);
+      expect(confirmed.json()).toMatchObject({ code: 'E_ACCOUNT_INACTIVE' });
+    } finally {
+      await database.db.update(accounts).set({ status: 'active' }).where(eq(accounts.id, accountId));
+    }
+  });
+});
+
 describe('P2 agent channel authentication', () => {
   function authenticate(
     port: number,
@@ -393,6 +448,28 @@ describe('P2 agent channel authentication', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
     expect(paired.status).toBe('active');
+  });
+
+  it('refuses a device whose account is suspended', async () => {
+    await revokeAllDevices();
+    const paired = await confirmPairing('Suspended PC');
+
+    const server = createServer();
+    const channel = attachAgentChannel(server, { log: app.log, database: database.db });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as AddressInfo).port;
+
+    await database.db.update(accounts).set({ status: 'suspended' }).where(eq(accounts.id, accountId));
+
+    try {
+      const result = await authenticate(port, paired.deviceId, paired.key.privateKeyPem);
+      expect(result.ok).toBe(false);
+      expect(result.closeCode).toBe(4401);
+    } finally {
+      channel.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await database.db.update(accounts).set({ status: 'active' }).where(eq(accounts.id, accountId));
+    }
   });
 
   /** Connect, and answer the challenge as soon as it arrives (handlers attach before open). */
