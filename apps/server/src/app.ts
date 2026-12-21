@@ -106,7 +106,7 @@ export async function buildApp(
     database: dependencies.database,
     googleOAuth: dependencies.googleOAuth,
   });
-  await app.register(deviceRoutes, { database: dependencies.database });
+  await app.register(deviceRoutes, { database: dependencies.database, config });
   await registerMcpRoute(app);
 
   return app;

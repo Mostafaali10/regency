@@ -382,6 +382,73 @@ describe('P1 Google sign-in', () => {
     expect(me.statusCode).toBe(401);
   });
 
+  it('renews the session window and the cookie while it is in use', async () => {
+    const row = await database.db
+      .select()
+      .from(accounts)
+      .where(eq(accounts.googleSub, 'google-test-user'))
+      .limit(1);
+    expect(row).toHaveLength(1);
+
+    const token = randomBytes(32).toString('base64url');
+    const tokenHash = createHash('sha256').update(token).digest();
+    await database.db.insert(sessions).values({
+      accountId: row[0].id,
+      tokenHash,
+      // An hour from now: valid, but nowhere near the thirty-day window.
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      lastUsedAt: new Date(),
+    });
+
+    const me = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { cookie: `regency_session=${token}` },
+    });
+    expect(me.statusCode, me.body).toBe(200);
+    // The browser is told to keep it for another thirty days, not for the hour that was left.
+    expect(me.headers['set-cookie']?.toString()).toContain('Max-Age=2592000');
+
+    const renewed = await database.db
+      .select()
+      .from(sessions)
+      .where(and(eq(sessions.accountId, row[0].id), eq(sessions.tokenHash, tokenHash)))
+      .limit(1);
+    expect(renewed).toHaveLength(1);
+    expect(renewed[0].expiresAt.getTime()).toBeGreaterThan(Date.now() + 29 * 24 * 60 * 60 * 1000);
+  });
+
+  it("leaves the account's other sessions alone when it signs in again", async () => {
+    const row = await database.db
+      .select()
+      .from(accounts)
+      .where(eq(accounts.googleSub, 'google-test-user'))
+      .limit(1);
+    expect(row).toHaveLength(1);
+
+    const before = await database.db
+      .select()
+      .from(sessions)
+      .where(and(eq(sessions.accountId, row[0].id), isNull(sessions.revokedAt)));
+    expect(before.length).toBeGreaterThan(0);
+
+    const start = await app.inject({ method: 'GET', url: '/api/auth/google' });
+    const state = new URL(start.headers.location as string).searchParams.get('state')!;
+    const callback = await app.inject({
+      method: 'GET',
+      url: `/api/auth/google/callback?code=test-code&state=${encodeURIComponent(state)}`,
+      headers: { cookie: cookieHeader(start.headers['set-cookie'], 'oauth_state') },
+    });
+    expect(callback.statusCode, callback.body).toBe(302);
+
+    const after = await database.db
+      .select()
+      .from(sessions)
+      .where(and(eq(sessions.accountId, row[0].id), isNull(sessions.revokedAt)));
+    // A new session, not a replacement: the dashboard and a second device can both be open.
+    expect(after.length).toBe(before.length + 1);
+  });
+
   it('rejects idle-expired and absolute-expired sessions', async () => {
     const row = await database.db
       .select()

@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { accounts, invitedEmails, sessions } from '../../db/schema.js';
@@ -25,9 +25,16 @@ type SessionAccount = {
   accountId: string;
   name: string;
   status: string;
+  /** The raw cookie value, so a route can push the expiry out. Never logged, never stored. */
+  token: string;
 };
 
-const ABSOLUTE_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+/**
+ * The session window, per the plan (2.2): thirty days, renewed while the session is in use.
+ * An idle session dies after a day regardless, so a cookie left on an abandoned machine stops
+ * working long before the window closes.
+ */
+const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const IDLE_SESSION_MS = 24 * 60 * 60 * 1000;
 const STATE_MS = 10 * 60 * 1000;
 
@@ -140,6 +147,14 @@ function serializeCookie(
   return parts.join('; ');
 }
 
+/** Push the session cookie's own expiry out, so the browser keeps it as long as the row lives. */
+export function setSessionCookie(reply: FastifyReply, config: Config, token: string): void {
+  reply.header(
+    'set-cookie',
+    serializeCookie(sessionCookieName(config), token, config, SESSION_MS / 1000),
+  );
+}
+
 function clearCookie(name: string, config: Config): string {
   const parts = [
     `${name}=`,
@@ -246,9 +261,11 @@ export async function requireSession(
     return null;
   }
 
+  // Renewed on use: the row and the cookie both move forward, so an active session does not
+  // expire thirty days after sign-in. The idle cutoff above is what ends an abandoned one.
   await database
     .update(sessions)
-    .set({ lastUsedAt: now })
+    .set({ lastUsedAt: now, expiresAt: new Date(now.getTime() + SESSION_MS) })
     .where(eq(sessions.id, row.sessionId));
 
   return {
@@ -256,6 +273,7 @@ export async function requireSession(
     accountId: row.accountId,
     name: row.name,
     status: row.status,
+    token,
   };
 }
 
@@ -350,7 +368,7 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
     }
 
     const normalizedEmail = normalizeEmail(identity.email);
-    let accountRows;
+    let accountRows: (typeof accounts.$inferSelect)[];
     try {
       accountRows = await database
       .insert(accounts)
@@ -368,7 +386,6 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
           emailHash: hashEmail(normalizedEmail),
           name: identity.name,
           status: 'active',
-          deletedAt: null,
         },
       })
       .returning();
@@ -387,11 +404,9 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
       return reply.code(500).send({ code: 'E_INTERNAL', message: 'Sign-in could not be completed.' });
     }
 
-    await database
-      .update(sessions)
-      .set({ revokedAt: new Date() })
-      .where(and(eq(sessions.accountId, account.id), isNull(sessions.revokedAt)));
-
+    // Other sessions of this account are left alone: the plan revokes on sign-out and on a
+    // device change, and this product is meant to be open on the dashboard and a second device
+    // at once. revoke-all is the explicit "sign out everywhere".
     const token = randomBytes(32).toString('base64url');
     await database.insert(sessions).values({
       accountId: account.id,
@@ -399,12 +414,12 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
       ua: request.headers['user-agent']?.slice(0, 500),
       ip: typeof request.ip === 'string' ? request.ip : undefined,
       lastUsedAt: new Date(),
-      expiresAt: new Date(Date.now() + ABSOLUTE_SESSION_MS),
+      expiresAt: new Date(Date.now() + SESSION_MS),
     });
 
     reply.header('set-cookie', [
       clearCookie('oauth_state', config),
-      serializeCookie(sessionCookieName(config), token, config, ABSOLUTE_SESSION_MS / 1000),
+      serializeCookie(sessionCookieName(config), token, config, SESSION_MS / 1000),
     ]);
     return reply.redirect('/dashboard', 302);
   });
@@ -414,6 +429,7 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
     if (!session) {
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
+    setSessionCookie(reply, config, session.token);
     return { id: session.accountId, name: session.name, status: session.status };
   });
 
