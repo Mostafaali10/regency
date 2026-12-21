@@ -187,8 +187,24 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
               .limit(1);
 
             const row = rows[0];
-            if (!row || row.status !== 'active' || row.accountStatus !== 'active') {
-              log.warn({ deviceId: claimedId }, 'auth refused: unknown, inactive or suspended');
+            if (!row || row.accountStatus !== 'active') {
+              log.warn({ deviceId: claimedId }, 'auth refused: unknown or suspended');
+              socket.close(4401, 'auth failed');
+              return;
+            }
+
+            // A second machine waits for approval in the dashboard. It is a real device with a
+            // real key, so it gets its own code: telling it "auth failed" made the agent decide
+            // it had been unlinked and stop for good, and the approval that followed never
+            // reached a machine that was still listening.
+            if (row.status === 'pending') {
+              log.info({ deviceId: claimedId }, 'device awaiting dashboard approval');
+              socket.close(4402, 'awaiting approval');
+              return;
+            }
+
+            if (row.status !== 'active') {
+              log.warn({ deviceId: claimedId }, 'auth refused: not active');
               socket.close(4401, 'auth failed');
               return;
             }

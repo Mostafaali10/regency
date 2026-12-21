@@ -137,6 +137,10 @@ internal sealed class TrayContext : ApplicationContext
             {
                 SetStatus("Waiting for approval in the dashboard");
                 Notify("Approve this PC in the dashboard to finish linking.");
+
+                // The machine has to keep asking. Without this it sat there saying it was waiting
+                // while nothing was listening for the approval that finally arrived.
+                StartChannel();
             }
             else
             {
@@ -185,7 +189,7 @@ internal sealed class TrayContext : ApplicationContext
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"),
         }.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase);
 
-        var dispatcher = new ToolDispatcher(new FsTools(roots), _journal);
+        var dispatcher = new ToolDispatcher(new FsTools(roots), _journal, agentVersion: AgentVersion);
 
         var client = new AgentChannelClient(
             endpoint,
@@ -194,7 +198,8 @@ internal sealed class TrayContext : ApplicationContext
             AgentVersion,
             TimeSpan.FromSeconds(Math.Max(5, _settings.HeartbeatSeconds)),
             OnChannelState,
-            dispatcher);
+            dispatcher,
+            AskForApproval);
 
         var token = _channelCancellation.Token;
         _channelTask = Task.Run(async () =>
@@ -202,6 +207,30 @@ internal sealed class TrayContext : ApplicationContext
             await client.RunAsync(token).ConfigureAwait(false);
             await client.DisposeAsync().ConfigureAwait(false);
         }, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Shows the approval window for one call. The channel calls this from a background task, so
+    /// the window is created on the UI thread and the answer comes back as a task.
+    /// </summary>
+    private Task<bool> AskForApproval(Regency.Agent.Core.Channel.ApprovalPrompt prompt)
+    {
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        _ui.Post(
+            _ =>
+            {
+                var form = new ApprovalForm();
+                form.FormClosed += (_, _) => form.Dispose();
+
+                form.Show();
+                _ = form.AskAsync(prompt).ContinueWith(
+                    result => answer.TrySetResult(result.Result),
+                    TaskScheduler.Default);
+            },
+            null);
+
+        return answer.Task;
     }
 
     private void OnChannelState(ChannelState state, string text) =>

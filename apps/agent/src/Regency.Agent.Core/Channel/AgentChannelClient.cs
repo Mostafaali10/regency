@@ -5,6 +5,9 @@ using Regency.Agent.Core.Identity;
 
 namespace Regency.Agent.Core.Channel;
 
+/// <summary>One call waiting on the person at the machine.</summary>
+public sealed record ApprovalPrompt(string Tool, JsonElement Args, TimeSpan Window);
+
 /// <summary>What the tray shows. The server decides whether a device is online; this is local.</summary>
 public enum ChannelState
 {
@@ -20,6 +23,12 @@ internal enum ConnectionOutcome
 {
     Closed,
     Refused,
+
+    /// <summary>
+    /// The device exists but nobody has approved it in the dashboard yet. This is not a refusal:
+    /// the answer is to keep asking, slowly, until someone approves it or revokes it.
+    /// </summary>
+    AwaitingApproval,
 }
 
 /// <summary>
@@ -33,6 +42,15 @@ internal enum ConnectionOutcome
 public sealed class AgentChannelClient : IAsyncDisposable
 {
     private const int ProtocolVersion = 1;
+
+    /// <summary>How long the local prompt stays open. The device owns this, not the server.</summary>
+    private const int APPROVAL_WINDOW_SECONDS = 60;
+    /// <summary>
+    /// How often a machine waiting for dashboard approval asks again. Slow on purpose: the
+    /// approval may come minutes or hours later, and the server does not need the traffic.
+    /// </summary>
+    private static readonly TimeSpan AwaitingApprovalInterval = TimeSpan.FromSeconds(30);
+
     private static readonly TimeSpan[] Backoff =
     [
         TimeSpan.FromSeconds(2),
@@ -65,6 +83,12 @@ public sealed class AgentChannelClient : IAsyncDisposable
     /// </summary>
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
+    /// <summary>
+    /// Asks the person at the machine to allow one call, and returns true only when they said yes.
+    /// Null means this agent cannot ask, and every call that changes the machine is refused.
+    /// </summary>
+    private readonly Func<ApprovalPrompt, Task<bool>>? _onApproval;
+
     public AgentChannelClient(
         Uri endpoint,
         string deviceId,
@@ -72,7 +96,8 @@ public sealed class AgentChannelClient : IAsyncDisposable
         string agentVersion,
         TimeSpan heartbeatInterval,
         Action<ChannelState, string> onState,
-        Tools.ToolDispatcher? dispatcher = null)
+        Tools.ToolDispatcher? dispatcher = null,
+        Func<ApprovalPrompt, Task<bool>>? onApproval = null)
     {
         _endpoint = ServerEndpoint.Validate(endpoint ?? throw new ArgumentNullException(nameof(endpoint)));
         _deviceId = deviceId ?? throw new ArgumentNullException(nameof(deviceId));
@@ -81,6 +106,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
         _heartbeatInterval = heartbeatInterval;
         _onState = onState ?? throw new ArgumentNullException(nameof(onState));
         _dispatcher = dispatcher;
+        _onApproval = onApproval;
     }
 
     /// <summary>
@@ -97,6 +123,26 @@ public sealed class AgentChannelClient : IAsyncDisposable
             {
                 _onState(ChannelState.Connecting, "Connecting");
                 var outcome = await ConnectOnceAsync(cancellationToken).ConfigureAwait(false);
+                if (outcome == ConnectionOutcome.AwaitingApproval)
+                {
+                    // Second machine on the account, waiting to be approved. Retrying on the
+                    // ordinary backoff would give up within a minute; this keeps asking at a
+                    // steady, slow rate and says what it is waiting for.
+                    _onState(ChannelState.Disconnected, "Waiting for approval in the dashboard");
+
+                    try
+                    {
+                        await Task.Delay(AwaitingApprovalInterval, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+
+                    attempt = 0;
+                    continue;
+                }
+
                 if (outcome == ConnectionOutcome.Refused)
                 {
                     // The server said no: this device is revoked, or no longer active. Retrying
@@ -197,7 +243,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
                     result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellationToken).ConfigureAwait(false);
                     if (result.MessageType == WebSocketMessageType.Close)
                     {
-                        return IsRefusal(socket.CloseStatus) ? ConnectionOutcome.Refused : ConnectionOutcome.Closed;
+                        return Classify(socket.CloseStatus);
                     }
                     received.AddRange(buffer.AsSpan(0, result.Count).ToArray());
                 }
@@ -217,11 +263,17 @@ public sealed class AgentChannelClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// The close codes the server uses to refuse a device: 4401 when authentication fails and
-    /// 4403 when the device was revoked. Both mean "do not come back with this identity".
+    /// What a close code means. 4401 (authentication failed) and 4403 (revoked) both mean "do not
+    /// come back with this identity"; 4402 means the device is real but still waiting for someone
+    /// to approve it, which is a reason to keep asking rather than to stop.
     /// </summary>
-    private static bool IsRefusal(WebSocketCloseStatus? status) =>
-        status is { } code && ((int)code == 4401 || (int)code == 4403);
+    private static ConnectionOutcome Classify(WebSocketCloseStatus? status) =>
+        (status is { } code ? (int)code : 0) switch
+        {
+            4402 => ConnectionOutcome.AwaitingApproval,
+            4401 or 4403 => ConnectionOutcome.Refused,
+            _ => ConnectionOutcome.Closed,
+        };
 
     private async Task HandleMessageAsync(ClientWebSocket socket, byte[] message, CancellationToken cancellationToken)
     {
@@ -343,6 +395,89 @@ public sealed class AgentChannelClient : IAsyncDisposable
             return;
         }
 
+        // A call that changes the machine is shown to the person sitting at it before anything
+        // runs. The server cannot produce this: an approval exists only because someone clicked
+        // on this PC, which is the whole reason it is worth anything.
+        string? approvalId = null;
+        Tools.ApprovalToken? approvalToken = null;
+
+        if (NeedsApproval(tool))
+        {
+            if (_onApproval is null)
+            {
+                await SendResponseAsync(
+                    socket,
+                    requestId,
+                    new
+                    {
+                        ok = false,
+                        error = new { code = "E_APPROVAL_REQUIRED", message = "This machine cannot ask for approval." },
+                        elapsed_ms = started.ElapsedMilliseconds,
+                    },
+                    cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            // One expiry, fixed before the person is asked, so the window the server was told
+            // about and the window the token enforces are the same window.
+            var expiresAt = DateTimeOffset.UtcNow.AddSeconds(APPROVAL_WINDOW_SECONDS);
+
+            await SendAsync(
+                socket,
+                "approval_pending",
+                new
+                {
+                    request_id = requestId,
+                    action_id = actionId,
+                    expires_at = expiresAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                },
+                cancellationToken).ConfigureAwait(false);
+
+            var approved = false;
+            try
+            {
+                approved = await _onApproval(
+                    new ApprovalPrompt(tool, args, TimeSpan.FromSeconds(APPROVAL_WINDOW_SECONDS))).ConfigureAwait(false);
+            }
+            catch (Exception error)
+            {
+                System.Diagnostics.Debug.WriteLine($"approval prompt failed: {error}");
+            }
+
+            if (!approved)
+            {
+                await SendAsync(
+                    socket,
+                    "approval_result",
+                    new { request_id = requestId, action_id = actionId, decision = "denied" },
+                    cancellationToken).ConfigureAwait(false);
+
+                await SendResponseAsync(
+                    socket,
+                    requestId,
+                    new
+                    {
+                        ok = false,
+                        error = new { code = "E_APPROVAL_DENIED", message = "The person at this machine did not allow the call." },
+                        elapsed_ms = started.ElapsedMilliseconds,
+                    },
+                    cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            approvalId = Guid.NewGuid().ToString();
+
+            // The token is what the dispatcher checks, and it is bound to this request and this
+            // action id: an approval for one call cannot be replayed onto another.
+            approvalToken = new Tools.ApprovalToken(approvalId, requestId, actionId, expiresAt);
+
+            await SendAsync(
+                socket,
+                "approval_result",
+                new { request_id = requestId, action_id = actionId, decision = "approved", approval_id = approvalId },
+                cancellationToken).ConfigureAwait(false);
+        }
+
         // One token per call, so a cancel for this request cancels this request and nothing else.
         using var callCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _inflight[requestId] = callCancellation;
@@ -350,7 +485,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
         Tools.ToolOutcome outcome;
         try
         {
-            outcome = await _dispatcher.ExecuteAsync(tool, args, actionId, callCancellation.Token).ConfigureAwait(false);
+            outcome = await _dispatcher.ExecuteAsync(tool, args, actionId, approvalToken, callCancellation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -375,12 +510,13 @@ public sealed class AgentChannelClient : IAsyncDisposable
         }
 
         object response = outcome.Ok
-            ? new { ok = true, result = outcome.Result, elapsed_ms = started.ElapsedMilliseconds }
+            ? new { ok = true, result = outcome.Result, elapsed_ms = started.ElapsedMilliseconds, approval_id = approvalId }
             : new
             {
                 ok = false,
                 error = new { code = outcome.ErrorCode ?? "E_INTERNAL", message = outcome.ErrorMessage ?? "The call failed." },
                 elapsed_ms = started.ElapsedMilliseconds,
+                approval_id = approvalId,
             };
 
         await SendResponseAsync(socket, requestId, response, cancellationToken).ConfigureAwait(false);
@@ -425,6 +561,12 @@ public sealed class AgentChannelClient : IAsyncDisposable
             _sendLock.Release();
         }
     }
+
+    /// <summary>
+    /// Which tools change the machine. The device keeps its own list on purpose: the server's
+    /// catalogue can say what it likes, and the machine still decides what it will ask about.
+    /// </summary>
+    private static bool NeedsApproval(string tool) => tool is "fs_write" or "fs_delete" or "run_command";
 
     /// <summary>http(s) becomes ws(s); the path is already /agent-ws.</summary>
     private static Uri ToWebSocketUri(Uri endpoint)

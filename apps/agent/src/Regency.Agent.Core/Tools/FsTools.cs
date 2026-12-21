@@ -67,6 +67,150 @@ public sealed class FsTools
     }
 
     /// <summary>
+    /// Writes one file inside the roots. The caller has already been approved at the machine;
+    /// this only enforces the guards the machine keeps regardless of who asked.
+    /// </summary>
+    public async Task<(bool Ok, string? ErrorCode, string? Path, long BytesWritten)> WriteAsync(
+        string path,
+        string content,
+        string mode,
+        bool createDirectories,
+        CancellationToken cancellationToken = default)
+    {
+        if (content.Length > MaxWriteCharacters)
+        {
+            return (false, "E_TOO_LARGE", null, 0);
+        }
+
+        // The guard runs on the resolved path, before anything is created: a path that leaves the
+        // roots must not even have its parent directory made.
+        var parent = Path.GetDirectoryName(Path.GetFullPath(path));
+
+        if (parent is null || !IsWithinRoots(parent, out var resolvedParent) || EscapesThroughALink(resolvedParent))
+        {
+            return (false, "E_PATH_DENIED", null, 0);
+        }
+
+        if (!IsAllowed(path, out var resolved) && !File.Exists(resolved))
+        {
+            // A file that does not exist yet cannot be resolved through a link, so the parent
+            // check above is the guard that matters here.
+            if (!IsWithinRoots(path, out resolved))
+            {
+                return (false, "E_PATH_DENIED", null, 0);
+            }
+        }
+
+        if (Directory.Exists(resolved))
+        {
+            return (false, "E_EXISTS", resolved, 0);
+        }
+
+        if (mode == "create" && File.Exists(resolved))
+        {
+            return (false, "E_EXISTS", resolved, 0);
+        }
+
+        try
+        {
+            if (createDirectories && !Directory.Exists(resolvedParent))
+            {
+                Directory.CreateDirectory(resolvedParent);
+            }
+
+            var bytes = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(content);
+
+            var fileMode = mode switch
+            {
+                "append" => FileMode.Append,
+                "overwrite" => FileMode.Create,
+                _ => FileMode.CreateNew,
+            };
+
+            await using var stream = new FileStream(
+                resolved,
+                fileMode,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 64 * 1024,
+                FileOptions.Asynchronous);
+
+            await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+
+            return (true, null, resolved, bytes.Length);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return (false, "E_PATH_DENIED", resolved, 0);
+        }
+        catch (IOException)
+        {
+            return (false, "E_DISK_FULL", resolved, 0);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return (false, "E_PATH_DENIED", resolved, 0);
+        }
+    }
+
+    /// <summary>One write may carry at most this much text.</summary>
+    public const int MaxWriteCharacters = 1024 * 1024;
+
+    /// <summary>
+    /// Moves a file or folder into the quarantine directory. Nothing is destroyed: a delete that
+    /// cannot be undone is a delete nobody can be talked out of.
+    /// </summary>
+    public (bool Ok, string? ErrorCode, string? Quarantined) Delete(string path, bool recursive, string quarantineDirectory)
+    {
+        if (!IsAllowed(path, out var resolved))
+        {
+            return (false, "E_PATH_DENIED", null);
+        }
+
+        var isFile = File.Exists(resolved);
+        var isDirectory = Directory.Exists(resolved);
+
+        if (!isFile && !isDirectory)
+        {
+            return (false, "E_NOT_FOUND", null);
+        }
+
+        if (isDirectory && !recursive && Directory.EnumerateFileSystemEntries(resolved).Any())
+        {
+            return (false, "E_NOT_EMPTY", null);
+        }
+
+        Directory.CreateDirectory(quarantineDirectory);
+
+        var target = Path.Combine(
+            quarantineDirectory,
+            $"{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}-{Path.GetFileName(resolved.TrimEnd(Path.DirectorySeparatorChar))}");
+
+        try
+        {
+            if (isFile)
+            {
+                File.Move(resolved, target);
+            }
+            else
+            {
+                Directory.Move(resolved, target);
+            }
+
+            return (true, null, target);
+        }
+        catch (IOException)
+        {
+            return (false, "E_NOT_EMPTY", null);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return (false, "E_PATH_DENIED", null);
+        }
+    }
+
+    /// <summary>
     /// The full guard: inside a root, and no link or junction on the way that leaves them.
     /// Every tool path goes through this, not only the file read: listing a junction pointed
     /// outside the roots leaks the same names a read would have leaked the contents of.

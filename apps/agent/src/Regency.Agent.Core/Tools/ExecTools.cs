@@ -79,9 +79,161 @@ public sealed class ExecTools
             return Task.FromResult(ExecResult.Denied("E_CWD_DENIED"));
         }
 
-        // TODO(regency): start the program with ProcessStartInfo (UseShellExecute = false, no shell),
-        // journal the action first, cap stdout/stderr, kill the tree on timeout, and return the
-        // documented {exit_code, stdout, stderr, truncated, duration_ms} shape.
-        return Task.FromResult(ExecResult.Denied("E_INTERNAL"));
+        return RunCoreAsync(request, cancellationToken);
+    }
+
+    /// <summary>How much of each stream is kept. The rest is dropped and reported as truncated.</summary>
+    private const int MaxStreamBytes = 64 * 1024;
+
+    private static async Task<ExecResult> RunCoreAsync(ExecRequest request, CancellationToken cancellationToken)
+    {
+        var started = System.Diagnostics.Stopwatch.StartNew();
+
+        var info = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = request.Program,
+            WorkingDirectory = request.WorkingDirectory,
+            // No shell: the program and its arguments stay separate values, so a semicolon or a
+            // pipe inside an argument is an argument and never a second command.
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true,
+            CreateNoWindow = true,
+        };
+
+        foreach (var argument in request.Args)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        using var process = new System.Diagnostics.Process { StartInfo = info };
+
+        try
+        {
+            if (!process.Start())
+            {
+                return ExecResult.Denied("E_SPAWN_FAILED");
+            }
+        }
+        catch (Exception)
+        {
+            return ExecResult.Denied("E_SPAWN_FAILED");
+        }
+
+        // Nothing to type into: a program waiting on stdin must not hang the call.
+        try
+        {
+            process.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+            // Already gone; the exit code says what happened.
+        }
+
+        var stdout = new CappedBuffer(MaxStreamBytes);
+        var stderr = new CappedBuffer(MaxStreamBytes);
+
+        var readOut = stdout.PumpAsync(process.StandardOutput, cancellationToken);
+        var readErr = stderr.PumpAsync(process.StandardError, cancellationToken);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(request.TimeoutSeconds));
+
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                // The whole tree: a program that spawned children is still this call's doing.
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+                // Already exited between the timeout and the kill.
+            }
+
+            await Task.WhenAll(readOut, readErr).ConfigureAwait(false);
+
+            return new ExecResult(false, "E_TIMEOUT", -1, stdout.Text, stderr.Text, started.ElapsedMilliseconds);
+        }
+
+        await Task.WhenAll(readOut, readErr).ConfigureAwait(false);
+
+        return new ExecResult(
+            true,
+            null,
+            process.ExitCode,
+            stdout.Text + (stdout.Truncated ? "\n[stdout truncated]" : string.Empty),
+            stderr.Text + (stderr.Truncated ? "\n[stderr truncated]" : string.Empty),
+            started.ElapsedMilliseconds);
+    }
+
+    /// <summary>
+    /// Collects a stream up to a cap. A program that prints a gigabyte must not become a gigabyte
+    /// on the wire, and must not fill this machine's memory on the way there.
+    /// </summary>
+    private sealed class CappedBuffer
+    {
+        private readonly System.Text.StringBuilder _text = new();
+        private readonly int _maxBytes;
+        private int _written;
+
+        public CappedBuffer(int maxBytes)
+        {
+            _maxBytes = maxBytes;
+        }
+
+        public bool Truncated { get; private set; }
+
+        public string Text => _text.ToString();
+
+        public async Task PumpAsync(StreamReader reader, CancellationToken cancellationToken)
+        {
+            var buffer = new char[8192];
+
+            while (true)
+            {
+                int read;
+
+                try
+                {
+                    read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (IOException)
+                {
+                    return;
+                }
+
+                if (read == 0)
+                {
+                    return;
+                }
+
+                var room = _maxBytes - _written;
+
+                if (room <= 0)
+                {
+                    Truncated = true;
+                    continue;
+                }
+
+                var take = Math.Min(room, read);
+                _text.Append(buffer, 0, take);
+                _written += take;
+
+                if (take < read)
+                {
+                    Truncated = true;
+                }
+            }
+        }
     }
 }

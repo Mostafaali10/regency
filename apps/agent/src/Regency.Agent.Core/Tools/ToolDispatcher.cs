@@ -24,13 +24,25 @@ public sealed record ToolOutcome(bool Ok, object? Result, string? ErrorCode, str
 public sealed class ToolDispatcher
 {
     private readonly FsTools _fs;
-
     private readonly Regency.Agent.Journal.ActionJournal? _journal;
+    private readonly ExecTools _exec;
+    private readonly SearchTools _search;
+    private readonly string _quarantineDirectory;
+    private readonly string? _agentVersion;
 
-    public ToolDispatcher(FsTools fs, Regency.Agent.Journal.ActionJournal? journal = null)
+    public ToolDispatcher(
+        FsTools fs,
+        Regency.Agent.Journal.ActionJournal? journal = null,
+        string? quarantineDirectory = null,
+        string? agentVersion = null)
     {
         _fs = fs ?? throw new ArgumentNullException(nameof(fs));
         _journal = journal;
+        _exec = new ExecTools(_fs);
+        _search = new SearchTools(_fs);
+        _agentVersion = agentVersion;
+        _quarantineDirectory = quarantineDirectory
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Regency", "quarantine");
     }
 
     /// <summary>Tools that change the machine, and therefore have to be journaled before they run.</summary>
@@ -40,6 +52,7 @@ public sealed class ToolDispatcher
         string tool,
         JsonElement args,
         string actionId,
+        ApprovalToken? approval,
         CancellationToken cancellationToken)
     {
         var started = System.Diagnostics.Stopwatch.StartNew();
@@ -85,16 +98,29 @@ public sealed class ToolDispatcher
                 case "fs_write":
                 case "fs_delete":
                 case "run_command":
-                    return ToolOutcome.Failed(
-                        "E_APPROVAL_REQUIRED",
-                        $"{tool} changes this machine and needs an approval on the device, which is not built yet.",
-                        started.ElapsedMilliseconds);
+                {
+                    // The channel asked the person at this machine before calling in; without the
+                    // token it produced, nothing here runs. This is the second check, on purpose.
+                    if (approval is null)
+                    {
+                        return ToolOutcome.Failed("E_APPROVAL_REQUIRED", Describe("E_APPROVAL_REQUIRED"), started.ElapsedMilliseconds);
+                    }
+
+                    if (approval.IsExpired)
+                    {
+                        return ToolOutcome.Failed("E_APPROVAL_EXPIRED", Describe("E_APPROVAL_EXPIRED"), started.ElapsedMilliseconds);
+                    }
+
+                    return tool switch
+                    {
+                        "fs_write" => await WriteAsync(args, started, cancellationToken).ConfigureAwait(false),
+                        "fs_delete" => Delete(args, started),
+                        _ => await RunCommandAsync(args, actionId, approval, started, cancellationToken).ConfigureAwait(false),
+                    };
+                }
 
                 case "search_files":
-                    return ToolOutcome.Failed(
-                        "E_NOT_IMPLEMENTED",
-                        "search_files is not wired on the device yet.",
-                        started.ElapsedMilliseconds);
+                    return Search(args, started, cancellationToken);
 
                 default:
                     return ToolOutcome.Failed("E_UNKNOWN_TOOL", $"There is no tool named '{tool}'.", started.ElapsedMilliseconds);
@@ -138,6 +164,116 @@ public sealed class ToolDispatcher
         var raw = args.ValueKind == JsonValueKind.Undefined ? "{}" : args.GetRawText();
         var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw));
         return Convert.ToHexString(hash)[..16].ToLowerInvariant();
+    }
+
+    private async Task<ToolOutcome> WriteAsync(
+        JsonElement args,
+        System.Diagnostics.Stopwatch started,
+        CancellationToken cancellationToken)
+    {
+        var path = RequiredString(args, "path");
+        var content = RequiredString(args, "content");
+
+        if (path is null || content is null)
+        {
+            return ToolOutcome.Failed("E_BAD_ARGS", "fs_write needs a path and content.", started.ElapsedMilliseconds);
+        }
+
+        var mode = OptionalString(args, "mode") ?? "create";
+        var createDirectories = OptionalBool(args, "create_dirs") ?? false;
+
+        var written = await _fs
+            .WriteAsync(path, content, mode, createDirectories, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!written.Ok)
+        {
+            return ToolOutcome.Failed(written.ErrorCode ?? "E_INTERNAL", Describe(written.ErrorCode), started.ElapsedMilliseconds);
+        }
+
+        return new ToolOutcome(
+            true,
+            new { path = written.Path, bytes = written.BytesWritten, mode },
+            null,
+            null,
+            started.ElapsedMilliseconds);
+    }
+
+    private ToolOutcome Delete(JsonElement args, System.Diagnostics.Stopwatch started)
+    {
+        var path = RequiredString(args, "path");
+
+        if (path is null)
+        {
+            return ToolOutcome.Failed("E_BAD_ARGS", "fs_delete needs a path.", started.ElapsedMilliseconds);
+        }
+
+        var recursive = OptionalBool(args, "recursive") ?? false;
+        var deleted = _fs.Delete(path, recursive, _quarantineDirectory);
+
+        if (!deleted.Ok)
+        {
+            return ToolOutcome.Failed(deleted.ErrorCode ?? "E_INTERNAL", Describe(deleted.ErrorCode), started.ElapsedMilliseconds);
+        }
+
+        // The quarantine path is on this machine; reporting where it went is useful to the person
+        // and is not the same as reporting a directory layout the caller never asked for.
+        return new ToolOutcome(true, new { quarantined = true }, null, null, started.ElapsedMilliseconds);
+    }
+
+    private async Task<ToolOutcome> RunCommandAsync(
+        JsonElement args,
+        string actionId,
+        ApprovalToken approval,
+        System.Diagnostics.Stopwatch started,
+        CancellationToken cancellationToken)
+    {
+        var program = RequiredString(args, "program");
+        var cwd = RequiredString(args, "cwd");
+
+        if (program is null || cwd is null)
+        {
+            return ToolOutcome.Failed("E_BAD_ARGS", "run_command needs a program and a cwd.", started.ElapsedMilliseconds);
+        }
+
+        var arguments = new List<string>();
+        if (args.ValueKind == JsonValueKind.Object
+            && args.TryGetProperty("args", out var list)
+            && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in list.EnumerateArray())
+            {
+                arguments.Add(item.GetString() ?? string.Empty);
+            }
+        }
+
+        var request = new ExecRequest(
+            approval.RequestId,
+            actionId,
+            program,
+            arguments,
+            cwd,
+            Math.Clamp(OptionalInt(args, "timeout_s") ?? 30, 1, 120));
+
+        var result = await _exec.RunAsync(request, approval, cancellationToken).ConfigureAwait(false);
+
+        if (!result.Ok)
+        {
+            return ToolOutcome.Failed(result.ErrorCode ?? "E_INTERNAL", Describe(result.ErrorCode), started.ElapsedMilliseconds);
+        }
+
+        return new ToolOutcome(
+            true,
+            new
+            {
+                exit_code = result.ExitCode,
+                stdout = result.Stdout,
+                stderr = result.Stderr,
+                duration_ms = result.DurationMs,
+            },
+            null,
+            null,
+            started.ElapsedMilliseconds);
     }
 
     private async Task<ToolOutcome> ReadAsync(JsonElement args, System.Diagnostics.Stopwatch started, CancellationToken cancellationToken)
@@ -201,6 +337,9 @@ public sealed class ToolDispatcher
 
         var limit = Math.Clamp(OptionalInt(args, "limit") ?? 200, 1, 500);
 
+        // The catalogue allows three levels. Deeper than that is a walk, and a walk is search_files.
+        var depth = Math.Clamp(OptionalInt(args, "depth") ?? 1, 1, 3);
+
         if (!_fs.IsAllowed(path, out var resolved))
         {
             return ToolOutcome.Failed("E_PATH_DENIED", "That path is outside the allowed roots.", started.ElapsedMilliseconds);
@@ -214,39 +353,160 @@ public sealed class ToolDispatcher
         var entries = new List<object>();
         var truncated = false;
 
-        foreach (var entry in new DirectoryInfo(resolved).EnumerateFileSystemInfos())
+        // Breadth first, so a truncated listing still shows the folder's own contents rather than
+        // one deep branch of them.
+        var pending = new Queue<(string Path, int Level)>();
+        pending.Enqueue((resolved, 1));
+
+        while (pending.Count > 0 && !truncated)
         {
-            if (entries.Count >= limit)
+            var (directory, level) = pending.Dequeue();
+
+            IEnumerable<FileSystemInfo> children;
+            try
             {
-                truncated = true;
-                break;
+                children = new DirectoryInfo(directory).EnumerateFileSystemInfos();
+            }
+            catch (UnauthorizedAccessException)
+            {
+                continue;
+            }
+            catch (IOException)
+            {
+                continue;
             }
 
-            entries.Add(new
+            foreach (var entry in children)
             {
-                name = entry.Name,
-                dir = entry is DirectoryInfo,
-                bytes = entry is FileInfo file ? file.Length : 0,
-                modified = entry.LastWriteTimeUtc.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
-            });
+                if (entries.Count >= limit)
+                {
+                    truncated = true;
+                    break;
+                }
+
+                var isDirectory = entry is DirectoryInfo;
+
+                entries.Add(new
+                {
+                    name = entry.Name,
+                    path = entry.FullName,
+                    dir = isDirectory,
+                    depth = level,
+                    bytes = entry is FileInfo file ? file.Length : 0,
+                    modified = entry.LastWriteTimeUtc.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                });
+
+                if (isDirectory && level < depth)
+                {
+                    // A link is not followed: it can point anywhere, and the roots check cannot
+                    // see a path the walk never names.
+                    if ((entry.Attributes & FileAttributes.ReparsePoint) == 0)
+                    {
+                        pending.Enqueue((entry.FullName, level + 1));
+                    }
+                }
+            }
         }
 
-        return new ToolOutcome(true, new { path = resolved, entries, truncated }, null, null, started.ElapsedMilliseconds);
+        return new ToolOutcome(true, new { path = resolved, depth, entries, truncated }, null, null, started.ElapsedMilliseconds);
     }
 
-    private static ToolOutcome SystemInfo(System.Diagnostics.Stopwatch started)
+    /// <summary>
+    /// What the catalogue promises: OS, agent version, runtime version, free disk and uptime.
+    /// Every field is read here, on the machine, and none of it is a path.
+    /// </summary>
+    private ToolOutcome SystemInfo(System.Diagnostics.Stopwatch started)
     {
+        long? freeDisk = null;
+        long? totalDisk = null;
+
+        try
+        {
+            var systemDrive = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            if (!string.IsNullOrEmpty(systemDrive))
+            {
+                var drive = new DriveInfo(systemDrive);
+                if (drive.IsReady)
+                {
+                    freeDisk = drive.AvailableFreeSpace;
+                    totalDisk = drive.TotalSize;
+                }
+            }
+        }
+        catch (IOException)
+        {
+            // A drive that will not report is reported as unknown, not as zero.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+
         var result = new
         {
             host = Environment.MachineName,
             os = Environment.OSVersion.VersionString,
+            os_version = Environment.OSVersion.Version.ToString(),
             arch = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(),
             runtime = Environment.Version.ToString(),
+            agent_version = _agentVersion,
             processors = Environment.ProcessorCount,
+            uptime_seconds = Environment.TickCount64 / 1000,
+            free_disk_bytes = freeDisk,
+            total_disk_bytes = totalDisk,
             agent_running = true,
         };
 
         return new ToolOutcome(true, result, null, null, started.ElapsedMilliseconds);
+    }
+
+    /// <summary>
+    /// A search is read-only, so it needs no approval; it is capped instead. The caps live in
+    /// SearchTools, and the caller's numbers are clamped here before they reach it.
+    /// </summary>
+    private ToolOutcome Search(
+        JsonElement args,
+        System.Diagnostics.Stopwatch started,
+        CancellationToken cancellationToken)
+    {
+        var root = RequiredString(args, "root");
+        var pattern = RequiredString(args, "pattern");
+
+        if (root is null || pattern is null)
+        {
+            return ToolOutcome.Failed("E_BAD_ARGS", "search_files needs a root and a pattern.", started.ElapsedMilliseconds);
+        }
+
+        var mode = OptionalString(args, "mode") ?? "name";
+        var maxResults = Math.Clamp(OptionalInt(args, "max_results") ?? 50, 1, 100);
+
+        var result = _search.Search(root, pattern, mode, maxResults, cancellationToken);
+
+        if (!result.Ok)
+        {
+            return ToolOutcome.Failed(result.ErrorCode ?? "E_INTERNAL", Describe(result.ErrorCode), result.ElapsedMs);
+        }
+
+        return new ToolOutcome(
+            true,
+            new
+            {
+                root,
+                pattern,
+                mode,
+                results = result.Hits.Select(hit => new
+                {
+                    path = hit.Path,
+                    name = hit.Name,
+                    bytes = hit.Bytes,
+                    line = hit.Line,
+                    excerpt = hit.Excerpt,
+                }),
+                truncated = result.Truncated,
+                elapsed_ms = result.ElapsedMs,
+            },
+            null,
+            null,
+            started.ElapsedMilliseconds);
     }
 
     private static string Describe(string? code) => code switch
@@ -257,6 +517,19 @@ public sealed class ToolDispatcher
         "E_NOT_TEXT" => "That file is not UTF-8 text; ask for base64.",
         "E_FILE_CHANGED" => "The file changed while it was being read.",
         "E_FILE_UNREADABLE" => "The file could not be opened.",
+        "E_APPROVAL_REQUIRED" => "This call needs an approval on the machine.",
+        "E_APPROVAL_EXPIRED" => "The approval expired before the call ran.",
+        "E_APPROVAL_MISMATCH" => "The approval does not match this call.",
+        "E_TIMEOUT" => "The program ran past its timeout and was stopped.",
+        "E_SPAWN_FAILED" => "The program could not be started.",
+        "E_CWD_DENIED" => "The working directory is outside the allowed roots.",
+        "E_EXISTS" => "That file already exists.",
+        "E_TOO_LARGE" => "The content is larger than one write may carry.",
+        "E_DISK_FULL" => "The write failed; the disk may be full.",
+        "E_NOT_EMPTY" => "That folder is not empty; a recursive delete is required.",
+        "E_BAD_PATTERN" => "That pattern is not a valid expression.",
+        "E_NOT_DIR" => "That path is not a folder.",
+        "E_LIMIT" => "There is more here than one call returns; narrow the request.",
         _ => "The read failed.",
     };
 
@@ -266,6 +539,21 @@ public sealed class ToolDispatcher
             : null;
 
     private static string? OptionalString(JsonElement args, string name) => RequiredString(args, name);
+
+    private static bool? OptionalBool(JsonElement args, string name)
+    {
+        if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => null,
+        };
+    }
 
     private static int? OptionalInt(JsonElement args, string name)
     {

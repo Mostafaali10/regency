@@ -472,6 +472,42 @@ describe('P2 agent channel authentication', () => {
     }
   });
 
+  it('tells a device waiting for approval to keep asking, not that it was refused', async () => {
+    await revokeAllDevices();
+
+    // The first machine goes live on its own; the second waits for the dashboard. Before this,
+    // the waiting machine was closed with 4401, which the agent reads as "you are no longer
+    // linked" - so it stopped, and the approval that came later reached nobody.
+    const first = await confirmPairing('First PC');
+    expect(first.status).toBe('active');
+    const second = await confirmPairing('Second PC');
+    expect(second.status).toBe('pending');
+
+    const server = createServer();
+    const channel = attachAgentChannel(server, { log: app.log, database: database.db });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as AddressInfo).port;
+
+    try {
+      const waiting = await authenticate(port, second.deviceId, second.key.privateKeyPem);
+      expect(waiting.ok).toBe(false);
+      expect(waiting.closeCode).toBe(4402);
+
+      const approved = await app.inject({
+        method: 'POST',
+        url: `/api/devices/${second.deviceId}/approve`,
+        headers: { cookie: sessionCookie },
+      });
+      expect(approved.statusCode, approved.body).toBe(200);
+
+      const connected = await authenticate(port, second.deviceId, second.key.privateKeyPem);
+      expect(connected.ok).toBe(true);
+    } finally {
+      channel.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   /** Connect, and answer the challenge as soon as it arrives (handlers attach before open). */
   function connectAndAuth(
     port: number,
