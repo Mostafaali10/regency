@@ -48,6 +48,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
     private readonly string _agentVersion;
     private readonly TimeSpan _heartbeatInterval;
     private readonly Action<ChannelState, string> _onState;
+    private readonly Tools.ToolDispatcher? _dispatcher;
     private ClientWebSocket? _socket;
 
     public AgentChannelClient(
@@ -56,7 +57,8 @@ public sealed class AgentChannelClient : IAsyncDisposable
         DeviceKey key,
         string agentVersion,
         TimeSpan heartbeatInterval,
-        Action<ChannelState, string> onState)
+        Action<ChannelState, string> onState,
+        Tools.ToolDispatcher? dispatcher = null)
     {
         _endpoint = ServerEndpoint.Validate(endpoint ?? throw new ArgumentNullException(nameof(endpoint)));
         _deviceId = deviceId ?? throw new ArgumentNullException(nameof(deviceId));
@@ -64,6 +66,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
         _agentVersion = agentVersion;
         _heartbeatInterval = heartbeatInterval;
         _onState = onState ?? throw new ArgumentNullException(nameof(onState));
+        _dispatcher = dispatcher;
     }
 
     /// <summary>
@@ -255,13 +258,74 @@ public sealed class AgentChannelClient : IAsyncDisposable
                 break;
             }
 
+            case "request":
+            {
+                await HandleRequestAsync(socket, root, cancellationToken).ConfigureAwait(false);
+                break;
+            }
+
             default:
-                // request/approval traffic arrives in P3/P4. Nothing to do with it yet.
+                // cancel/revoke land in P4 with the approval window.
                 break;
         }
     }
 
+    /// <summary>
+    /// One tool call from the server.
+    ///
+    /// The response reuses the request's envelope id: that id is the correlation the server keeps
+    /// in its pending map, and an approval is bound to it too. Answering with a fresh id would
+    /// leave the caller waiting until its timeout.
+    /// </summary>
+    private async Task HandleRequestAsync(ClientWebSocket socket, JsonElement root, CancellationToken cancellationToken)
+    {
+        var requestId = root.TryGetProperty("id", out var idElement) ? idElement.GetString() : null;
+
+        if (string.IsNullOrEmpty(requestId) || !root.TryGetProperty("payload", out var payload))
+        {
+            return;
+        }
+
+        var tool = payload.TryGetProperty("tool", out var toolElement) ? toolElement.GetString() ?? string.Empty : string.Empty;
+        var args = payload.TryGetProperty("args", out var argsElement) ? argsElement : default;
+
+        var started = System.Diagnostics.Stopwatch.StartNew();
+
+        if (_dispatcher is null)
+        {
+            await SendResponseAsync(
+                socket,
+                requestId,
+                new { ok = false, error = new { code = "E_NOT_IMPLEMENTED", message = "This agent has no tool dispatcher." }, elapsed_ms = 0L },
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var outcome = await _dispatcher.ExecuteAsync(tool, args, cancellationToken).ConfigureAwait(false);
+
+        object response = outcome.Ok
+            ? new { ok = true, result = outcome.Result, elapsed_ms = started.ElapsedMilliseconds }
+            : new
+            {
+                ok = false,
+                error = new { code = outcome.ErrorCode ?? "E_INTERNAL", message = outcome.ErrorMessage ?? "The call failed." },
+                elapsed_ms = started.ElapsedMilliseconds,
+            };
+
+        await SendResponseAsync(socket, requestId, response, cancellationToken).ConfigureAwait(false);
+    }
+
     private static async Task SendAsync(ClientWebSocket socket, string type, object payload, CancellationToken cancellationToken)
+    {
+        await SendAsync(socket, type, payload, Guid.NewGuid().ToString(), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task SendResponseAsync(ClientWebSocket socket, string requestId, object payload, CancellationToken cancellationToken)
+    {
+        await SendAsync(socket, "response", payload, requestId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task SendAsync(ClientWebSocket socket, string type, object payload, string id, CancellationToken cancellationToken)
     {
         if (socket.State != WebSocketState.Open)
         {
@@ -271,7 +335,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
         var envelope = JsonSerializer.Serialize(new
         {
             v = ProtocolVersion,
-            id = Guid.NewGuid().ToString(),
+            id,
             type,
             ts = DateTime.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
             nonce = Convert.ToBase64String(Guid.NewGuid().ToByteArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_'),

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Regency.Agent.Core.Tools;
 using System.Runtime.Versioning;
 using Regency.Agent.Core.Channel;
 using Regency.Agent.Core.Identity;
@@ -170,13 +171,25 @@ internal sealed class TrayContext : ApplicationContext
         _channelCancellation = new CancellationTokenSource();
 
         var endpoint = new Uri(new Uri(_settings.ServerBase), "/agent-ws");
+
+        // The roots the device will read from. The server may narrow this list per request; it
+        // can never widen it (D6), and the check runs here, on the machine, not there.
+        var roots = new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        }.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase);
+
+        var dispatcher = new ToolDispatcher(new FsTools(roots));
+
         var client = new AgentChannelClient(
             endpoint,
             _settings.DeviceId,
             _key,
             AgentVersion,
             TimeSpan.FromSeconds(Math.Max(5, _settings.HeartbeatSeconds)),
-            OnChannelState);
+            OnChannelState,
+            dispatcher);
 
         var token = _channelCancellation.Token;
         _channelTask = Task.Run(async () =>
