@@ -3,6 +3,14 @@
     <RootNamespace>Regency.Agent.Core</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Ed25519 for the device key. Pure managed: the agent ships to Windows machines with no
+         native dependency to install, and no libsodium to keep patched. -->
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
+    <!-- DPAPI: the private key is sealed to the signed-in user, so a copied data folder does not
+         work on another machine. Windows only, which is the only platform the agent targets. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Regency.Agent.Journal\Regency.Agent.Journal.csproj" />
   </ItemGroup>
 </Project>

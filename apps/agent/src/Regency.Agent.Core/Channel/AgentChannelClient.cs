@@ -1,0 +1,269 @@
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using Regency.Agent.Core.Identity;
+
+namespace Regency.Agent.Core.Channel;
+
+/// <summary>What the tray shows. The server decides whether a device is online; this is local.</summary>
+public enum ChannelState
+{
+    Disconnected,
+    Connecting,
+    Connected,
+    Unpaired,
+}
+
+/// <summary>
+/// The outbound WebSocket the server reaches the machine through.
+///
+/// The agent dials out, so no port is ever opened on the person's machine. The first thing that
+/// happens on every connection, and on every reconnect, is the nonce challenge: the server sends a
+/// random value, the agent signs it with its Ed25519 key, and only a valid signature earns an
+/// auth_ok. Nothing else is sent before that.
+/// </summary>
+public sealed class AgentChannelClient : IAsyncDisposable
+{
+    private const int ProtocolVersion = 1;
+    private static readonly TimeSpan[] Backoff =
+    [
+        TimeSpan.FromSeconds(2),
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(10),
+        TimeSpan.FromSeconds(30),
+        TimeSpan.FromSeconds(60),
+    ];
+
+    private readonly Uri _endpoint;
+    private readonly string _deviceId;
+    private readonly DeviceKey _key;
+    private readonly string _agentVersion;
+    private readonly TimeSpan _heartbeatInterval;
+    private readonly Action<ChannelState, string> _onState;
+    private ClientWebSocket? _socket;
+
+    public AgentChannelClient(
+        Uri endpoint,
+        string deviceId,
+        DeviceKey key,
+        string agentVersion,
+        TimeSpan heartbeatInterval,
+        Action<ChannelState, string> onState)
+    {
+        _endpoint = endpoint ?? throw new ArgumentNullException(nameof(endpoint));
+        _deviceId = deviceId ?? throw new ArgumentNullException(nameof(deviceId));
+        _key = key ?? throw new ArgumentNullException(nameof(key));
+        _agentVersion = agentVersion;
+        _heartbeatInterval = heartbeatInterval;
+        _onState = onState ?? throw new ArgumentNullException(nameof(onState));
+    }
+
+    /// <summary>
+    /// Connect and stay connected until cancelled. A drop is retried with backoff: a machine that
+    /// was asleep, or a server that restarted, should come back on its own.
+    /// </summary>
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        var attempt = 0;
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                _onState(ChannelState.Connecting, "Connecting");
+                await ConnectOnceAsync(cancellationToken).ConfigureAwait(false);
+                attempt = 0;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception error) when (error is WebSocketException or HttpRequestException or IOException or JsonException)
+            {
+                _onState(ChannelState.Disconnected, "Offline");
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            var wait = Backoff[Math.Min(attempt, Backoff.Length - 1)];
+            attempt++;
+            try
+            {
+                await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+
+        _onState(ChannelState.Disconnected, "Offline");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_socket is null)
+        {
+            return;
+        }
+        try
+        {
+            if (_socket.State == WebSocketState.Open)
+            {
+                await _socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "shutting down", CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (WebSocketException)
+        {
+            // Already gone.
+        }
+        _socket.Dispose();
+        _socket = null;
+    }
+
+    private async Task ConnectOnceAsync(CancellationToken cancellationToken)
+    {
+        using var socket = new ClientWebSocket();
+        _socket = socket;
+        await socket.ConnectAsync(ToWebSocketUri(_endpoint), cancellationToken).ConfigureAwait(false);
+
+        var buffer = new byte[16 * 1024];
+        var received = new List<byte>(1024);
+
+        using var heartbeatTimer = new PeriodicTimer(_heartbeatInterval);
+        var heartbeatTask = Task.Run(async () =>
+        {
+            try
+            {
+                while (await heartbeatTimer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    await SendAsync(socket, "heartbeat", new { seq = 0 }, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Shutting down.
+            }
+            catch (WebSocketException)
+            {
+                // The socket died; the receive loop notices and reconnects.
+            }
+        }, cancellationToken);
+
+        try
+        {
+            while (socket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
+            {
+                received.Clear();
+                WebSocketReceiveResult result;
+                do
+                {
+                    result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellationToken).ConfigureAwait(false);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                    {
+                        return;
+                    }
+                    received.AddRange(buffer.AsSpan(0, result.Count).ToArray());
+                }
+                while (!result.EndOfMessage);
+
+                await HandleMessageAsync(socket, received.ToArray(), cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            heartbeatTimer.Dispose();
+            await Task.WhenAny(heartbeatTask, Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None)).ConfigureAwait(false);
+            _socket = null;
+        }
+    }
+
+    private async Task HandleMessageAsync(ClientWebSocket socket, byte[] message, CancellationToken cancellationToken)
+    {
+        using var document = JsonDocument.Parse(message);
+        var root = document.RootElement;
+        if (!root.TryGetProperty("type", out var typeElement))
+        {
+            return;
+        }
+
+        switch (typeElement.GetString())
+        {
+            case "challenge":
+            {
+                var nonce = root.GetProperty("payload").GetProperty("nonce").GetString()
+                    ?? throw new JsonException("challenge without a nonce");
+                // Sign exactly the bytes the server sent as the nonce string.
+                var signature = _key.Sign(Encoding.UTF8.GetBytes(nonce));
+                await SendAsync(
+                    socket,
+                    "auth",
+                    new { device_id = _deviceId, signature = Convert.ToBase64String(signature) },
+                    cancellationToken).ConfigureAwait(false);
+                break;
+            }
+
+            case "auth_ok":
+            {
+                await SendAsync(
+                    socket,
+                    "hello",
+                    new
+                    {
+                        host = Environment.MachineName,
+                        os = Environment.OSVersion.VersionString,
+                        arch = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(),
+                        agent_version = _agentVersion,
+                        capabilities = Array.Empty<string>(),
+                    },
+                    cancellationToken).ConfigureAwait(false);
+                _onState(ChannelState.Connected, "Connected");
+                break;
+            }
+
+            case "heartbeat":
+            {
+                await SendAsync(socket, "heartbeat", new { seq = 0 }, cancellationToken).ConfigureAwait(false);
+                break;
+            }
+
+            default:
+                // request/approval traffic arrives in P3/P4. Nothing to do with it yet.
+                break;
+        }
+    }
+
+    private static async Task SendAsync(ClientWebSocket socket, string type, object payload, CancellationToken cancellationToken)
+    {
+        if (socket.State != WebSocketState.Open)
+        {
+            return;
+        }
+
+        var envelope = JsonSerializer.Serialize(new
+        {
+            v = ProtocolVersion,
+            id = Guid.NewGuid().ToString(),
+            type,
+            ts = DateTime.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+            nonce = Convert.ToBase64String(Guid.NewGuid().ToByteArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_'),
+            payload,
+        });
+
+        var bytes = Encoding.UTF8.GetBytes(envelope);
+        await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, endOfMessage: true, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>http(s) becomes ws(s); the path is already /agent-ws.</summary>
+    private static Uri ToWebSocketUri(Uri endpoint)
+    {
+        var builder = new UriBuilder(endpoint)
+        {
+            Scheme = endpoint.Scheme == "https" ? "wss" : "ws",
+        };
+        return builder.Uri;
+    }
+}

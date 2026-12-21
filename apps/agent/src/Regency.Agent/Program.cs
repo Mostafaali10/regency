@@ -1,61 +1,249 @@
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Regency.Agent.Core.Tools;
+using System.Diagnostics;
+using System.Runtime.Versioning;
+using Regency.Agent.Core.Channel;
+using Regency.Agent.Core.Identity;
+using Regency.Agent.Core.Pairing;
 using Regency.Agent.Journal;
 
 namespace Regency.Agent;
 
-/// <summary>Bound from the "Agent" section of appsettings.json.</summary>
-public sealed class AgentOptions
+/// <summary>
+/// The agent's shell: a tray icon, a pairing window, and one outbound connection.
+///
+/// It runs as the signed-in user and never elevates. Nothing it does needs administrator rights;
+/// the privileged broker is a separate, opt-in component and is not part of this path.
+/// </summary>
+[SupportedOSPlatform("windows")]
+internal sealed class TrayContext : ApplicationContext
 {
-    public string ServerUrl { get; set; } = "https://localhost:3001/agent-ws";
+    private const string AgentVersion = "0.1.0";
 
-    /// <summary>Where the guarded-action journal lives. Under the user profile, never Program Files.</summary>
-    public string JournalDirectory { get; set; } = string.Empty;
+    private readonly AgentSettingsStore _settingsStore;
+    private readonly DeviceKeyStore _keyStore;
+    private readonly NotifyIcon _tray;
+    private readonly ToolStripMenuItem _statusItem = new("Not paired") { Enabled = false };
+    private readonly ToolStripMenuItem _pairItem = new("Link this PC...");
+    private readonly ActionJournal _journal;
+    private readonly SynchronizationContext _ui;
+    private AgentSettings _settings;
+    private DeviceKey _key;
+    private CancellationTokenSource? _channelCancellation;
+    private Task? _channelTask;
+    private bool _pairing;
 
-    /// <summary>Folders the agent may read and write. Empty means nothing is allowed.</summary>
-    public string[] PathRoots { get; set; } = [];
+    public TrayContext(AgentSettingsStore settingsStore, DeviceKeyStore keyStore)
+    {
+        _settingsStore = settingsStore;
+        _keyStore = keyStore;
+        _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
 
-    public int HeartbeatSeconds { get; set; } = 25;
+        var hadSettings = File.Exists(_settingsStore.FilePath);
+        _settings = _settingsStore.Load();
+        _key = _keyStore.LoadOrCreate(out var created);
+        if (!hadSettings)
+        {
+            // Write the file on first run so the server address is somewhere the person can see
+            // and change, instead of only existing as a default in code.
+            _settingsStore.Save(_settings);
+        }
+
+        // Fail closed: an action that was in flight when the last run stopped is marked failed
+        // and never replayed.
+        _journal = new ActionJournal(Path.Combine(_settingsStore.Directory, "journal"));
+
+        _pairItem.Click += async (_, _) => await PairAsync().ConfigureAwait(true);
+
+        var menu = new ContextMenuStrip();
+        menu.Items.Add(_statusItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(_pairItem);
+        menu.Items.Add("Open data folder", null, (_, _) => OpenDataFolder());
+        menu.Items.Add("Quit", null, (_, _) => Quit());
+
+        _tray = new NotifyIcon
+        {
+            Icon = SystemIcons.Shield,
+            Text = "Regency - starting",
+            Visible = true,
+            ContextMenuStrip = menu,
+        };
+        _tray.DoubleClick += async (_, _) => await PairAsync().ConfigureAwait(true);
+
+        if (created)
+        {
+            Notify("A new device key was created on this PC.");
+        }
+
+        if (string.IsNullOrEmpty(_settings.DeviceId))
+        {
+            SetStatus("Not linked to an account");
+            Notify("Open the tray menu and choose \"Link this PC\".");
+        }
+        else
+        {
+            StartChannel();
+        }
+    }
+
+    private async Task PairAsync()
+    {
+        if (_pairing)
+        {
+            return;
+        }
+        _pairing = true;
+        _pairItem.Enabled = false;
+
+        using var form = new PairingForm();
+        form.Show();
+        using var client = new PairingClient(new Uri(_settings.ServerBase), new HttpClient());
+
+        try
+        {
+            using var cancellation = new CancellationTokenSource();
+            form.FormClosed += (_, _) => cancellation.Cancel();
+
+            var (pairCode, verifier) = await client.SignInAsync(cancellation.Token).ConfigureAwait(true);
+
+            form.SetStatus("Checking which account signed in...");
+            var email = await client.IdentifyAsync(pairCode, verifier, cancellation.Token).ConfigureAwait(true);
+
+            var confirmed = await form.AskAsync(email).ConfigureAwait(true);
+            if (!confirmed)
+            {
+                return;
+            }
+
+            form.SetStatus("Linking...");
+            var device = new DeviceDescription(
+                _settings.DeviceName,
+                Environment.MachineName,
+                Environment.OSVersion.VersionString,
+                System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(),
+                AgentVersion);
+
+            var result = await client.ConfirmAsync(pairCode, verifier, _key, device, cancellation.Token).ConfigureAwait(true);
+
+            _settings.DeviceId = result.DeviceId;
+            _settingsStore.Save(_settings);
+
+            if (string.Equals(result.Status, "pending", StringComparison.Ordinal))
+            {
+                SetStatus("Waiting for approval in the dashboard");
+                Notify("Approve this PC in the dashboard to finish linking.");
+            }
+            else
+            {
+                StartChannel();
+            }
+        }
+        catch (PairingException error)
+        {
+            form.Fail(error.Message);
+            Notify(error.Message);
+        }
+        catch (OperationCanceledException)
+        {
+            // The person closed the window.
+        }
+        finally
+        {
+            _pairing = false;
+            _pairItem.Enabled = true;
+        }
+    }
+
+    private void StartChannel()
+    {
+        if (string.IsNullOrEmpty(_settings.DeviceId))
+        {
+            return;
+        }
+
+        _channelCancellation?.Cancel();
+        _channelCancellation?.Dispose();
+        _channelCancellation = new CancellationTokenSource();
+
+        var endpoint = new Uri(new Uri(_settings.ServerBase), "/agent-ws");
+        var client = new AgentChannelClient(
+            endpoint,
+            _settings.DeviceId,
+            _key,
+            AgentVersion,
+            TimeSpan.FromSeconds(Math.Max(5, _settings.HeartbeatSeconds)),
+            OnChannelState);
+
+        var token = _channelCancellation.Token;
+        _channelTask = Task.Run(async () =>
+        {
+            await client.RunAsync(token).ConfigureAwait(false);
+            await client.DisposeAsync().ConfigureAwait(false);
+        }, CancellationToken.None);
+    }
+
+    private void OnChannelState(ChannelState state, string text) =>
+        _ui.Post(_ => SetStatus(text), null);
+
+    private void SetStatus(string text)
+    {
+        _statusItem.Text = text;
+        // NotifyIcon.Text is capped at 63 characters by the shell.
+        _tray.Text = text.Length > 60 ? text[..60] : text;
+    }
+
+    private void Notify(string message) => _tray.ShowBalloonTip(5000, "Regency", message, ToolTipIcon.Info);
+
+    private void OpenDataFolder()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(_settingsStore.Directory) { UseShellExecute = true });
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Notify("The folder could not be opened.");
+        }
+    }
+
+    private void Quit()
+    {
+        _channelCancellation?.Cancel();
+        try
+        {
+            _channelTask?.Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (AggregateException)
+        {
+            // Shutting down anyway.
+        }
+        _tray.Visible = false;
+        ExitThread();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _channelCancellation?.Cancel();
+            _channelCancellation?.Dispose();
+            _tray.Dispose();
+        }
+        base.Dispose(disposing);
+    }
 }
 
-public static class Program
+internal static class Program
 {
-    public static async Task<int> Main(string[] args)
+    [STAThread]
+    private static void Main()
     {
-        var builder = Host.CreateApplicationBuilder(args);
+        ApplicationConfiguration.Initialize();
 
-        builder.Configuration.AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
-        builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection("Agent"));
+        var dataDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Regency");
 
-        var host = builder.Build();
-
-        var options = host.Services.GetRequiredService<IOptions<AgentOptions>>().Value;
-
-        // Fail closed on start: an action that was in progress when the last run stopped is
-        // marked Failed by the journal and is never replayed.
-        var journal = new ActionJournal(options.JournalDirectory);
-        var fs = new FsTools(options.PathRoots);
-        var exec = new ExecTools(fs);
-
-        _ = exec;
-
-        host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Regency.Agent").LogInformation(
-            "journal at {JournalDirectory}, {Recovered} interrupted action(s) marked failed, {RootCount} path root(s)",
-            journal.DirectoryPath,
-            journal.RecoveredInterrupted,
-            fs.Roots.Count);
-
-        // TODO(regency): start the tray icon and its menu (status, open journal, quit).
-        // TODO(regency): connect the WebSocket client to AgentOptions.ServerUrl, run the nonce
-        // challenge with the DPAPI-held Ed25519 key, then heartbeat and serve requests.
-        // TODO(regency): show the local approval prompt for any call that needs one, and fail with
-        // E_NO_INTERACTIVE_SESSION when the workstation is locked or nobody is signed in.
-
-        await host.RunAsync();
-        return 0;
+        using var context = new TrayContext(new AgentSettingsStore(dataDirectory), new DeviceKeyStore(dataDirectory));
+        Application.Run(context);
     }
 }
