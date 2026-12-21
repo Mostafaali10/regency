@@ -195,6 +195,17 @@ describe('isolation: REST', () => {
     expect(rows.some((row) => row.id === deviceA)).toBe(false);
   });
 
+  it('still shows A its own device, so B\'s empty list is about ownership', async () => {
+    const list = await app.inject({
+      method: 'GET',
+      url: '/api/devices',
+      headers: { cookie: cookieA },
+    });
+    expect(list.statusCode, list.body).toBe(200);
+    const rows = list.json() as { id: string }[];
+    expect(rows.some((row) => row.id === deviceA)).toBe(true);
+  });
+
   it('answers 404 for another account\'s device, byte for byte as for a device that never existed', async () => {
     const real = await app.inject({
       method: 'POST',
