@@ -38,6 +38,12 @@ type JsonRpcRequest = {
 
 const SUPPORTED_PROTOCOL_VERSION = '2025-06-18';
 
+/**
+ * What the test token is allowed to do. A real token carries its own scopes (D16); this one is
+ * read-only on purpose, so the only tools it can reach are the ones that change nothing.
+ */
+const TOKEN_SCOPES = ['read'] as const;
+
 function rpcError(id: JsonRpcId, code: number, message: string): Record<string, unknown> {
   return { jsonrpc: '2.0', id, error: { code, message } };
 }
@@ -123,7 +129,9 @@ export async function registerMcpRoute(app: FastifyInstance, options: McpOptions
       case 'tools/list':
         return reply.send(
           rpcResult(id, {
-            tools: BETA_TOOLS.map((tool) => ({
+            // Only what this token could actually call. Listing fs_write to a read-only token
+            // offers a tool that is guaranteed to fail, which reads as a broken server.
+            tools: BETA_TOOLS.filter((tool) => (TOKEN_SCOPES as readonly string[]).includes(tool.scope)).map((tool) => ({
               name: tool.name,
               description: tool.description,
               inputSchema: z.toJSONSchema(tool.input, { io: 'input' }),
@@ -139,6 +147,10 @@ export async function registerMcpRoute(app: FastifyInstance, options: McpOptions
         if (!tool) {
           // -32602 is "invalid params"; an unknown tool is exactly that, not a server fault.
           return reply.send(rpcError(id, -32602, `There is no tool named '${name}'.`));
+        }
+
+        if (!(TOKEN_SCOPES as readonly string[]).includes(tool.scope)) {
+          return reply.send(rpcError(id, -32602, `This token may not call ${name}.`));
         }
 
         const parsed = tool.input.safeParse(params.arguments ?? {});

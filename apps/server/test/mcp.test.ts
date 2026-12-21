@@ -200,15 +200,33 @@ describe('P3 MCP endpoint', () => {
     expect(body.result.capabilities.tools).toBeDefined();
   });
 
-  it('lists the beta tools with their input schemas, and not the post-beta ones', async () => {
+  it('lists only the tools this token could actually call', async () => {
     const response = await call({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const body = response.json() as { result: { tools: { name: string; inputSchema: unknown }[] } };
     const names = body.result.tools.map((tool) => tool.name);
 
     expect(names).toContain('fs_read');
-    expect(names).toContain('run_command');
+    expect(names).toContain('get_system_info');
+    // Offered to a read-only token, these would fail on every call, which reads as a broken
+    // server rather than a refusal.
+    expect(names).not.toContain('run_command');
+    expect(names).not.toContain('fs_write');
+    // Post-beta tools are not in the beta catalogue at all.
     expect(names).not.toContain('screenshot');
     expect(body.result.tools.find((tool) => tool.name === 'fs_read')?.inputSchema).toBeDefined();
+  });
+
+  it('refuses a write tool that this token has no scope for', async () => {
+    const response = await call({
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: { name: 'fs_write', arguments: { path: 'C:/Users/test/a.txt', content: 'x' } },
+    });
+
+    const body = response.json() as { error: { code: number; message: string } };
+    expect(body.error.code).toBe(-32602);
+    expect(body.error.message).toContain('may not call');
   });
 
   it('runs a call on the device and returns its result', async () => {
