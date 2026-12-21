@@ -6,6 +6,7 @@ import { healthRoutes } from './http/routes/health.js';
 import { deviceRoutes } from './http/routes/devices.js';
 import { registerMcpRoute } from './mcp/server.js';
 import { authRoutes, type GoogleOAuth } from './http/routes/auth.js';
+import { pairingRoutes } from './http/routes/pairing.js';
 
 /** Methods that change state. A browser sends Origin on all of them cross-site. */
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -108,6 +109,11 @@ export async function buildApp(
     googleOAuth: dependencies.googleOAuth,
   });
   await app.register(deviceRoutes, { database: dependencies.database, config });
+  await app.register(pairingRoutes, {
+    config,
+    database: dependencies.database,
+    googleOAuth: dependencies.googleOAuth,
+  });
   await registerMcpRoute(app);
 
   return app;

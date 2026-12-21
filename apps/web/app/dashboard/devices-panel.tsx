@@ -1,9 +1,32 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 
-type Device = { id: string; name: string; status: string };
+type Device = {
+  id: string;
+  name: string;
+  status: string;
+  last_seen: string | null;
+  agent_version: string | null;
+};
+
+function statusLabel(status: string): string {
+  if (status === "active") return "connected";
+  if (status === "pending") return "waiting for your approval";
+  return status;
+}
+
+function lastSeenLabel(value: string | null): string {
+  if (!value) return "never seen";
+  const seen = new Date(value);
+  const minutes = Math.round((Date.now() - seen.getTime()) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return seen.toLocaleDateString();
+}
 
 /**
  * The device list, fetched from the browser rather than rendered on the server.
@@ -16,34 +39,52 @@ export function DevicesPanel() {
   const router = useRouter();
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const response = await fetch("/api/devices", { cache: "no-store" });
+    if (response.status === 401) {
+      router.replace("/signin");
+      return null;
+    }
+    if (!response.ok) {
+      throw new Error(String(response.status));
+    }
+    return (await response.json()) as Device[];
+  }, [router]);
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/devices', { cache: 'no-store' })
-      .then(async (response) => {
-        if (response.status === 401) {
-          router.replace('/signin');
-          return null;
-        }
-        if (!response.ok) {
-          throw new Error(String(response.status));
-        }
-        return (await response.json()) as Device[];
-      })
+    load()
       .then((list) => {
-        if (!cancelled && list) {
-          setDevices(list);
-        }
+        if (!cancelled && list) setDevices(list);
       })
       .catch(() => {
-        if (!cancelled) {
-          setError('Could not load your devices. Reload the page to try again.');
-        }
+        if (!cancelled) setError("Could not load your devices. Reload the page to try again.");
       });
     return () => {
       cancelled = true;
     };
-  }, [router]);
+  }, [load]);
+
+  const act = useCallback(
+    async (id: string, action: "approve" | "revoke") => {
+      setBusy(id);
+      try {
+        const response = await fetch(`/api/devices/${id}/${action}`, { method: "POST" });
+        if (!response.ok) {
+          throw new Error(String(response.status));
+        }
+        const list = await load();
+        if (list) setDevices(list);
+      } catch {
+        setError(`Could not ${action} that device. Reload the page and try again.`);
+      } finally {
+        setBusy(null);
+      }
+    },
+    [load],
+  );
 
   if (error) {
     return <p className="muted">{error}</p>;
@@ -58,18 +99,44 @@ export function DevicesPanel() {
           <strong>No devices yet.</strong>
         </p>
         <p className="muted">
-          Install the Windows agent on the machine you want to control, then pair it from this
-          account.
+          Install the Windows agent on the machine you want to control, sign in there, and confirm
+          the pairing on that machine. It appears here once it pairs.
         </p>
       </div>
     );
   }
+
   return (
-    <ul>
+    <ul className="devices">
       {devices.map((device) => (
-        <li key={device.id}>
-          <a href={`/dashboard/devices/${device.id}`}>{device.name}</a>{' '}
-          <span className="muted">({device.status})</span>
+        <li key={device.id} className="panel">
+          <p>
+            <strong>{device.name}</strong>{" "}
+            <span className="muted">
+              {statusLabel(device.status)} · {lastSeenLabel(device.last_seen)}
+              {device.agent_version ? ` · v${device.agent_version}` : ""}
+            </span>
+          </p>
+          <p>
+            {device.status === "pending" ? (
+              <button
+                className="button"
+                type="button"
+                disabled={busy === device.id}
+                onClick={() => act(device.id, "approve")}
+              >
+                Approve this device
+              </button>
+            ) : null}{" "}
+            <button
+              className="button secondary"
+              type="button"
+              disabled={busy === device.id}
+              onClick={() => act(device.id, "revoke")}
+            >
+              Revoke access
+            </button>
+          </p>
         </li>
       ))}
     </ul>

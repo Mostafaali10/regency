@@ -1,17 +1,17 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
+import { devices } from '../../db/schema.js';
 import type { Config } from '../../lib/config.js';
+import { disconnectDevice } from '../../ws/channel.js';
 import { requireSession, setSessionCookie } from './auth.js';
 
 /**
- * Devices the signed-in account owns or shares.
+ * Devices the signed-in account owns.
  *
- * TODO(regency): replace the empty list with a query scoped to the session account, and make
- * every device route pass tests/isolation (an account must never see or reach another account's
- * device). The isolation suite is the release gate: see tests/isolation/README.md.
- *
- * Answer 404 for a device the caller cannot reach, never 403: a 403 confirms the resource
- * exists and turns the endpoint into a device-existence oracle.
+ * Every query here is scoped by the session's account id, and a device the caller cannot reach
+ * answers 404 rather than 403: a 403 confirms the resource exists and turns the endpoint into a
+ * device-existence oracle. tests/isolation is the gate that proves the scoping, not this comment.
  */
 export const deviceRoutes: FastifyPluginAsync<{ database: Database; config: Config }> = async (
   app,
@@ -23,6 +23,82 @@ export const deviceRoutes: FastifyPluginAsync<{ database: Database; config: Conf
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
     setSessionCookie(reply, options.config, session.token);
-    return [];
+
+    const rows = await options.database
+      .select({
+        id: devices.id,
+        name: devices.name,
+        status: devices.status,
+        lastSeen: devices.lastSeen,
+        agentVersion: devices.agentVersion,
+      })
+      .from(devices)
+      .where(and(eq(devices.accountId, session.accountId), isNull(devices.revokedAt)))
+      .orderBy(desc(devices.lastSeen));
+
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      status: row.status,
+      last_seen: row.lastSeen?.toISOString() ?? null,
+      agent_version: row.agentVersion,
+    }));
+  });
+
+  /**
+   * Approve a device that paired while the account already had one.
+   *
+   * Until this runs the device is inert: the channel refuses a socket for anything that is not
+   * active, so an unapproved machine can do nothing at all.
+   */
+  app.post('/api/devices/:id/approve', async (request, reply) => {
+    const session = await requireSession(options.database, request.headers.cookie, new Date());
+    if (!session) {
+      return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
+    }
+    setSessionCookie(reply, options.config, session.token);
+
+    const { id } = request.params as { id: string };
+    const updated = await options.database
+      .update(devices)
+      .set({ status: 'active' })
+      .where(
+        and(
+          eq(devices.id, id),
+          eq(devices.accountId, session.accountId),
+          isNull(devices.revokedAt),
+        ),
+      )
+      .returning({ id: devices.id, status: devices.status });
+
+    const device = updated[0];
+    if (!device) {
+      return reply.code(404).send({ code: 'E_NOT_FOUND', message: 'No such device.' });
+    }
+    return { id: device.id, status: device.status };
+  });
+
+  app.post('/api/devices/:id/revoke', async (request, reply) => {
+    const session = await requireSession(options.database, request.headers.cookie, new Date());
+    if (!session) {
+      return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
+    }
+    setSessionCookie(reply, options.config, session.token);
+
+    const { id } = request.params as { id: string };
+    const updated = await options.database
+      .update(devices)
+      .set({ status: 'revoked', revokedAt: new Date() })
+      .where(and(eq(devices.id, id), eq(devices.accountId, session.accountId)))
+      .returning({ id: devices.id, status: devices.status });
+
+    const device = updated[0];
+    if (!device) {
+      return reply.code(404).send({ code: 'E_NOT_FOUND', message: 'No such device.' });
+    }
+
+    // A revoked device must lose its live socket now, not at the next reconnect.
+    disconnectDevice(device.id);
+    return { id: device.id, status: device.status };
   });
 };

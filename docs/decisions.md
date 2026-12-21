@@ -24,8 +24,11 @@ Scope: this log covers the Regency **product** only. The personal build is a sep
 | D15 | A new sign-in leaves the account's other sessions alive. revoke-all is the only "sign out everywhere". | Revoke the other sessions on every sign-in | The plan revokes on sign-out or device change only, and the product is meant to be open on the dashboard and a second device at once. A silent single-session rule is a decision nobody made, and it would have logged the dashboard out whenever the user signed in elsewhere | 2026-12-21 |
 | D16 | The Google flow stays handwritten through P2. better-auth, with its MCP plugin, replaces it at the start of P3, before a single line of the OAuth 2.1 server is written. | Handwrite the OAuth server, or migrate the whole auth layer now | The plan names a library for auth and lists handwritten auth as the rejected alternative. What that rule protects is the OAuth server, discovery, registration, PKCE and token rotation, which is P3's work; P1's criteria are behavioral and already met, and P2 (pairing, device tokens, the WS channel) does not touch the session layer. The trigger is written here so the switch cannot be skipped by starting P3 in a hurry | 2026-12-21 |
 
+| D17 | A second device on an existing account is approved from the dashboard, and an account holds at most two devices. | Require a passkey before adding the second device, as plan 4.8 step 6 says | Plan 4.8 wants layer-3 escalation (passkey) for an additional device, and layer 3 lands in P6. Blocking a second device until then breaks the laptop-plus-desktop case the product exists for, and building WebAuthn inside P2 delays the agent, which is the product. The interim keeps the attack it defends against closed enough for a closed beta of known people: the extra machine is inert until the owner approves it in a signed-in dashboard, and it is visible there by name and time. D18 replaces this the moment passkeys exist | 2026-12-21 |
+
 ## Change history
 
+- 2026-12-21: added D17 for the interim second-device approval while passkeys wait for P6.
 - 2026-12-21: ratified D11 (it had been proposed) and added D14, D15 and D16 after a second P1
   audit. D14 and D15 change behaviour: sessions renew on use, and a sign-in no longer revokes the
   account's other sessions.

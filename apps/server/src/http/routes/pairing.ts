@@ -1,0 +1,351 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { FastifyPluginAsync, FastifyReply } from 'fastify';
+import { and, eq, isNull } from 'drizzle-orm';
+import type { Database } from '../../db/client.js';
+import { deviceAccounts, devices, pairingRequests } from '../../db/schema.js';
+import { resolveAccount } from '../../lib/accounts.js';
+import type { Config } from '../../lib/config.js';
+import { isEd25519PublicKey } from '../../lib/ed25519.js';
+import { defaultGoogleOAuth, type GoogleOAuth } from '../../lib/google-oauth.js';
+import { issuePairCode, peekPairCode, takePairCode } from '../../lib/pairing-codes.js';
+import { createRateLimiter } from '../../lib/rate-limit.js';
+
+/**
+ * Pairing: the agent's in-app sign-in, and the device it creates.
+ *
+ * The plan (4.8) fixes the shape and forbids the obvious shortcuts: no code the site shows for
+ * the user to type on the machine, no invitation link, no secret in a file name or a picture.
+ * The device generates its own key, the person signs in on the device and confirms on the
+ * device, and only then does the server learn the public key. Nothing in this flow is worth
+ * stealing, which is why nothing in it needs protecting by secrecy.
+ *
+ * What this route set is NOT: a second way to sign in to the website. The only thing a pair
+ * code can produce is a device row. It never becomes a session cookie.
+ */
+
+const PAIR_STATE_COOKIE = 'pair_state';
+const PAIR_STATE_MS = 10 * 60 * 1000;
+/** The plan's closed beta is one machine per person, with a second allowed and watched. */
+const MAX_DEVICES_PER_ACCOUNT = 2;
+const DEFAULT_DEVICE_SCOPES = ['fs.read'];
+
+export type PairingOptions = {
+  config: Config;
+  database: Database;
+  googleOAuth?: GoogleOAuth;
+};
+
+function hmac(secret: string, payload: string): string {
+  return createHmac('sha256', secret).update(payload).digest('base64url');
+}
+
+type PairState = { redirect_uri: string; code_challenge: string; app_state: string };
+
+/**
+ * The OAuth state for this flow: our own values, signed, carried in a cookie.
+ *
+ * It holds the app's loopback redirect and its PKCE challenge, so the callback cannot be
+ * pointed at a different listener or bound to a different verifier by whoever lands on it.
+ */
+function packState(secret: string, state: PairState): string {
+  const body = Buffer.from(JSON.stringify(state), 'utf8').toString('base64url');
+  return `${body}.${hmac(secret, body)}`;
+}
+
+function unpackState(secret: string, packed: string): PairState | null {
+  const [body, signature] = packed.split('.');
+  if (!body || !signature) {
+    return null;
+  }
+  const expected = hmac(secret, body);
+  const supplied = Buffer.from(signature);
+  const wanted = Buffer.from(expected);
+  if (supplied.length !== wanted.length || !timingSafeEqual(supplied, wanted)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as PairState;
+    if (!parsed.redirect_uri || !parsed.code_challenge || !parsed.app_state) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** A loopback listener on the machine that started the flow, and nothing else. */
+function isLoopbackRedirect(value: string): boolean {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'http:') {
+      return false;
+    }
+    return url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]';
+  } catch {
+    return false;
+  }
+}
+
+function serializeStateCookie(value: string, config: Config): string {
+  const parts = [
+    `${PAIR_STATE_COOKIE}=${encodeURIComponent(value)}`,
+    'Path=/api/pair',
+    'HttpOnly',
+    `Max-Age=${PAIR_STATE_MS / 1000}`,
+    'SameSite=Lax',
+  ];
+  if (config.NODE_ENV === 'production') {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+function clearStateCookie(config: Config): string {
+  const parts = [`${PAIR_STATE_COOKIE}=`, 'Path=/api/pair', 'HttpOnly', 'Max-Age=0', 'SameSite=Lax'];
+  if (config.NODE_ENV === 'production') {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+function withQuery(base: string, params: Record<string, string>): string {
+  const url = new URL(base);
+  for (const [key, value] of Object.entries(params)) {
+    url.searchParams.set(key, value);
+  }
+  return url.toString();
+}
+
+/** Back to the app, which is the surface that can show the person what happened. */
+function backToApp(reply: FastifyReply, state: PairState, params: Record<string, string>): FastifyReply {
+  return reply.redirect(withQuery(state.redirect_uri, { ...params, state: state.app_state }), 302);
+}
+
+export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, options) => {
+  const { config, database } = options;
+  const googleOAuth = options.googleOAuth ?? defaultGoogleOAuth(config);
+  // Sign-in makes Google do work and is unauthenticated. Same budget as the browser flow.
+  const startLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 20 });
+
+  app.get('/api/pair/native/start', async (request, reply) => {
+    if (!startLimiter.check(request.ip)) {
+      return reply.code(429).send({
+        code: 'E_RATE_LIMITED',
+        message: 'Too many sign-in attempts. Try again shortly.',
+      });
+    }
+
+    const query = request.query as {
+      redirect_uri?: string;
+      code_challenge?: string;
+      state?: string;
+    };
+
+    if (!query.redirect_uri || !isLoopbackRedirect(query.redirect_uri)) {
+      return reply.code(400).send({
+        code: 'E_BAD_REDIRECT',
+        message: 'redirect_uri must be a loopback http URL.',
+      });
+    }
+    if (!query.code_challenge || !/^[A-Za-z0-9_-]{43,128}$/.test(query.code_challenge)) {
+      return reply.code(400).send({
+        code: 'E_BAD_CHALLENGE',
+        message: 'code_challenge must be a base64url SHA-256 of the verifier.',
+      });
+    }
+    if (!query.state || query.state.length < 8 || query.state.length > 200) {
+      return reply.code(400).send({ code: 'E_BAD_STATE', message: 'state is required.' });
+    }
+
+    const state: PairState = {
+      redirect_uri: query.redirect_uri,
+      code_challenge: query.code_challenge,
+      app_state: query.state,
+    };
+    const packed = packState(config.SESSION_SECRET, state);
+
+    const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    authorize.searchParams.set('response_type', 'code');
+    authorize.searchParams.set('client_id', config.GOOGLE_CLIENT_ID);
+    authorize.searchParams.set('redirect_uri', `${config.PUBLIC_BASE_URL}/api/pair/native/callback`);
+    authorize.searchParams.set('scope', 'openid email profile');
+    authorize.searchParams.set('state', packed);
+    authorize.searchParams.set('access_type', 'online');
+    authorize.searchParams.set('prompt', 'select_account');
+
+    reply.header('set-cookie', serializeStateCookie(packed, config));
+    return reply.redirect(authorize.toString(), 302);
+  });
+
+  app.get('/api/pair/native/callback', async (request, reply) => {
+    const query = request.query as { code?: string; state?: string; error?: string };
+    const cookies = new Map(
+      (request.headers.cookie ?? '')
+        .split(';')
+        .map((part) => part.trim().split('='))
+        .filter((pair) => pair.length === 2)
+        .map(([name, value]) => [name, decodeURIComponent(value ?? '')] as const),
+    );
+    const cookieState = cookies.get(PAIR_STATE_COOKIE);
+    const state = query.state ? unpackState(config.SESSION_SECRET, query.state) : null;
+
+    if (!state || !cookieState || cookieState !== query.state) {
+      return reply.code(400).send({ code: 'E_INVALID_STATE', message: 'Pairing state is invalid.' });
+    }
+    reply.header('set-cookie', clearStateCookie(config));
+
+    if (query.error || !query.code) {
+      return backToApp(reply, state, { error: 'E_OAUTH_DENIED' });
+    }
+
+    let identity: Awaited<ReturnType<GoogleOAuth['getIdentity']>>;
+    try {
+      const exchanged = await googleOAuth.exchangeCode(
+        query.code,
+        `${config.PUBLIC_BASE_URL}/api/pair/native/callback`,
+      );
+      identity = await googleOAuth.getIdentity(exchanged.accessToken);
+    } catch {
+      return backToApp(reply, state, { error: 'E_OAUTH_UPSTREAM' });
+    }
+
+    const resolved = await resolveAccount(database, config, identity);
+    if (!resolved.ok) {
+      return backToApp(reply, state, { error: resolved.code });
+    }
+
+    const pairCode = issuePairCode({
+      accountId: resolved.account.id,
+      email: identity.email.trim().toLowerCase(),
+      codeChallenge: state.code_challenge,
+    });
+
+    return backToApp(reply, state, { pair_code: pairCode });
+  });
+
+  /**
+   * Which account is this device about to join?
+   *
+   * The app shows this address and asks the person to confirm it on the machine. The address is
+   * displayed, never typed, so a typo cannot attach a machine to someone else's account.
+   */
+  app.post('/api/pair/identify', async (request, reply) => {
+    const body = request.body as { pair_code?: string; code_verifier?: string } | undefined;
+    if (!body?.pair_code || !body.code_verifier) {
+      return reply.code(400).send({ code: 'E_BAD_REQUEST', message: 'pair_code and code_verifier are required.' });
+    }
+    const entry = peekPairCode(body.pair_code, body.code_verifier);
+    if (!entry) {
+      return reply.code(400).send({ code: 'E_PAIR_CODE_INVALID', message: 'This pairing code is not valid.' });
+    }
+    return { email: entry.email };
+  });
+
+  app.post('/api/pair/confirm', async (request, reply) => {
+    const body = request.body as
+      | {
+          pair_code?: string;
+          code_verifier?: string;
+          public_key?: string;
+          key_alg?: string;
+          device?: { name?: string; host?: string; os?: string; arch?: string; agent_version?: string };
+        }
+      | undefined;
+
+    if (!body?.pair_code || !body.code_verifier || !body.public_key) {
+      return reply.code(400).send({
+        code: 'E_BAD_REQUEST',
+        message: 'pair_code, code_verifier and public_key are required.',
+      });
+    }
+    if ((body.key_alg ?? 'ed25519') !== 'ed25519') {
+      return reply.code(400).send({ code: 'E_BAD_KEY_ALG', message: 'Only ed25519 is supported.' });
+    }
+
+    let publicKey: Buffer;
+    try {
+      publicKey = Buffer.from(body.public_key, 'base64');
+    } catch {
+      return reply.code(400).send({ code: 'E_BAD_PUBLIC_KEY', message: 'public_key is not base64.' });
+    }
+    if (!isEd25519PublicKey(publicKey)) {
+      return reply.code(400).send({
+        code: 'E_BAD_PUBLIC_KEY',
+        message: 'public_key must be a raw 32-byte Ed25519 key.',
+      });
+    }
+
+    // Consuming the code here is the whole anti-replay story: one confirm per code, and a
+    // second attempt finds nothing.
+    const entry = takePairCode(body.pair_code, body.code_verifier);
+    if (!entry) {
+      return reply.code(400).send({ code: 'E_PAIR_CODE_INVALID', message: 'This pairing code is not valid.' });
+    }
+
+    const existing = await database
+      .select({ id: devices.id, status: devices.status })
+      .from(devices)
+      .where(and(eq(devices.accountId, entry.accountId), isNull(devices.revokedAt)));
+
+    if (existing.length >= MAX_DEVICES_PER_ACCOUNT) {
+      return reply.code(409).send({
+        code: 'E_DEVICE_LIMIT',
+        message: `This account already has ${MAX_DEVICES_PER_ACCOUNT} devices. Revoke one first.`,
+      });
+    }
+
+    // The first device is the one the person is sitting at, so it goes live immediately. A
+    // second one waits for approval from the dashboard: passkeys (plan layer 3, P6) are not
+    // built yet, and this is the interim that keeps a stolen session from quietly attaching a
+    // machine of its own.
+    const status = existing.some((row) => row.status === 'active') ? 'pending' : 'active';
+
+    const name = (body.device?.name || body.device?.host || 'Windows PC').slice(0, 100);
+
+    const inserted = await database
+      .insert(devices)
+      .values({
+        accountId: entry.accountId,
+        name,
+        publicKey,
+        keyAlg: 'ed25519',
+        status,
+        agentVersion: body.device?.agent_version?.slice(0, 50) ?? null,
+      })
+      .returning({ id: devices.id, status: devices.status, name: devices.name });
+
+    const device = inserted[0];
+    if (!device) {
+      return reply.code(500).send({ code: 'E_INTERNAL', message: 'The device could not be created.' });
+    }
+
+    await database.insert(deviceAccounts).values({
+      deviceId: device.id,
+      accountId: entry.accountId,
+      role: 'owner',
+      scope: DEFAULT_DEVICE_SCOPES,
+    });
+
+    await database.insert(pairingRequests).values({
+      deviceId: device.id,
+      accountId: entry.accountId,
+      publicKey,
+      status: 'confirmed',
+      expiresAt: new Date(Date.now() + PAIR_STATE_MS),
+      confirmedAt: new Date(),
+    });
+
+    return reply.code(201).send({
+      device_id: device.id,
+      status: device.status,
+      name: device.name,
+      account_email: entry.email,
+    });
+  });
+};
+
+/** A random state value for a caller that wants one (tests and the agent's own bookkeeping). */
+export function newAppState(): string {
+  return randomBytes(16).toString('base64url');
+}

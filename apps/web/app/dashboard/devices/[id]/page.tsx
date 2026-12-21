@@ -1,20 +1,54 @@
-// TODO(regency): fetch this device's status, last seen, version and usage from the server,
-// and wire the revoke button (DELETE /api/devices/:id) which must kill the live socket.
+import { cookies } from "next/headers";
+import { notFound, redirect } from "next/navigation";
+
+type Device = {
+  id: string;
+  name: string;
+  status: string;
+  last_seen: string | null;
+  agent_version: string | null;
+};
+
+function serverBase(): string {
+  return process.env.SERVER_INTERNAL_URL ?? "http://localhost:3001";
+}
+
 export default async function DevicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const cookie = (await cookies()).toString();
+
+  const response = await fetch(`${serverBase()}/api/devices`, {
+    headers: { cookie },
+    cache: "no-store",
+  });
+  if (response.status === 401) {
+    redirect("/signin");
+  }
+  if (!response.ok) {
+    throw new Error(`the device list failed with ${response.status}`);
+  }
+
+  const devices = (await response.json()) as Device[];
+  // A device belonging to another account is not in this list, so it is a 404 here: the page
+  // must not confirm that an id exists for someone else.
+  const device = devices.find((entry) => entry.id === id);
+  if (!device) {
+    notFound();
+  }
 
   return (
     <main>
-      <h1>Device</h1>
-      <p className="muted">
-        Device id: <code>{id}</code>
-      </p>
-
+      <h1>{device.name}</h1>
       <div className="panel">
-        <p>Status, last seen, agent version and usage will be shown here.</p>
+        <p>
+          Status: <strong>{device.status}</strong>
+        </p>
         <p className="muted">
-          Nothing on this page is live yet: the device routes return an empty list until the
-          account-scoped queries exist.
+          Last seen: {device.last_seen ? new Date(device.last_seen).toLocaleString() : "never"}
+          {device.agent_version ? ` · agent v${device.agent_version}` : ""}
+        </p>
+        <p className="muted">
+          Device id: <code>{device.id}</code>
         </p>
       </div>
 

@@ -15,7 +15,7 @@ const app = await buildApp(config, {
 
 // The agent dials out to /agent-ws and holds the connection open. No inbound port
 // is ever opened on a user machine.
-const channel = attachAgentChannel(app.server, { log: app.log });
+const channel = attachAgentChannel(app.server, { log: app.log, database: database.db });
 
 await app.listen({ port: config.PORT, host: config.HOST });
 

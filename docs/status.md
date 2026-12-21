@@ -13,14 +13,17 @@ executed).
 | `apps/server` boot | implemented | Fastify starts, graceful shutdown closes the channel and the pool |
 | `GET /api/health`, `GET /health` | implemented | `200 {ok, version}`; 4 vitest cases in `apps/server/test/health.test.ts` |
 | `GET /api/health/ready` | implemented | 200 when the pooled probe answers, 503 when it does not; probe injected, one pool per process |
-| `GET /api/devices` | stub | Requires a valid P1 session, returns `[]`; account-scoped device data remains P2 |
+| `GET /api/devices` | implemented | Account-scoped list with name, status, last seen and agent version. Every query is filtered by the session's account id; a device the caller does not own answers 404, never 403. 10 cases in `apps/server/test/pairing.test.ts` |
 | P1 Google sign-in | implemented | Server-side authorization-code flow, signed state cookie, invite allowlist, opaque hashed sessions. An address the provider has not verified is refused before the invite check, and a second Google identity on an address already claimed answers 409 rather than 500. 10 Vitest cases in `apps/server/test/auth.test.ts` pass against PostgreSQL 16.13 |
 | P1 session management | implemented | Thirty-day window renewed on every authenticated request (row and cookie both move forward), 24-hour idle timeout, no absolute cap (D14), sign-out, revoke-all, and a sign-in leaves the account's other sessions alive (D15). Secure/HttpOnly/SameSite/Lax cookies, `__Host-` prefix in production. 12 Vitest cases |
 | Account email at rest | implemented | AES-256-GCM with a versioned envelope (`v1:iv:tag:data`), key from `EMAIL_ENCRYPTION_KEY`; a test reads the row back and proves the address is not stored in plain text. Lookups still go through `email_hash`, so encryption cannot break a query. Losing the key makes every stored address unreadable: it belongs with the backups |
 | Invite allowlist CLI | implemented | `pnpm --filter @regency/server invite someone@example.com` inserts the SHA-256 of the normalised address and reports whether it was new. It cannot list who is invited, by design: only hashes are stored |
+| P2 device pairing | implemented | The agent's in-app Google sign-in, then a loopback redirect carrying a one-time pair code, then the device's public key. No code is ever shown by the site for typing on the machine, and no invitation link exists: the device generates its key and its owner confirms on the device (plan 4.8). 10 cases in `test/pairing.test.ts` |
+| P2 device approval and revoke | implemented | The first device goes active; a second waits `pending` until the dashboard approves it, and the account is capped at two. Revoke marks the row and drops the live socket immediately |
 | Sign-in rate limit | implemented | 20 sign-in starts per IP per five minutes on the unauthenticated endpoint that makes Google do work. In memory, so it is per process: a shared store is a P6 decision |
 | `TRUST_PROXY` | implemented | Config flag, default false. Behind the compose Caddy it must be true, otherwise every request carries the proxy's address and the rate limit treats the whole internet as one caller |
-| Agent WebSocket channel | stub | Handshake, nonce challenge and request plumbing exist; auth rejects every connection until P2 |
+| Agent WebSocket channel auth | implemented | The server sends a nonce, the agent signs it with its Ed25519 key, and the server verifies against the key stored on the device row. A signature from another key is refused with 4401 even when it carries the right device id. A revoked or non-active device cannot connect. Verified with a real socket in `test/pairing.test.ts` |
+| Agent channel requests | stub | `request`/`response` plumbing exists but no tool is reachable: `POST /mcp` is still 501, so nothing can call one yet (P3) |
 | Write-request origin check | implemented | Every POST, PUT, PATCH and DELETE must come from `PUBLIC_BASE_URL` or an origin listed in `ALLOWED_ORIGINS` (the development dashboard on :3000 needs the second; production has one host and none), per plan 2.2. A request with neither Origin nor Referer is allowed: only a browser sends those, and a non-browser client carries no ambient cookie to abuse. 6 cases in `apps/server/test/hardening.test.ts` |
 | Error responses | implemented | One handler for everything unhandled: 5xx logs the error and answers `{code:'E_INTERNAL'}` with no message, 4xx keeps the code and message. Tested against a database that refuses every connection, so the body is proven not to carry SQL, parameters or driver text |
 | Cookie parsing | implemented | A cookie value that cannot be decoded is skipped rather than thrown, so a corrupt or hostile cookie costs a 401 instead of a 500 |
@@ -56,3 +59,9 @@ executed).
   address encrypted alongside the hash would fix that, and it is not built yet.
 - The image still copies the whole workspace. `pnpm deploy --filter @regency/server --prod` in
   the runtime stage is the fix, and it needs a Docker run to verify before it lands.
+- Pair codes live in memory for ten minutes (`lib/pairing-codes.ts`). A restart costs one
+  sign-in, which is acceptable while one process serves the beta; the plan puts pending pairing
+  state in Redis, so this moves there with the rest of P6.
+- A second device is approved from the dashboard rather than by a passkey (D17). Passkeys are
+  layer 3 and land in P6; until then the dashboard approval plus the two-device cap is what
+  stands between a stolen session and an extra machine on the account.

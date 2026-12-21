@@ -2,17 +2,13 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { accounts, invitedEmails, sessions } from '../../db/schema.js';
+import { accounts, sessions } from '../../db/schema.js';
+import { resolveAccount } from '../../lib/accounts.js';
 import type { Config } from '../../lib/config.js';
-import { encryptField } from '../../lib/field-crypto.js';
+import { defaultGoogleOAuth, type GoogleOAuth } from '../../lib/google-oauth.js';
 import { createRateLimiter } from '../../lib/rate-limit.js';
 
-export type GoogleOAuth = {
-  exchangeCode(code: string, redirectUri: string): Promise<{ accessToken: string }>;
-  getIdentity(
-    accessToken: string,
-  ): Promise<{ sub: string; email: string; name: string; emailVerified: boolean }>;
-};
+export type { GoogleOAuth };
 
 export type AuthOptions = {
   config: Config;
@@ -37,33 +33,6 @@ type SessionAccount = {
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const IDLE_SESSION_MS = 24 * 60 * 60 * 1000;
 const STATE_MS = 10 * 60 * 1000;
-
-/**
- * Postgres unique_violation on a named constraint.
- *
- * The driver error arrives wrapped (drizzle rethrows it with `cause`), so this walks the chain
- * rather than trusting the outer object to be the pg error itself.
- */
-function isUniqueViolation(error: unknown, constraint: string): boolean {
-  let current: unknown = error;
-  for (let depth = 0; depth < 5 && typeof current === 'object' && current !== null; depth += 1) {
-    const code = (current as { code?: unknown }).code;
-    const name = (current as { constraint?: unknown }).constraint;
-    if (code === '23505' && name === constraint) {
-      return true;
-    }
-    current = (current as { cause?: unknown }).cause;
-  }
-  return false;
-}
-
-function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
-function hashEmail(email: string): string {
-  return createHash('sha256').update(normalizeEmail(email)).digest('hex');
-}
 
 function hashToken(token: string): Buffer {
   return createHash('sha256').update(token).digest();
@@ -167,57 +136,6 @@ function clearCookie(name: string, config: Config): string {
     parts.push('Secure');
   }
   return parts.join('; ');
-}
-
-function defaultGoogleOAuth(config: Config): GoogleOAuth {
-  return {
-    async exchangeCode(code, redirectUri) {
-      const response = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          code,
-          client_id: config.GOOGLE_CLIENT_ID,
-          client_secret: config.GOOGLE_CLIENT_SECRET,
-          redirect_uri: redirectUri,
-          grant_type: 'authorization_code',
-        }),
-      });
-      if (!response.ok) {
-        throw new Error('google token exchange failed');
-      }
-      const body = (await response.json()) as { access_token?: string };
-      if (!body.access_token) {
-        throw new Error('google token response has no access token');
-      }
-      return { accessToken: body.access_token };
-    },
-    async getIdentity(accessToken) {
-      const response = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
-        headers: { authorization: `Bearer ${accessToken}` },
-      });
-      if (!response.ok) {
-        throw new Error('google identity lookup failed');
-      }
-      const body = (await response.json()) as {
-        sub?: string;
-        email?: string;
-        name?: string;
-        email_verified?: boolean;
-      };
-      if (!body.sub || !body.email) {
-        throw new Error('google identity is incomplete');
-      }
-      return {
-        sub: body.sub,
-        email: body.email,
-        name: body.name || normalizeEmail(body.email),
-        // Google only reports true for an address it has verified. The invite decision rests
-        // on this address, so an unverified one must not reach it.
-        emailVerified: body.email_verified === true,
-      };
-    },
-  };
 }
 
 export async function requireSession(
@@ -348,69 +266,20 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
       });
     }
 
-    if (!identity.emailVerified) {
-      return reply.code(403).send({
-        code: 'E_EMAIL_UNVERIFIED',
-        message: 'This email address is not verified by the sign-in provider.',
-      });
+    const resolved = await resolveAccount(database, config, identity);
+    if (!resolved.ok) {
+      const messages: Record<string, string> = {
+        E_EMAIL_UNVERIFIED: 'This email address is not verified by the sign-in provider.',
+        E_NOT_INVITED: 'This account is not invited.',
+        E_EMAIL_IN_USE: 'This email address is already attached to another sign-in.',
+        E_ACCOUNT_INACTIVE: 'This account is not active.',
+      };
+      // E_EMAIL_IN_USE answered 409 before this refactor; a test pins that, so it stays.
+      const status = resolved.code === 'E_EMAIL_IN_USE' ? 409 : 403;
+      return reply.code(status).send({ code: resolved.code, message: messages[resolved.code] });
     }
 
-    const invited = await database
-      .select({ emailHash: invitedEmails.emailHash })
-      .from(invitedEmails)
-      .where(eq(invitedEmails.emailHash, hashEmail(identity.email)))
-      .limit(1);
-    if (!invited.length) {
-      return reply.code(403).send({
-        code: 'E_NOT_INVITED',
-        message: 'This account is not invited.',
-      });
-    }
-
-    const normalizedEmail = normalizeEmail(identity.email);
-    let accountRows: (typeof accounts.$inferSelect)[];
-    try {
-      accountRows = await database
-      .insert(accounts)
-      .values({
-        googleSub: identity.sub,
-        email: encryptField(normalizedEmail, config.EMAIL_ENCRYPTION_KEY),
-        emailHash: hashEmail(normalizedEmail),
-        name: identity.name,
-        status: 'active',
-      })
-      .onConflictDoUpdate({
-        target: accounts.googleSub,
-        set: {
-          // status is deliberately not here: signing in must never lift a suspension or a
-          // disablement. The check below refuses instead.
-          email: encryptField(normalizedEmail, config.EMAIL_ENCRYPTION_KEY),
-          emailHash: hashEmail(normalizedEmail),
-          name: identity.name,
-        },
-      })
-      .returning();
-    } catch (error) {
-      if (isUniqueViolation(error, 'uq_accounts_email_hash')) {
-        return reply.code(409).send({
-          code: 'E_EMAIL_IN_USE',
-          message: 'This email address is already attached to another sign-in.',
-        });
-      }
-      throw error;
-    }
-
-    const account = accountRows[0];
-    if (!account) {
-      return reply.code(500).send({ code: 'E_INTERNAL', message: 'Sign-in could not be completed.' });
-    }
-
-    if (account.status !== 'active') {
-      return reply.code(403).send({
-        code: 'E_ACCOUNT_INACTIVE',
-        message: 'This account is not active.',
-      });
-    }
+    const account = resolved.account;
 
     // Other sessions of this account are left alone: the plan revokes on sign-out and on a
     // device change, and this product is meant to be open on the dashboard and a second device

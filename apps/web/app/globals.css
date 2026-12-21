@@ -109,3 +109,18 @@ li {
   padding: 1rem 1.25rem;
   border-bottom: 1px solid var(--border);
 }
+
+/* The device list: one panel per machine, with the action that makes sense for its state. */
+.devices {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.5rem;
+}
+.devices .panel {
+  margin-bottom: 0.75rem;
+}
+.button.secondary {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: inherit;
+}

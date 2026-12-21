@@ -1,0 +1,355 @@
+import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { WebSocket } from 'ws';
+import { PROTOCOL_VERSION } from '@regency/protocol';
+import { buildApp } from '../src/app.js';
+import { createDb } from '../src/db/client.js';
+import { accounts, devices, invitedEmails } from '../src/db/schema.js';
+import { loadConfig } from '../src/lib/config.js';
+import { attachAgentChannel } from '../src/ws/channel.js';
+
+const config = loadConfig({
+  NODE_ENV: 'test',
+  DATABASE_URL: process.env.DATABASE_URL,
+  SESSION_SECRET: 'test-session-secret-000000000000000000',
+  EMAIL_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+  GOOGLE_CLIENT_ID: 'test-client-id',
+  GOOGLE_CLIENT_SECRET: 'test-client-secret',
+  PUBLIC_BASE_URL: 'http://localhost:3000',
+  MCP_BASE_URL: 'http://localhost:3001',
+  LOG_LEVEL: 'silent',
+});
+
+const ACCOUNT_EMAIL = 'pairing@example.test';
+
+const database = createDb(config.DATABASE_URL);
+const app = await buildApp(config, {
+  checkDatabase: () => database.ping(),
+  database: database.db,
+  googleOAuth: {
+    exchangeCode: async () => ({ accessToken: 'pairing-access-token' }),
+    getIdentity: async (accessToken: string) => {
+      if (accessToken !== 'pairing-access-token') {
+        throw new Error('invalid test access token');
+      }
+      return {
+        sub: 'google-pairing-user',
+        email: ACCOUNT_EMAIL,
+        name: 'Pairing Test',
+        emailVerified: true,
+      };
+    },
+  },
+});
+
+function emailHash(email: string): string {
+  return createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
+}
+
+function cookieHeader(setCookie: string | string[] | undefined, name: string): string {
+  const values = Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : [];
+  const match = values.find((value) => value.startsWith(`${name}=`));
+  return match?.split(';', 1)[0] ?? '';
+}
+
+async function signIn(): Promise<string> {
+  const start = await app.inject({ method: 'GET', url: '/api/auth/google' });
+  const state = new URL(start.headers.location as string).searchParams.get('state');
+  const callback = await app.inject({
+    method: 'GET',
+    url: `/api/auth/google/callback?code=test-code&state=${encodeURIComponent(state!)}`,
+    headers: { cookie: cookieHeader(start.headers['set-cookie'], 'oauth_state') },
+  });
+  expect(callback.statusCode, callback.body).toBe(302);
+  return cookieHeader(callback.headers['set-cookie'], 'regency_session');
+}
+
+type DeviceKey = { publicKeyBase64: string; privateKeyPem: string };
+
+function newDeviceKey(): DeviceKey {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+  return {
+    publicKeyBase64: raw.toString('base64'),
+    privateKeyPem: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
+  };
+}
+
+type PairAttempt = { pairCode: string; verifier: string; state: string };
+
+/** Walk the in-app flow up to the confirm: start, Google callback, back to the loopback. */
+async function startPairing(): Promise<PairAttempt> {
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const appState = randomBytes(8).toString('hex');
+
+  const start = await app.inject({
+    method: 'GET',
+    url:
+      '/api/pair/native/start?redirect_uri=' +
+      encodeURIComponent('http://127.0.0.1:51234/pair/callback') +
+      `&code_challenge=${challenge}&state=${appState}`,
+  });
+  expect(start.statusCode, start.body).toBe(302);
+
+  const state = new URL(start.headers.location as string).searchParams.get('state');
+  const callback = await app.inject({
+    method: 'GET',
+    url: `/api/pair/native/callback?code=test-code&state=${encodeURIComponent(state!)}`,
+    headers: { cookie: cookieHeader(start.headers['set-cookie'], 'pair_state') },
+  });
+  expect(callback.statusCode, callback.body).toBe(302);
+
+  const back = new URL(callback.headers.location as string);
+  expect(back.hostname).toBe('127.0.0.1');
+  expect(back.searchParams.get('state')).toBe(appState);
+  const pairCode = back.searchParams.get('pair_code');
+  expect(pairCode).toBeTruthy();
+
+  return { pairCode: pairCode!, verifier, state: appState };
+}
+
+async function confirmPairing(
+  name: string,
+  key: DeviceKey = newDeviceKey(),
+): Promise<{ deviceId: string; status: string; key: DeviceKey }> {
+  const attempt = await startPairing();
+  const confirmed = await app.inject({
+    method: 'POST',
+    url: '/api/pair/confirm',
+    payload: {
+      pair_code: attempt.pairCode,
+      code_verifier: attempt.verifier,
+      public_key: key.publicKeyBase64,
+      key_alg: 'ed25519',
+      device: { name, host: 'TEST-PC', os: 'Windows', agent_version: '0.1.0' },
+    },
+  });
+  expect(confirmed.statusCode, confirmed.body).toBe(201);
+  const body = confirmed.json() as { device_id: string; status: string };
+  return { deviceId: body.device_id, status: body.status, key };
+}
+
+let sessionCookie = '';
+let accountId = '';
+
+/** Each device test starts from zero devices, so the cap is the test's own doing. */
+async function revokeAllDevices(): Promise<void> {
+  await database.db
+    .update(devices)
+    .set({ status: 'revoked', revokedAt: new Date() })
+    .where(eq(devices.accountId, accountId));
+}
+
+beforeAll(async () => {
+  await database.db
+    .insert(invitedEmails)
+    .values({ emailHash: emailHash(ACCOUNT_EMAIL) })
+    .onConflictDoNothing();
+  sessionCookie = await signIn();
+  const rows = await database.db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.emailHash, emailHash(ACCOUNT_EMAIL)));
+  accountId = rows[0]!.id;
+});
+
+afterAll(async () => {
+  // Only this test's account: the suites share a database and run in parallel.
+  await database.db.delete(accounts).where(eq(accounts.emailHash, emailHash(ACCOUNT_EMAIL)));
+  await app.close();
+  await database.close();
+});
+
+describe('P2 pairing', () => {
+  it('walks the in-app sign-in to a pair code without ever using a session cookie', async () => {
+    const attempt = await startPairing();
+    expect(attempt.pairCode.length).toBeGreaterThan(20);
+  });
+
+  it('shows the account email before the person confirms', async () => {
+    const attempt = await startPairing();
+    const identified = await app.inject({
+      method: 'POST',
+      url: '/api/pair/identify',
+      payload: { pair_code: attempt.pairCode, code_verifier: attempt.verifier },
+    });
+    expect(identified.statusCode, identified.body).toBe(200);
+    expect(identified.json()).toEqual({ email: ACCOUNT_EMAIL });
+  });
+
+  it('refuses a verifier that does not match the challenge', async () => {
+    const attempt = await startPairing();
+    const identified = await app.inject({
+      method: 'POST',
+      url: '/api/pair/identify',
+      payload: { pair_code: attempt.pairCode, code_verifier: 'not-the-verifier' },
+    });
+    expect(identified.statusCode).toBe(400);
+    expect(identified.json()).toMatchObject({ code: 'E_PAIR_CODE_INVALID' });
+  });
+
+  it('refuses a redirect that is not a loopback listener', async () => {
+    const challenge = createHash('sha256').update('v').digest('base64url');
+    const start = await app.inject({
+      method: 'GET',
+      url:
+        '/api/pair/native/start?redirect_uri=' +
+        encodeURIComponent('https://attacker.example/cb') +
+        `&code_challenge=${challenge}&state=abcdefgh`,
+    });
+    expect(start.statusCode).toBe(400);
+    expect(start.json()).toMatchObject({ code: 'E_BAD_REDIRECT' });
+  });
+
+  it('creates an active device for the first machine and lists it for the account', async () => {
+    await revokeAllDevices();
+    const first = await confirmPairing('Studio PC');
+    expect(first.status).toBe('active');
+
+    const list = await app.inject({
+      method: 'GET',
+      url: '/api/devices',
+      headers: { cookie: sessionCookie },
+    });
+    expect(list.statusCode, list.body).toBe(200);
+    const rows = list.json() as { id: string; name: string; status: string }[];
+    expect(rows.some((row) => row.id === first.deviceId && row.status === 'active')).toBe(true);
+  });
+
+  it('cannot confirm the same pair code twice', async () => {
+    await revokeAllDevices();
+    const attempt = await startPairing();
+    const key = newDeviceKey();
+    const payload = {
+      pair_code: attempt.pairCode,
+      code_verifier: attempt.verifier,
+      public_key: key.publicKeyBase64,
+    };
+    const first = await app.inject({ method: 'POST', url: '/api/pair/confirm', payload });
+    expect(first.statusCode, first.body).toBe(201);
+    const second = await app.inject({ method: 'POST', url: '/api/pair/confirm', payload });
+    expect(second.statusCode).toBe(400);
+    expect(second.json()).toMatchObject({ code: 'E_PAIR_CODE_INVALID' });
+  });
+
+  it('holds a second device pending until the dashboard approves it', async () => {
+    await revokeAllDevices();
+    const first = await confirmPairing('Studio PC');
+    expect(first.status).toBe('active');
+    const second = await confirmPairing('Laptop');
+    expect(second.status).toBe('pending');
+
+    const approved = await app.inject({
+      method: 'POST',
+      url: `/api/devices/${second.deviceId}/approve`,
+      headers: { cookie: sessionCookie },
+    });
+    expect(approved.statusCode, approved.body).toBe(200);
+    expect(approved.json()).toMatchObject({ status: 'active' });
+  });
+
+  it('refuses a third device on the same account', async () => {
+    await revokeAllDevices();
+    await confirmPairing('One');
+    await confirmPairing('Two');
+    const attempt = await startPairing();
+    const key = newDeviceKey();
+    const third = await app.inject({
+      method: 'POST',
+      url: '/api/pair/confirm',
+      payload: {
+        pair_code: attempt.pairCode,
+        code_verifier: attempt.verifier,
+        public_key: key.publicKeyBase64,
+      },
+    });
+    expect(third.statusCode).toBe(409);
+    expect(third.json()).toMatchObject({ code: 'E_DEVICE_LIMIT' });
+  });
+
+  it('answers 404 for a device the account does not own', async () => {
+    const missing = await app.inject({
+      method: 'POST',
+      url: `/api/devices/${randomUUID()}/revoke`,
+      headers: { cookie: sessionCookie },
+    });
+    expect(missing.statusCode).toBe(404);
+  });
+});
+
+describe('P2 agent channel authentication', () => {
+  function authenticate(
+    port: number,
+    deviceId: string,
+    signingKeyPem: string,
+  ): Promise<{ ok: boolean; closeCode?: number }> {
+    return new Promise((resolve) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/agent-ws`);
+      let settled = false;
+      const done = (result: { ok: boolean; closeCode?: number }) => {
+        if (!settled) {
+          settled = true;
+          resolve(result);
+        }
+      };
+      socket.on('message', (raw) => {
+        const message = JSON.parse(raw.toString()) as {
+          type: string;
+          payload: { nonce?: string };
+        };
+        if (message.type === 'challenge') {
+          const signature = sign(
+            null,
+            Buffer.from(message.payload.nonce!, 'utf8'),
+            signingKeyPem,
+          ).toString('base64');
+          socket.send(
+            JSON.stringify({
+              v: PROTOCOL_VERSION,
+              id: randomUUID(),
+              type: 'auth',
+              ts: new Date().toISOString(),
+              nonce: randomBytes(16).toString('base64url'),
+              payload: { device_id: deviceId, signature },
+            }),
+          );
+          return;
+        }
+        if (message.type === 'auth_ok') {
+          socket.close();
+          done({ ok: true });
+        }
+      });
+      socket.on('close', (code) => done({ ok: false, closeCode: code }));
+      socket.on('error', () => done({ ok: false }));
+    });
+  }
+
+  it('accepts the paired key and refuses a signature from any other key', async () => {
+    await revokeAllDevices();
+    const paired = await confirmPairing('Channel PC');
+    expect(paired.status).toBe('active');
+
+    const server = createServer();
+    const channel = attachAgentChannel(server, { log: app.log, database: database.db });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as AddressInfo).port;
+
+    try {
+      const accepted = await authenticate(port, paired.deviceId, paired.key.privateKeyPem);
+      expect(accepted.ok).toBe(true);
+
+      const impostor = newDeviceKey();
+      const refused = await authenticate(port, paired.deviceId, impostor.privateKeyPem);
+      expect(refused.ok).toBe(false);
+      expect(refused.closeCode).toBe(4401);
+    } finally {
+      channel.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});

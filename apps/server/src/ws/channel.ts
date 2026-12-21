@@ -11,6 +11,10 @@ import {
   type MessageType,
   type Response,
 } from '@regency/protocol';
+import { and, eq, isNull } from 'drizzle-orm';
+import type { Database } from '../db/client.js';
+import { devices } from '../db/schema.js';
+import { verifyDeviceSignature } from '../lib/ed25519.js';
 import { can, requiresApproval, type Scope } from '../policy/scopes.js';
 
 /**
@@ -70,6 +74,27 @@ interface RecordedApproval {
 
 export interface AgentChannelDeps {
   log: FastifyBaseLogger;
+  database: Database;
+}
+
+/**
+ * Live sockets by device id.
+ *
+ * Module scope on purpose: revoking a device from an HTTP route has to drop its socket, and the
+ * route has no handle on the channel instance. One process means one map; when the product runs
+ * more than one, this becomes a Redis publish and every node drops its own socket (P6).
+ */
+const deviceSockets = new Map<string, WebSocket>();
+
+/** Close a device's live socket, if it has one. Returns whether one was open. */
+export function disconnectDevice(deviceId: string, reason = 'device revoked'): boolean {
+  const socket = deviceSockets.get(deviceId);
+  if (!socket) {
+    return false;
+  }
+  deviceSockets.delete(deviceId);
+  socket.close(4403, reason);
+  return true;
 }
 
 function approvalKey(deviceId: string, actionId: string): string {
@@ -84,16 +109,14 @@ function approvalKey(deviceId: string, actionId: string): string {
  */
 export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): AgentChannel {
   const wss = new WebSocketServer({ server, path: CHANNEL_PATH });
-  const sockets = new Map<string, WebSocket>();
   const pending = new Map<string, PendingRequest>();
   const approvals = new Map<string, RecordedApproval>();
 
   wss.on('connection', (socket, request) => {
     const log = deps.log.child({ channel: 'agent', remote: request.socket.remoteAddress });
     const nonce = randomBytes(32).toString('base64url');
-    // TODO(regency): becomes the authenticated device id once the signature check exists.
-    // Until then no connection is ever identified, so no connection can be trusted.
-    const deviceId: string | null = null;
+    // Set only when a device proves its key. Every other handler refuses without it.
+    let deviceId: string | null = null;
     let missedHeartbeats = 0;
 
     send(socket, 'challenge', { nonce });
@@ -119,12 +142,44 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
 
       switch (message.type) {
         case 'auth': {
-          // TODO(regency): verify the Ed25519 signature over the challenge nonce against the
-          // device's stored public key, then mark this connection authenticated.
-          // Until that exists every connection is refused on purpose: a channel that accepted
-          // unverified devices would be worse than a channel that accepts none.
-          log.warn({ deviceId: message.payload.device_id }, 'auth refused: signature verification not implemented');
-          socket.close(4401, 'auth failed');
+          void (async () => {
+            const claimedId = message.payload.device_id;
+            const rows = await deps.database
+              .select({ id: devices.id, publicKey: devices.publicKey, status: devices.status })
+              .from(devices)
+              .where(and(eq(devices.id, claimedId), isNull(devices.revokedAt)))
+              .limit(1);
+
+            const row = rows[0];
+            if (!row || row.status !== 'active') {
+              log.warn({ deviceId: claimedId }, 'auth refused: unknown or inactive device');
+              socket.close(4401, 'auth failed');
+              return;
+            }
+
+            const signature = Buffer.from(message.payload.signature, 'base64');
+
+            // The message is the nonce exactly as sent. A signature made with another device's
+            // key is refused even when it carries this device's id, because the key that
+            // verifies is the one on the row, not the one the caller claims.
+            if (!verifyDeviceSignature(row.publicKey, nonce, signature)) {
+              log.warn({ deviceId: claimedId }, 'auth refused: bad signature');
+              socket.close(4401, 'auth failed');
+              return;
+            }
+
+            deviceId = row.id;
+            deviceSockets.set(row.id, socket);
+            send(socket, 'auth_ok', { session_id: randomUUID() });
+            await deps.database
+              .update(devices)
+              .set({ lastSeen: new Date() })
+              .where(eq(devices.id, row.id));
+            log.info({ deviceId: row.id }, 'agent authenticated');
+          })().catch((error: unknown) => {
+            log.warn({ err: (error as Error).message }, 'auth failed');
+            socket.close(4401, 'auth failed');
+          });
           return;
         }
 
@@ -133,7 +188,17 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             socket.close(4401, 'hello before auth');
             return;
           }
-          // TODO(regency): record host, agent_version and capabilities on the device row.
+          const authenticatedId = deviceId;
+          void deps.database
+            .update(devices)
+            .set({
+              lastSeen: new Date(),
+              agentVersion: message.payload.agent_version?.slice(0, 50) ?? null,
+            })
+            .where(eq(devices.id, authenticatedId))
+            .catch((error: unknown) => {
+              log.warn({ err: (error as Error).message }, 'could not record hello');
+            });
           return;
         }
 
@@ -221,7 +286,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
     socket.on('close', (code) => {
       clearInterval(heartbeat);
       if (deviceId) {
-        sockets.delete(deviceId);
+        deviceSockets.delete(deviceId);
       }
       log.info({ deviceId, code }, 'agent disconnected');
 
@@ -244,7 +309,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
 
   return {
     request(deviceId, message) {
-      const socket = sockets.get(deviceId);
+      const socket = deviceSockets.get(deviceId);
 
       if (!socket || socket.readyState !== WebSocket.OPEN) {
         return Promise.reject(new ProtocolError('E_DEVICE_OFFLINE'));
