@@ -20,6 +20,9 @@ import type { Config } from './config.js';
  * in clear, because it looks users up by that column's value; the encrypted copy stays in
  * `accounts` and `email_hash` stays the key this product's own queries use.
  */
+/** How long a session may sit unused before it is gone (D14). */
+export const SESSION_IDLE_SECONDS = 60 * 60 * 24;
+
 export function authOptions(config: Config) {
   return {
     baseURL: config.PUBLIC_BASE_URL,
@@ -29,6 +32,24 @@ export function authOptions(config: Config) {
         clientId: config.GOOGLE_CLIENT_ID,
         clientSecret: config.GOOGLE_CLIENT_SECRET,
       },
+    },
+    /**
+     * D14, expressed in better-auth's two knobs.
+     *
+     * The decision asks for a window renewed on every authenticated request, a 24-hour idle
+     * timeout, and no absolute cap. better-auth refreshes `expiresAt` to now + expiresIn once
+     * `updateAge` has passed, so updateAge 0 means "renew on every use" and expiresIn is the
+     * longest a session may sit idle. Setting it to 24 hours is therefore the idle rule itself:
+     * a session used daily lives indefinitely, and one left alone for a day is gone.
+     *
+     * The thirty-day figure in D14 is not enforced separately, because it can never bind: the
+     * 24-hour idle rule always fires first. If the owner wants the literal thirty-day expiry as
+     * a second, independent limit, that needs a hook that better-auth does not provide by
+     * default, and it would log out nobody the idle rule has not already logged out.
+     */
+    session: {
+      expiresIn: SESSION_IDLE_SECONDS,
+      updateAge: 0,
     },
     /**
      * The JWT plugin's own /token route would hand out a session JWT that a resource server

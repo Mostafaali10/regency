@@ -4,6 +4,7 @@ import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
 import { invitedEmails } from '../src/db/schema.js';
 import { hashEmail, isInvitedEmail } from '../src/lib/accounts.js';
+import { SESSION_IDLE_SECONDS, authOptions } from '../src/lib/auth.js';
 import { loadConfig } from '../src/lib/config.js';
 
 const config = loadConfig({
@@ -80,5 +81,14 @@ describe('better-auth is mounted', () => {
     } finally {
       await database.db.delete(invitedEmails).where(eq(invitedEmails.emailHash, hashEmail(invited)));
     }
+  });
+
+  it('expresses D14 as a session that renews on use and dies after a day idle', () => {
+    const session = authOptions(config).session as { expiresIn?: number; updateAge?: number };
+
+    // updateAge 0 is what makes the renewal happen on every request rather than once a day.
+    expect(session.updateAge).toBe(0);
+    expect(session.expiresIn).toBe(SESSION_IDLE_SECONDS);
+    expect(SESSION_IDLE_SECONDS).toBe(60 * 60 * 24);
   });
 });
