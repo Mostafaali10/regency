@@ -51,6 +51,13 @@ public sealed class AgentChannelClient : IAsyncDisposable
     private readonly Tools.ToolDispatcher? _dispatcher;
     private ClientWebSocket? _socket;
 
+    /// <summary>
+    /// Calls running right now, by request id. The server sends `cancel` when the client stopped
+    /// waiting or the deadline passed; without this map the call would keep running and, once
+    /// writes exist, keep changing the machine for a client that has gone.
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _inflight = new();
+
     public AgentChannelClient(
         Uri endpoint,
         string deviceId,
@@ -264,8 +271,35 @@ public sealed class AgentChannelClient : IAsyncDisposable
                 break;
             }
 
+            case "cancel":
+            {
+                var cancelId = root.TryGetProperty("payload", out var cancelPayload)
+                    && cancelPayload.TryGetProperty("request_id", out var cancelIdElement)
+                    ? cancelIdElement.GetString()
+                    : null;
+
+                if (cancelId is not null && _inflight.TryGetValue(cancelId, out var source))
+                {
+                    source.Cancel();
+                }
+
+                break;
+            }
+
+            case "revoke":
+            {
+                // The device is no longer wanted. Stop everything that is running, then drop the
+                // socket: the server closes it too, and both sides agreeing is not a race.
+                foreach (var source in _inflight.Values)
+                {
+                    source.Cancel();
+                }
+
+                await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "device revoked", CancellationToken.None).ConfigureAwait(false);
+                break;
+            }
+
             default:
-                // cancel/revoke land in P4 with the approval window.
                 break;
         }
     }
@@ -301,7 +335,36 @@ public sealed class AgentChannelClient : IAsyncDisposable
             return;
         }
 
-        var outcome = await _dispatcher.ExecuteAsync(tool, args, cancellationToken).ConfigureAwait(false);
+        // One token per call, so a cancel for this request cancels this request and nothing else.
+        using var callCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _inflight[requestId] = callCancellation;
+
+        Tools.ToolOutcome outcome;
+        try
+        {
+            outcome = await _dispatcher.ExecuteAsync(tool, args, callCancellation.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled by the server: answer with the documented code rather than silence, so the
+            // caller learns the call did not run to completion.
+            _inflight.TryRemove(requestId, out _);
+            await SendResponseAsync(
+                socket,
+                requestId,
+                new
+                {
+                    ok = false,
+                    error = new { code = "E_CANCELLED", message = "The call was cancelled." },
+                    elapsed_ms = started.ElapsedMilliseconds,
+                },
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+        finally
+        {
+            _inflight.TryRemove(requestId, out _);
+        }
 
         object response = outcome.Ok
             ? new { ok = true, result = outcome.Result, elapsed_ms = started.ElapsedMilliseconds }
