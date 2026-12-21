@@ -19,4 +19,12 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },
   },
+  {
+    // Build and schema scripts run on node directly, not through the bundler, and they print to
+    // the console on purpose: their output is the thing they produce.
+    files: ['**/scripts/**/*.mjs', '**/scripts/**/*.ts'],
+    languageOptions: {
+      globals: { process: 'readonly', console: 'readonly' },
+    },
+  },
 );

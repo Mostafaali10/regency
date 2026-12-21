@@ -3,6 +3,7 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { jwt } from 'better-auth/plugins';
 import { mcp } from '@better-auth/mcp';
 import type { BetterAuthPlugin } from 'better-auth';
+import { authSchema } from '../db/auth-schema.js';
 import type { Database } from '../db/client.js';
 import type { Config } from './config.js';
 
@@ -54,7 +55,10 @@ export function authOptions(config: Config) {
 export function createAuth(config: Config, database: Database) {
   return betterAuth({
     ...authOptions(config),
-    database: drizzleAdapter(database, { provider: 'pg' }),
+    // The schema map is not optional: the pool was built with this product's tables, and
+    // without the map the adapter looks for `user`, `session` and the rest there and finds
+    // nothing. authSchema is the generated map from better-auth's own definitions.
+    database: drizzleAdapter(database, { provider: 'pg', schema: authSchema }),
   });
 }
 

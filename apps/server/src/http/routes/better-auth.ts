@@ -1,0 +1,86 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Database } from '../../db/client.js';
+import { createAuth } from '../../lib/auth.js';
+import type { Config } from '../../lib/config.js';
+
+/**
+ * better-auth's endpoints, mounted on Fastify.
+ *
+ * better-auth speaks the web-standard Request/Response pair, so this is a bridge and nothing
+ * more: build the Request from the Fastify one, hand it over, copy the answer back. The rules it
+ * enforces (state, PKCE, cookies, the OAuth 2.1 endpoints the MCP plugin adds) stay inside the
+ * library, which is the point of D18.
+ *
+ * Two details that are easy to get wrong:
+ * - the OAuth token endpoint posts `application/x-www-form-urlencoded`, and Fastify answers 415
+ *   to a content type it has no parser for, so the raw body is kept as text and passed through
+ *   untouched. Re-serialising it as JSON would break the token exchange.
+ * - `set-cookie` is a list, not a header with commas in it. Fastify needs the array form, or a
+ *   second cookie is silently lost.
+ */
+export async function betterAuthRoutes(
+  app: FastifyInstance,
+  options: { config: Config; database: Database },
+): Promise<void> {
+  const { config, database } = options;
+  const auth = createAuth(config, database);
+
+  app.addContentTypeParser(
+    'application/x-www-form-urlencoded',
+    { parseAs: 'string' },
+    (_request, body, done) => done(null, body),
+  );
+
+  const bridge = async (request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> => {
+    const url = new URL(request.url, config.PUBLIC_BASE_URL);
+
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(request.headers)) {
+      if (value === undefined) {
+        continue;
+      }
+      if (Array.isArray(value)) {
+        for (const entry of value) {
+          headers.append(name, entry);
+        }
+      } else {
+        headers.set(name, String(value));
+      }
+    }
+
+    const method = request.method.toUpperCase();
+    let body: string | undefined;
+    if (method !== 'GET' && method !== 'HEAD') {
+      if (typeof request.body === 'string') {
+        body = request.body;
+      } else if (request.body !== undefined && request.body !== null) {
+        body = JSON.stringify(request.body);
+      }
+    }
+
+    const response = await auth.handler(new Request(url, { method, headers, body }));
+
+    reply.code(response.status);
+    response.headers.forEach((value, name) => {
+      if (name.toLowerCase() !== 'set-cookie') {
+        reply.header(name, value);
+      }
+    });
+
+    const cookies = response.headers.getSetCookie();
+    if (cookies.length > 0) {
+      reply.header('set-cookie', cookies);
+    }
+
+    const payload = Buffer.from(await response.arrayBuffer());
+    return reply.send(payload.length > 0 ? payload : null);
+  };
+
+  app.route({ method: ['GET', 'POST'], url: '/api/auth/*', handler: bridge });
+
+  // Discovery does not live under the auth base path: an MCP client asks the resource's own host
+  // for /.well-known/oauth-protected-resource before it has any token, and RFC 8414 metadata sits
+  // at the well-known root as well. Both are the same handler, so there is one implementation of
+  // what the server says about itself.
+  app.route({ method: ['GET'], url: '/.well-known/*', handler: bridge });
+}
