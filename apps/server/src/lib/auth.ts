@@ -3,7 +3,9 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { jwt } from 'better-auth/plugins';
 import { mcp } from '@better-auth/mcp';
 import type { BetterAuthPlugin } from 'better-auth';
+import { APIError } from 'better-auth/api';
 import { authSchema } from '../db/auth-schema.js';
+import { isInvitedEmail } from './accounts.js';
 import type { Database } from '../db/client.js';
 import type { Config } from './config.js';
 
@@ -59,6 +61,26 @@ export function createAuth(config: Config, database: Database) {
     // without the map the adapter looks for `user`, `session` and the rest there and finds
     // nothing. authSchema is the generated map from better-auth's own definitions.
     database: drizzleAdapter(database, { provider: 'pg', schema: authSchema }),
+    /**
+     * D13's invitation list, enforced where a user is created rather than at each entry point.
+     * A hook on creation is the only place every path goes through: Google today, anything
+     * added later, and any future provider that creates a user without asking this product.
+     */
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user: { email?: string | null }) => {
+            const email = user.email ?? '';
+
+            if (!(await isInvitedEmail(database, email))) {
+              throw new APIError('FORBIDDEN', {
+                message: 'This address is not on the invitation list.',
+              });
+            }
+          },
+        },
+      },
+    },
   });
 }
 

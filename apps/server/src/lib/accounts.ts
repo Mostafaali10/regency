@@ -37,6 +37,23 @@ export function isUniqueViolation(error: unknown, constraint: string): boolean {
 }
 
 /**
+ * Is this address on the invitation list (D13)?
+ *
+ * Exported because two systems now ask the same question: this product's own sign-in, and
+ * better-auth's user creation hook. Two copies of the rule is how one path admits someone the
+ * other refuses.
+ */
+export async function isInvitedEmail(database: Database, email: string): Promise<boolean> {
+  const rows = await database
+    .select({ emailHash: invitedEmails.emailHash })
+    .from(invitedEmails)
+    .where(eq(invitedEmails.emailHash, hashEmail(email)))
+    .limit(1);
+
+  return rows.length > 0;
+}
+
+/**
  * The one place a provider identity becomes an account.
  *
  * Both sign-in paths call it: the browser flow and the agent's in-app flow. Duplicating the

@@ -1,6 +1,9 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
+import { invitedEmails } from '../src/db/schema.js';
+import { hashEmail, isInvitedEmail } from '../src/lib/accounts.js';
 import { loadConfig } from '../src/lib/config.js';
 
 const config = loadConfig({
@@ -58,5 +61,24 @@ describe('better-auth is mounted', () => {
 
     expect(me.statusCode, me.body).toBe(401);
     expect(me.json()).toMatchObject({ code: 'E_UNAUTHENTICATED' });
+  });
+
+  it('admits only an address that is on the invitation list', async () => {
+    // D13's rule, as the hook will apply it when a user is created.
+    const invited = `invited-${Date.now()}@example.test`;
+    const stranger = `stranger-${Date.now()}@example.test`;
+
+    expect(await isInvitedEmail(database.db, invited)).toBe(false);
+
+    await database.db.insert(invitedEmails).values({ emailHash: hashEmail(invited) });
+
+    try {
+      expect(await isInvitedEmail(database.db, invited)).toBe(true);
+      // Case and surrounding spaces are normalised away before the hash is taken.
+      expect(await isInvitedEmail(database.db, `  ${invited.toUpperCase()}  `)).toBe(true);
+      expect(await isInvitedEmail(database.db, stranger)).toBe(false);
+    } finally {
+      await database.db.delete(invitedEmails).where(eq(invitedEmails.emailHash, hashEmail(invited)));
+    }
   });
 });
