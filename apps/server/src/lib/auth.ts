@@ -26,6 +26,14 @@ export const SESSION_IDLE_SECONDS = 60 * 60 * 24;
 export function authOptions(config: Config) {
   return {
     baseURL: config.PUBLIC_BASE_URL,
+    /**
+     * Which origins may start a sign-in. better-auth trusts only its own baseURL unless told
+     * otherwise, and in development the dashboard is on :3000 while the API is on :3001, so the
+     * browser's Origin is never the baseURL: the sign-in button answered "Invalid origin" until
+     * these were listed. ALLOWED_ORIGINS is the same list CORS already uses, so the two cannot
+     * drift apart.
+     */
+    trustedOrigins: [config.PUBLIC_BASE_URL, ...config.ALLOWED_ORIGINS],
     secret: config.SESSION_SECRET,
     /**
      * better-auth logs through its own logger, not the Fastify one. Without this, the test that
