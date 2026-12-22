@@ -463,4 +463,32 @@ public sealed class ToolDispatcherTests : IDisposable
         Assert.Contains("\"free_disk_bytes\"", json);
         Assert.Contains("\"runtime\"", json);
     }
-}
+
+    [Fact]
+    public async Task AWriteThatSucceedsIsJournaledAsDone()
+    {
+        const string actionId = "action-done";
+        var path = Path.Combine(_root, "done.txt");
+        var approval = new ApprovalToken(
+            "approval-1",
+            "request-1",
+            actionId,
+            DateTimeOffset.UtcNow.AddMinutes(1));
+
+        var outcome = await _dispatcher.ExecuteAsync(
+            "fs_write",
+            Args(new { path, content = "hello" }),
+            actionId,
+            approval,
+            CancellationToken.None);
+
+        Assert.True(outcome.Ok, outcome.ErrorCode);
+        Assert.True(File.Exists(path));
+
+        // The journal has to answer "did this run?" with Done. Before this the only writes to it
+        // were the failure paths, so a successful write was recorded as an action that never
+        // happened.
+        var entry = _journal.Query(actionId);
+        Assert.NotNull(entry);
+        Assert.Equal(JournalState.Done, entry!.State);
+    }}

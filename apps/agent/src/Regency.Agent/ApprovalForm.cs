@@ -46,8 +46,24 @@ public sealed class ApprovalForm : Form
         _status.Height = 32;
         _status.Padding = new Padding(16, 6, 16, 6);
 
-        var allow = new Button { Text = "Allow once", Width = 140, Height = 34, DialogResult = DialogResult.Yes };
-        var deny = new Button { Text = "Deny", Width = 110, Height = 34, DialogResult = DialogResult.No };
+        var allow = new Button { Text = "Allow once", Width = 140, Height = 34 };
+        var deny = new Button { Text = "Deny", Width = 110, Height = 34 };
+
+        // The window is shown with Show(), not ShowDialog(), so DialogResult on a button does
+        // nothing at all. Without these handlers "Allow once" closed nothing and answered nothing:
+        // the only paths that ever set the decision were the countdown and the close, so every
+        // approval ended as a no. The answer is set before Close(), so the default in OnFormClosed
+        // cannot overwrite it.
+        allow.Click += (_, _) =>
+        {
+            _decision.TrySetResult(true);
+            Close();
+        };
+        deny.Click += (_, _) =>
+        {
+            _decision.TrySetResult(false);
+            Close();
+        };
 
         var buttons = new FlowLayoutPanel
         {

@@ -111,12 +111,23 @@ public sealed class ToolDispatcher
                         return ToolOutcome.Failed("E_APPROVAL_EXPIRED", Describe("E_APPROVAL_EXPIRED"), started.ElapsedMilliseconds);
                     }
 
-                    return tool switch
+                    var outcome = tool switch
                     {
                         "fs_write" => await WriteAsync(args, started, cancellationToken).ConfigureAwait(false),
                         "fs_delete" => Delete(args, started),
                         _ => await RunCommandAsync(args, actionId, approval, started, cancellationToken).ConfigureAwait(false),
                     };
+
+                    // A changing call that came back without an error did its side effect, so the
+                    // entry has to say Done. Without this the journal only ever recorded failures
+                    // (the catch and the finally below), and a successful write looked like an
+                    // action that never happened.
+                    if (reserved && outcome.Ok)
+                    {
+                        _journal?.Commit(actionId, "completed");
+                    }
+
+                    return outcome;
                 }
 
                 case "search_files":
