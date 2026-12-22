@@ -27,6 +27,13 @@ export function authOptions(config: Config) {
   return {
     baseURL: config.PUBLIC_BASE_URL,
     secret: config.SESSION_SECRET,
+    /**
+     * better-auth logs through its own logger, not the Fastify one. Without this, the test that
+     * makes the database fail on purpose prints a Better Auth ERROR line that reads like a
+     * product failure. LOG_LEVEL silent is the same signal the app logger already obeys, so it
+     * silences both and nothing else changes.
+     */
+    logger: { disabled: config.LOG_LEVEL === 'silent' },
     socialProviders: {
       google: {
         clientId: config.GOOGLE_CLIENT_ID,
