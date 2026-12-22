@@ -4,7 +4,8 @@ import type { Database } from '../../db/client.js';
 import { devices } from '../../db/schema.js';
 import type { Config } from '../../lib/config.js';
 import { disconnectDevice } from '../../ws/channel.js';
-import { requireSession, setSessionCookie } from './auth.js';
+import type { Auth } from '../../lib/auth.js';
+import { accountForRequest } from '../../lib/session-account.js';
 
 /**
  * Devices the signed-in account owns.
@@ -13,16 +14,23 @@ import { requireSession, setSessionCookie } from './auth.js';
  * answers 404 rather than 403: a 403 confirms the resource exists and turns the endpoint into a
  * device-existence oracle. tests/isolation is the gate that proves the scoping, not this comment.
  */
-export const deviceRoutes: FastifyPluginAsync<{ database: Database; config: Config }> = async (
-  app,
-  options,
-) => {
+export const deviceRoutes: FastifyPluginAsync<{
+  database: Database;
+  config: Config;
+  auth: Auth;
+}> = async (app, options) => {
   app.get('/api/devices', async (request, reply) => {
-    const session = await requireSession(options.database, request.headers.cookie, new Date());
-    if (!session) {
+    // The dashboard's session is better-auth's (D18). The account row it maps to is the one
+    // devices hang from, created on first use.
+    const account = await accountForRequest(
+      options.auth,
+      options.database,
+      options.config,
+      request.headers,
+    );
+    if (!account) {
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
-    setSessionCookie(reply, options.config, session.token);
 
     const rows = await options.database
       .select({
@@ -33,7 +41,7 @@ export const deviceRoutes: FastifyPluginAsync<{ database: Database; config: Conf
         agentVersion: devices.agentVersion,
       })
       .from(devices)
-      .where(and(eq(devices.accountId, session.accountId), isNull(devices.revokedAt)))
+      .where(and(eq(devices.accountId, account.id), isNull(devices.revokedAt)))
       .orderBy(desc(devices.lastSeen));
 
     return rows.map((row) => ({
@@ -52,11 +60,17 @@ export const deviceRoutes: FastifyPluginAsync<{ database: Database; config: Conf
    * active, so an unapproved machine can do nothing at all.
    */
   app.post('/api/devices/:id/approve', async (request, reply) => {
-    const session = await requireSession(options.database, request.headers.cookie, new Date());
-    if (!session) {
+    // The dashboard's session is better-auth's (D18). The account row it maps to is the one
+    // devices hang from, created on first use.
+    const account = await accountForRequest(
+      options.auth,
+      options.database,
+      options.config,
+      request.headers,
+    );
+    if (!account) {
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
-    setSessionCookie(reply, options.config, session.token);
 
     const { id } = request.params as { id: string };
     const updated = await options.database
@@ -65,7 +79,7 @@ export const deviceRoutes: FastifyPluginAsync<{ database: Database; config: Conf
       .where(
         and(
           eq(devices.id, id),
-          eq(devices.accountId, session.accountId),
+          eq(devices.accountId, account.id),
           isNull(devices.revokedAt),
         ),
       )
@@ -79,17 +93,23 @@ export const deviceRoutes: FastifyPluginAsync<{ database: Database; config: Conf
   });
 
   app.post('/api/devices/:id/revoke', async (request, reply) => {
-    const session = await requireSession(options.database, request.headers.cookie, new Date());
-    if (!session) {
+    // The dashboard's session is better-auth's (D18). The account row it maps to is the one
+    // devices hang from, created on first use.
+    const account = await accountForRequest(
+      options.auth,
+      options.database,
+      options.config,
+      request.headers,
+    );
+    if (!account) {
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
-    setSessionCookie(reply, options.config, session.token);
 
     const { id } = request.params as { id: string };
     const updated = await options.database
       .update(devices)
       .set({ status: 'revoked', revokedAt: new Date() })
-      .where(and(eq(devices.id, id), eq(devices.accountId, session.accountId)))
+      .where(and(eq(devices.id, id), eq(devices.accountId, account.id)))
       .returning({ id: devices.id, status: devices.status });
 
     const device = updated[0];

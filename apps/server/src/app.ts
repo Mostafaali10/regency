@@ -9,6 +9,7 @@ import type { AgentChannel } from './ws/channel.js';
 import { authRoutes, type GoogleOAuth } from './http/routes/auth.js';
 import { pairingRoutes } from './http/routes/pairing.js';
 import { betterAuthRoutes } from './http/routes/better-auth.js';
+import { createAuth } from './lib/auth.js';
 
 /** Methods that change state. A browser sends Origin on all of them cross-site. */
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -115,11 +116,15 @@ export async function buildApp(
     database: dependencies.database,
     googleOAuth: dependencies.googleOAuth,
   });
-  await app.register(deviceRoutes, { database: dependencies.database, config });
+  // One auth instance per app: the routes below hand it to each other rather than each building
+  // its own, so a session created by one is the session the other reads.
+  const auth = createAuth(config, dependencies.database);
+
+  await app.register(deviceRoutes, { database: dependencies.database, config, auth });
   // better-auth serves /api/auth/*: sign-in, sessions, and the OAuth 2.1 endpoints the MCP
   // plugin adds. The handwritten Google routes above keep their own paths until the pairing
   // flow moves onto better-auth's session (D18), so both can be tested side by side.
-  await app.register(betterAuthRoutes, { config, database: dependencies.database });
+  await app.register(betterAuthRoutes, { config, database: dependencies.database, auth });
   await app.register(pairingRoutes, {
     config,
     database: dependencies.database,

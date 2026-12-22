@@ -76,16 +76,39 @@ function cookieHeader(setCookie: string | string[] | undefined, name: string): s
   return match?.split(';', 1)[0] ?? '';
 }
 
+/**
+ * Sign in as one of the two accounts through better-auth (D18).
+ *
+ * The device routes read better-auth's session now, so this produces that session rather than the
+ * handwritten one. The account row is created by the first authenticated call, which is what the
+ * device list does here.
+ */
 async function signIn(who: Who): Promise<string> {
-  const start = await app.inject({ method: 'GET', url: '/api/auth/google' });
-  const state = new URL(start.headers.location as string).searchParams.get('state');
-  const callback = await app.inject({
-    method: 'GET',
-    url: `/api/auth/google/callback?code=${who}&state=${encodeURIComponent(state!)}`,
-    headers: { cookie: cookieHeader(start.headers['set-cookie'], 'oauth_state') },
+  const { email, name } = IDENTITIES[who];
+  const password = `isolation-password-${who}-123456`;
+
+  const signUp = await app.inject({
+    method: 'POST',
+    url: '/api/auth/sign-up/email',
+    payload: { email, password, name },
   });
-  expect(callback.statusCode, callback.body).toBe(302);
-  return cookieHeader(callback.headers['set-cookie'], 'regency_session');
+  // 422 when an earlier run in the shared database already created this user.
+  expect([200, 422], signUp.body).toContain(signUp.statusCode);
+
+  const signedIn = await app.inject({
+    method: 'POST',
+    url: '/api/auth/sign-in/email',
+    payload: { email, password },
+  });
+  expect(signedIn.statusCode, signedIn.body).toBe(200);
+
+  const cookie = cookieHeader(signedIn.headers['set-cookie'], 'better-auth.session_token');
+  expect(cookie, 'no better-auth session cookie').not.toBe('');
+
+  const listed = await app.inject({ method: 'GET', url: '/api/devices', headers: { cookie } });
+  expect(listed.statusCode, listed.body).toBe(200);
+
+  return cookie;
 }
 
 type DeviceKey = { publicKeyBase64: string; privateKeyPem: string };

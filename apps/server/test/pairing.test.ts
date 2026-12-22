@@ -56,16 +56,35 @@ function cookieHeader(setCookie: string | string[] | undefined, name: string): s
   return match?.split(';', 1)[0] ?? '';
 }
 
+/**
+ * Sign in the way the dashboard does (D18).
+ *
+ * better-auth cannot be driven through Google from a test, so the test build enables email and
+ * password (src/lib/auth.ts) and this produces the same session row the real flow produces. The
+ * cookie name is better-auth's, and it is the cookie the device routes read.
+ */
+const TEST_PASSWORD = 'pairing-test-password-123456';
+
 async function signIn(): Promise<string> {
-  const start = await app.inject({ method: 'GET', url: '/api/auth/google' });
-  const state = new URL(start.headers.location as string).searchParams.get('state');
-  const callback = await app.inject({
-    method: 'GET',
-    url: `/api/auth/google/callback?code=test-code&state=${encodeURIComponent(state!)}`,
-    headers: { cookie: cookieHeader(start.headers['set-cookie'], 'oauth_state') },
+  const signUp = await app.inject({
+    method: 'POST',
+    url: '/api/auth/sign-up/email',
+    payload: { email: ACCOUNT_EMAIL, password: TEST_PASSWORD, name: 'Pairing Test' },
   });
-  expect(callback.statusCode, callback.body).toBe(302);
-  return cookieHeader(callback.headers['set-cookie'], 'regency_session');
+  // 422 means the user already exists from an earlier run in the shared database.
+  expect([200, 422], signUp.body).toContain(signUp.statusCode);
+
+  const signedIn = await app.inject({
+    method: 'POST',
+    url: '/api/auth/sign-in/email',
+    payload: { email: ACCOUNT_EMAIL, password: TEST_PASSWORD },
+  });
+  expect(signedIn.statusCode, signedIn.body).toBe(200);
+
+  const cookie = cookieHeader(signedIn.headers['set-cookie'], 'better-auth.session_token');
+  expect(cookie, 'no better-auth session cookie').not.toBe('');
+
+  return cookie;
 }
 
 type DeviceKey = { publicKeyBase64: string; privateKeyPem: string };
@@ -162,6 +181,16 @@ beforeAll(async () => {
     .values({ emailHash: emailHash(ACCOUNT_EMAIL) })
     .onConflictDoNothing();
   sessionCookie = await signIn();
+
+  // The account row is created the first time an authenticated route needs it (D18), so the
+  // device list is what makes it exist. Reading it before that would find nothing.
+  const listed = await app.inject({
+    method: 'GET',
+    url: '/api/devices',
+    headers: { cookie: sessionCookie },
+  });
+  expect(listed.statusCode, listed.body).toBe(200);
+
   const rows = await database.db
     .select({ id: accounts.id })
     .from(accounts)

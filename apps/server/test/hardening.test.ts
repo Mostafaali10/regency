@@ -123,9 +123,13 @@ describe('requests that used to break the server', () => {
     });
 
     try {
+      // /api/auth/me reads the sessions table directly, so a database that refuses every
+      // connection reaches the error handler. The device routes would answer 401 first, because
+      // better-auth treats an unreachable database as "no session" - which is the right answer
+      // for a caller but would test nothing here.
       const response = await brokenApp.inject({
         method: 'GET',
-        url: '/api/devices',
+        url: '/api/auth/me',
         headers: { cookie: 'regency_session=abc' },
       });
       expect(response.statusCode, response.body).toBe(500);

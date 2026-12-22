@@ -79,30 +79,52 @@ export async function resolveAccount(
   }
 
   const normalizedEmail = normalizeEmail(identity.email);
+  const emailHash = hashEmail(normalizedEmail);
+
   let rows: AccountRow[];
   try {
-    rows = await database
-      .insert(accounts)
-      .values({
-        googleSub: identity.sub,
-        email: encryptField(normalizedEmail, config.EMAIL_ENCRYPTION_KEY),
-        emailHash: hashEmail(normalizedEmail),
-        name: identity.name,
-        status: 'active',
-      })
-      .onConflictDoUpdate({
-        target: accounts.googleSub,
-        set: {
+    // The row is found by its address hash first, not by the Google subject. Since D18 a row can
+    // exist without a subject at all (better-auth created it), and an insert that conflicts on
+    // the subject would then miss it and trip the email uniqueness instead - which is what turned
+    // a normal second sign-in into E_EMAIL_IN_USE. One address is one account, whichever system
+    // wrote the row first.
+    const byEmail = await database.select().from(accounts).where(eq(accounts.emailHash, emailHash)).limit(1);
+    const existing = byEmail[0];
+
+    if (existing) {
+      // A row written by better-auth has no subject yet, so this sign-in claims it. A row that
+      // already belongs to a *different* Google subject is the case the P1 rule refuses: two
+      // Google identities on one address is either a mistake or an attempt, and neither is a
+      // silent merge.
+      if (existing.googleSub !== null && existing.googleSub !== identity.sub) {
+        return { ok: false, code: 'E_EMAIL_IN_USE' };
+      }
+
+      rows = await database
+        .update(accounts)
+        .set({
           // status is deliberately not here: signing in must never lift a suspension or a
           // disablement. The check below refuses instead.
+          googleSub: identity.sub,
           email: encryptField(normalizedEmail, config.EMAIL_ENCRYPTION_KEY),
-          emailHash: hashEmail(normalizedEmail),
           name: identity.name,
-        },
-      })
-      .returning();
+        })
+        .where(eq(accounts.id, existing.id))
+        .returning();
+    } else {
+      rows = await database
+        .insert(accounts)
+        .values({
+          googleSub: identity.sub,
+          email: encryptField(normalizedEmail, config.EMAIL_ENCRYPTION_KEY),
+          emailHash,
+          name: identity.name,
+          status: 'active',
+        })
+        .returning();
+    }
   } catch (error) {
-    if (isUniqueViolation(error, 'uq_accounts_email_hash')) {
+    if (isUniqueViolation(error, 'uq_accounts_email_hash') || isUniqueViolation(error, 'uq_accounts_google_sub')) {
       return { ok: false, code: 'E_EMAIL_IN_USE' };
     }
     throw error;

@@ -52,6 +52,14 @@ export function authOptions(config: Config) {
       updateAge: 0,
     },
     /**
+     * A test-only sign-in. The suites need a real session cookie to call an authenticated route,
+     * and Google cannot be driven from a test; email and password is the smallest door that
+     * produces the same session row the real flow produces. It is switched on by NODE_ENV, which
+     * the production config cannot be: `production` is its own value, and a deployment that
+     * somehow ran as `test` would still have no way to reach it.
+     */
+    ...(config.NODE_ENV === 'test' ? { emailAndPassword: { enabled: true } } : {}),
+    /**
      * The JWT plugin's own /token route would hand out a session JWT that a resource server
      * could mistake for an access token. The MCP plugin needs the plugin's signing key and its
      * /jwks endpoint, not that route, so it is switched off.

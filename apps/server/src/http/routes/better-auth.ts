@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Database } from '../../db/client.js';
-import { createAuth } from '../../lib/auth.js';
+import type { Auth } from '../../lib/auth.js';
 import type { Config } from '../../lib/config.js';
 
 /**
@@ -20,10 +20,9 @@ import type { Config } from '../../lib/config.js';
  */
 export async function betterAuthRoutes(
   app: FastifyInstance,
-  options: { config: Config; database: Database },
+  options: { config: Config; database: Database; auth: Auth },
 ): Promise<void> {
-  const { config, database } = options;
-  const auth = createAuth(config, database);
+  const { config, auth } = options;
 
   app.addContentTypeParser(
     'application/x-www-form-urlencoded',
