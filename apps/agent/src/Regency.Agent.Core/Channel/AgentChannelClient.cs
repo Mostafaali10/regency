@@ -6,7 +6,11 @@ using Regency.Agent.Core.Identity;
 namespace Regency.Agent.Core.Channel;
 
 /// <summary>One call waiting on the person at the machine.</summary>
-public sealed record ApprovalPrompt(string Tool, JsonElement Args, TimeSpan Window);
+public sealed record ApprovalPrompt(
+    string Tool,
+    JsonElement Args,
+    TimeSpan Window,
+    CancellationToken Cancellation = default);
 
 /// <summary>What the tray shows. The server decides whether a device is online; this is local.</summary>
 public enum ChannelState
@@ -361,7 +365,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
                 if (cancelId is not null && _inflight.TryGetValue(cancelId, out var source))
                 {
-                    source.Cancel();
+                    Cancel(source);
                 }
 
                 break;
@@ -373,7 +377,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
                 // socket: the server closes it too, and both sides agreeing is not a race.
                 foreach (var source in _inflight.Values)
                 {
-                    source.Cancel();
+                    Cancel(source);
                 }
 
                 await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "device revoked", CancellationToken.None).ConfigureAwait(false);
@@ -382,6 +386,22 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
             default:
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Cancels one in-flight call. A source can be disposed between being read out of the
+    /// dictionary and being cancelled here, and a cancel that throws is worse than a cancel that
+    /// finds nothing left to do.
+    /// </summary>
+    private static void Cancel(CancellationTokenSource source)
+    {
+        try
+        {
+            source.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 
@@ -466,14 +486,18 @@ public sealed class AgentChannelClient : IAsyncDisposable
             try
             {
                 approved = await _onApproval(
-                        new ApprovalPrompt(tool, args, TimeSpan.FromSeconds(APPROVAL_WINDOW_SECONDS)))
+                        new ApprovalPrompt(tool, args, TimeSpan.FromSeconds(APPROVAL_WINDOW_SECONDS), callCancellation.Token))
                     .WaitAsync(callCancellation.Token)
                     .ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
                 // The caller gave up while the window was open. Say so, and run nothing: the
-                // approval token below is never created.
+                // approval token below is never created. The entry has to go with it: this source
+                // is disposed at the end of the method, and a revoke that later walked into it
+                // would be cancelling something that no longer exists.
+                _inflight.TryRemove(requestId, out _);
+
                 await SendResponseAsync(
                     socket,
                     requestId,

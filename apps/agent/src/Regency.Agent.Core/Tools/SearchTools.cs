@@ -158,6 +158,11 @@ public sealed class SearchTools
                         hits.Add(new SearchHit(file.FullName, file.Name, file.Length, null, null));
                     }
                 }
+                else if ((file.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    // A file symlink is named inside the root but its bytes live wherever it points.
+                    // Matching the name is fine; reading through it is not.
+                }
                 else if (file.Length <= MaxContentBytes)
                 {
                     var match = MatchInFile(file, matcher!, cancellationToken);
@@ -189,11 +194,18 @@ public sealed class SearchTools
     }
 
     /// <summary>The first line that matches, with enough of it to recognise. Null when nothing matches.</summary>
-    private static SearchHit? MatchInFile(FileInfo file, System.Text.RegularExpressions.Regex matcher, CancellationToken cancellationToken)
+    private SearchHit? MatchInFile(FileInfo file, System.Text.RegularExpressions.Regex matcher, CancellationToken cancellationToken)
     {
         try
         {
             using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+
+            // The walk proved the directory is inside the roots; this proves the file the handle
+            // actually opened is too. A symlink swapped in between is the difference.
+            if (!_fs.IsHandleAllowed(stream.SafeFileHandle, file.FullName, out _))
+            {
+                return null;
+            }
             using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
 
             var lineNumber = 0;

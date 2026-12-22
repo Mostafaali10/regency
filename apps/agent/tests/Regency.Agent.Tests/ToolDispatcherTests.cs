@@ -491,4 +491,66 @@ public sealed class ToolDispatcherTests : IDisposable
         var entry = _journal.Query(actionId);
         Assert.NotNull(entry);
         Assert.Equal(JournalState.Done, entry!.State);
-    }}
+    }
+
+    [Fact]
+    public async Task ACancelledWriteLeavesTheOldFileAsItWas()
+    {
+        // The cancel has to land before anything is cut down: an overwrite that truncated first
+        // and then gave up would leave an empty file where the person's notes had been.
+        var path = WriteFile("precious.txt", "the original bytes");
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var outcome = await _dispatcher.ExecuteAsync(
+            "fs_write",
+            Args(new { path, content = "the replacement", mode = "overwrite" }),
+            "action-40",
+            Approval("action-40"),
+            cancelled.Token);
+
+        Assert.False(outcome.Ok);
+        Assert.Equal("E_CANCELLED", outcome.ErrorCode);
+        Assert.Equal("the original bytes", File.ReadAllText(path));
+        Assert.Empty(Directory.EnumerateFiles(_root, "*.tmp", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task ACancelledDeleteLeavesTheFileWhereItWas()
+    {
+        var path = WriteFile("keep-me.txt", "still here");
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var outcome = await _dispatcher.ExecuteAsync(
+            "fs_delete", Args(new { path }), "action-41", Approval("action-41"), cancelled.Token);
+
+        Assert.False(outcome.Ok);
+        Assert.Equal("E_CANCELLED", outcome.ErrorCode);
+        Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task ACancelledRunNeverStartsTheProgram()
+    {
+        // An approval that arrives after the caller gave up is not permission to run: the check
+        // has to happen before Start(), because afterwards the machine has already changed.
+        var marker = Path.Combine(_root, "ran.txt");
+        var program = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
+
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var outcome = await _dispatcher.ExecuteAsync(
+            "run_command",
+            Args(new { program, args = new[] { "/c", "echo", "ran", ">", marker }, cwd = _root }),
+            "action-42",
+            Approval("action-42"),
+            cancelled.Token);
+
+        Assert.False(outcome.Ok);
+        Assert.Equal("E_CANCELLED", outcome.ErrorCode);
+        Assert.False(File.Exists(marker));
+    }
+}

@@ -118,10 +118,18 @@ public sealed class ToolDispatcher
                         return ToolOutcome.Failed("E_APPROVAL_MISMATCH", "The approval was given for a different action.", started.ElapsedMilliseconds);
                     }
 
+                    // An approval that arrives after the caller gave up is not permission to run:
+                    // the cancel may have been racing the click, and the person was told the call
+                    // was cancelled. Nothing has changed on the machine at this point.
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        return ToolOutcome.Failed("E_CANCELLED", "The call was cancelled before it ran.", started.ElapsedMilliseconds);
+                    }
+
                     var outcome = tool switch
                     {
                         "fs_write" => await WriteAsync(args, started, cancellationToken).ConfigureAwait(false),
-                        "fs_delete" => Delete(args, started),
+                        "fs_delete" => Delete(args, started, cancellationToken),
                         _ => await RunCommandAsync(args, actionId, approval, started, cancellationToken).ConfigureAwait(false),
                     };
 
@@ -217,7 +225,7 @@ public sealed class ToolDispatcher
             started.ElapsedMilliseconds);
     }
 
-    private ToolOutcome Delete(JsonElement args, System.Diagnostics.Stopwatch started)
+    private ToolOutcome Delete(JsonElement args, System.Diagnostics.Stopwatch started, CancellationToken cancellationToken)
     {
         var path = RequiredString(args, "path");
 
@@ -227,7 +235,7 @@ public sealed class ToolDispatcher
         }
 
         var recursive = OptionalBool(args, "recursive") ?? false;
-        var deleted = _fs.Delete(path, recursive, _quarantineDirectory);
+        var deleted = _fs.Delete(path, recursive, _quarantineDirectory, cancellationToken);
 
         if (!deleted.Ok)
         {

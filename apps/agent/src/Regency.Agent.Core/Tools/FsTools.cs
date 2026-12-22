@@ -120,67 +120,64 @@ public sealed class FsTools
                 Directory.CreateDirectory(resolvedParent);
             }
 
+            // Nothing has been touched yet. A cancel that arrives now must not leave a file cut
+            // down to nothing, so this is the last moment it can arrive for free.
+            cancellationToken.ThrowIfCancellationRequested();
+
             var bytes = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(content);
 
-            // Open without truncating. FileMode.Create would cut the file down before the handle
-            // could be checked, and the check is the whole point: the mode is applied after it.
-            var openMode = mode == "create" ? FileMode.CreateNew : FileMode.OpenOrCreate;
-
-            var denied = false;
-            var written = resolved;
-
-            await using (var stream = new FileStream(
-                resolved,
-                openMode,
-                FileAccess.Write,
-                FileShare.None,
-                bufferSize: 64 * 1024,
-                FileOptions.Asynchronous))
+            if (mode == "append")
             {
-                if (!HandleIsInsideRoots(stream.SafeFileHandle, resolved, out var finalWritePath))
-                {
-                    denied = true;
-                }
-                else
-                {
-                    written = finalWritePath;
+                return await AppendAsync(resolved, bytes, cancellationToken).ConfigureAwait(false);
+            }
 
-                    if (mode == "append")
+            // Write beside the target, then move it into place. Truncating first meant a write
+            // cancelled half way left an empty file where the old one had been: the change landed
+            // and the bytes never did. A move either happens or it does not.
+            var temporary = Path.Combine(
+                resolvedParent,
+                $".{Path.GetFileName(resolved)}.{Guid.NewGuid():N}.tmp");
+
+            try
+            {
+                await using (var stream = new FileStream(
+                    temporary,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None,
+                    bufferSize: 64 * 1024,
+                    FileOptions.Asynchronous))
+                {
+                    // The temporary file sits in the target's own directory, so proving this handle
+                    // is inside the roots proves the directory it was created in is too.
+                    if (!HandleIsInsideRoots(stream.SafeFileHandle, temporary, out _))
                     {
-                        stream.Seek(0, SeekOrigin.End);
-                    }
-                    else
-                    {
-                        stream.SetLength(0);
+                        return (false, "E_PATH_DENIED", null, 0);
                     }
 
                     await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
                     await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
                 }
-            }
 
-            if (denied)
+                cancellationToken.ThrowIfCancellationRequested();
+
+                File.Move(temporary, resolved, overwrite: mode != "create");
+
+                return (true, null, resolved, bytes.Length);
+            }
+            finally
             {
-                // Nothing was written, and a file this call created is removed again: a denied
-                // write should leave no trace of itself.
-                if (mode == "create")
-                {
-                    try
-                    {
-                        File.Delete(resolved);
-                    }
-                    catch (IOException)
-                    {
-                    }
-                    catch (UnauthorizedAccessException)
-                    {
-                    }
-                }
-
-                return (false, "E_PATH_DENIED", null, 0);
+                // Whatever happened above, the temporary file does not outlive this call.
+                TryDelete(temporary);
             }
-
-            return (true, null, written, bytes.Length);
+        }
+        catch (OperationCanceledException)
+        {
+            return (false, "E_CANCELLED", null, 0);
+        }
+        catch (IOException) when (mode == "create" && File.Exists(resolved))
+        {
+            return (false, "E_EXISTS", resolved, 0);
         }
         catch (DirectoryNotFoundException)
         {
@@ -203,7 +200,11 @@ public sealed class FsTools
     /// Moves a file or folder into the quarantine directory. Nothing is destroyed: a delete that
     /// cannot be undone is a delete nobody can be talked out of.
     /// </summary>
-    public (bool Ok, string? ErrorCode, string? Quarantined) Delete(string path, bool recursive, string quarantineDirectory)
+    public (bool Ok, string? ErrorCode, string? Quarantined) Delete(
+        string path,
+        bool recursive,
+        string quarantineDirectory,
+        CancellationToken cancellationToken = default)
     {
         if (!IsAllowed(path, out var resolved))
         {
@@ -228,6 +229,13 @@ public sealed class FsTools
         var target = Path.Combine(
             quarantineDirectory,
             $"{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}-{Path.GetFileName(resolved.TrimEnd(Path.DirectorySeparatorChar))}");
+
+        // The move is the change. Everything before it is inspection, so a cancel that arrives
+        // here still leaves the machine exactly as it was.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return (false, "E_CANCELLED", null);
+        }
 
         try
         {
@@ -444,6 +452,54 @@ public sealed class FsTools
 
         return new FileReadResult(true, null, resolved, bytes.Length, sha256, text);
     }
+
+    /// <summary>Appends to a file that is already allowed, through one checked handle.</summary>
+    private async Task<(bool Ok, string? ErrorCode, string? Path, long BytesWritten)> AppendAsync(
+        string resolved,
+        byte[] bytes,
+        CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(
+            resolved,
+            FileMode.OpenOrCreate,
+            FileAccess.Write,
+            FileShare.None,
+            bufferSize: 64 * 1024,
+            FileOptions.Asynchronous);
+
+        if (!HandleIsInsideRoots(stream.SafeFileHandle, resolved, out var finalPath))
+        {
+            return (false, "E_PATH_DENIED", null, 0);
+        }
+
+        stream.Seek(0, SeekOrigin.End);
+        await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+
+        return (true, null, finalPath, bytes.Length);
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// The same handle check, for callers that open their own stream (the content search does).
+    /// A file that resolves inside a root through a symlink has its bytes outside it, and only the
+    /// handle can settle which one is true.
+    /// </summary>
+    public bool IsHandleAllowed(SafeFileHandle handle, string path, out string finalPath) =>
+        HandleIsInsideRoots(handle, path, out finalPath);
 
     /// <summary>
     /// Proves that an open handle is inside the roots, by asking Windows what the handle actually

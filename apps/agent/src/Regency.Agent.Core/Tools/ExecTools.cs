@@ -109,6 +109,13 @@ public sealed class ExecTools
             info.ArgumentList.Add(argument);
         }
 
+        // Nothing has started yet, so a cancel that arrived while the approval was on screen can
+        // still stop this here. After Start() the program is running and the machine has changed.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ExecResult.Denied("E_CANCELLED");
+        }
+
         using var process = new System.Diagnostics.Process { StartInfo = info };
 
         try

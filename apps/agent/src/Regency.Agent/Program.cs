@@ -223,6 +223,21 @@ internal sealed class TrayContext : ApplicationContext
                 var form = new ApprovalForm();
                 form.FormClosed += (_, _) => form.Dispose();
 
+                // A caller that gives up must not leave the window standing: the person would be
+                // answering a question nobody is waiting for any more.
+                if (prompt.Cancellation.CanBeCanceled)
+                {
+                    prompt.Cancellation.Register(() => _ui.Post(
+                        _ =>
+                        {
+                            if (!form.IsDisposed)
+                            {
+                                form.Close();
+                            }
+                        },
+                        null));
+                }
+
                 form.Show();
                 _ = form.AskAsync(prompt).ContinueWith(
                     result => answer.TrySetResult(result.Result),
