@@ -8,7 +8,7 @@ import type { Database } from '../db/client.js';
 import { accounts, devices } from '../db/schema.js';
 import type { createAuth } from '../lib/auth.js';
 import type { Config } from '../lib/config.js';
-import { Scope } from '../policy/scopes.js';
+import { Scope, can } from '../policy/scopes.js';
 import type { AgentChannel } from '../ws/channel.js';
 
 /** The auth instance buildApp created: the same one every other route reads. */
@@ -65,6 +65,19 @@ function json(body: unknown, status = 200): Response {
 
 function rpcError(id: JsonRpcId, code: number, message: string): Record<string, unknown> {
   return { jsonrpc: '2.0', id, error: { code, message } };
+}
+
+/**
+ * The idempotency key a client attached to this call, if it attached one.
+ *
+ * MCP carries per-call metadata in params._meta; a client that wants a retry to be safe puts a
+ * stable key there. Nothing is invented when it is absent: a made-up key would defeat the device
+ * journal rather than help it.
+ */
+function idempotencyKey(params: Record<string, unknown>): string | null {
+  const meta = params._meta as { idempotencyKey?: unknown } | undefined;
+  const key = meta?.idempotencyKey;
+  return typeof key === 'string' && key.trim().length > 0 ? key : null;
 }
 
 function rpcResult(id: JsonRpcId, result: unknown): Record<string, unknown> {
@@ -138,7 +151,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           rpcResult(id, {
             // Only what this token could actually call. Listing fs_write to a read-only token
             // offers a tool that is guaranteed to fail, which reads as a broken server.
-            tools: BETA_TOOLS.filter((tool) => caller.scopes.some((scope) => scope === tool.scope)).map(
+            tools: BETA_TOOLS.filter((tool) => can(caller.scopes, tool.name)).map(
               (tool) => ({
                 name: tool.name,
                 description: tool.description,
@@ -158,7 +171,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           return json(rpcError(id, -32602, `There is no tool named '${name}'.`));
         }
 
-        if (!caller.scopes.some((scope) => scope === tool.scope)) {
+        if (!can(caller.scopes, tool.name)) {
           return json(rpcError(id, -32602, `This token may not call ${name}.`));
         }
 
@@ -180,7 +193,10 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             tool: name,
             args: parsed.data as Record<string, unknown>,
             // The idempotency key the device journals before any side effect.
-            actionId: randomUUID(),
+            // A client that retries a call it never heard back on sends the same key, and the
+            // device journal refuses a repeated action id, so the retry is refused instead of
+            // writing a second time. Without a key there is nothing to deduplicate on.
+            actionId: idempotencyKey(params) ?? randomUUID(),
             // The scopes the credential carried, not the ones the tool would like.
             scopes: [...caller.scopes],
           });
@@ -337,7 +353,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
 type AccessTokenClaims = { sub?: string; scope?: string; client_id?: string };
 
 /** Our tool scopes, as they would appear in a token's `scope` claim. */
-const TOOL_SCOPES: readonly Scope[] = [Scope.Read, Scope.Write];
+const TOOL_SCOPES: readonly Scope[] = [Scope.Read, Scope.Write, Scope.Execute];
 
 /**
  * The scopes a token actually carries.
