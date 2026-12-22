@@ -120,6 +120,13 @@ public sealed class FsTools
                 Directory.CreateDirectory(resolvedParent);
             }
 
+            // Validated before it was made, and proved again after: a parent swapped for a junction
+            // in between would have put the new file somewhere else entirely.
+            if (!DirectoryIsInsideRoots(resolvedParent, out _))
+            {
+                return (false, "E_PATH_DENIED", null, 0);
+            }
+
             // Nothing has been touched yet. A cancel that arrives now must not leave a file cut
             // down to nothing, so this is the last moment it can arrive for free.
             cancellationToken.ThrowIfCancellationRequested();
@@ -555,6 +562,55 @@ public sealed class FsTools
     }
 
     private const uint FinalPathFlags = 0x00000000; // FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
+
+    private const uint FileFlagBackupSemantics = 0x02000000; // open a directory, not a file
+    private const uint OpenExisting = 3;
+    private const uint ShareReadWrite = 0x00000001 | 0x00000002;
+
+    /// <summary>
+    /// The same proof for a directory. A listing needs it as much as a read does: a junction
+    /// swapped in between the check and the enumeration turns a listing inside the roots into a
+    /// listing of somewhere else, and the names leak even though no file was opened.
+    ///
+    /// .NET cannot enumerate from a handle, so this opens one, proves what it resolved to, and the
+    /// walk then enumerates by path. The handle closes the window the review named: the path is
+    /// proven at the moment the walk starts, not only when it was first resolved.
+    /// </summary>
+    public bool DirectoryIsInsideRoots(string path, out string finalPath)
+    {
+        finalPath = path;
+
+        if (!OperatingSystem.IsWindows())
+        {
+            return IsWithinRoots(path, out _);
+        }
+
+        using var handle = CreateFileW(
+            path,
+            dwDesiredAccess: 0,
+            dwShareMode: ShareReadWrite,
+            lpSecurityAttributes: IntPtr.Zero,
+            dwCreationDisposition: OpenExisting,
+            dwFlagsAndAttributes: FileFlagBackupSemantics,
+            hTemplateFile: IntPtr.Zero);
+
+        if (handle.IsInvalid)
+        {
+            return false;
+        }
+
+        return HandleIsInsideRoots(handle, path, out finalPath);
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(
+        string lpFileName,
+        uint dwDesiredAccess,
+        uint dwShareMode,
+        IntPtr lpSecurityAttributes,
+        uint dwCreationDisposition,
+        uint dwFlagsAndAttributes,
+        IntPtr hTemplateFile);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFinalPathNameByHandleW(

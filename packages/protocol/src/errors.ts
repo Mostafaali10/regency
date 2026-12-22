@@ -17,6 +17,8 @@ export const ErrorCode = z.enum([
   'E_VERSION_UNSUPPORTED',
   'E_INVALID_MESSAGE',
   'E_RATE_LIMITED',
+  // the device already has as many calls open as it will take at once
+  'E_DEVICE_BUSY',
   // tool failures (appendix B of the plan)
   'E_NOT_FOUND',
   'E_PATH_DENIED',
@@ -30,6 +32,7 @@ export const ErrorCode = z.enum([
   'E_LIMIT',
   'E_BAD_PATTERN',
   'E_TIMEOUT',
+  'E_CANCELLED',
   'E_SPAWN_FAILED',
   'E_CWD_DENIED',
   'E_CAPTURE_FAILED',
@@ -56,6 +59,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   E_VERSION_UNSUPPORTED: 'The other side speaks a protocol version this build does not know.',
   E_INVALID_MESSAGE: 'The message did not match the protocol.',
   E_RATE_LIMITED: 'Too many calls in a short window.',
+  E_DEVICE_BUSY: 'The device already has as many calls open as it will take at once.',
   E_NOT_FOUND: 'The file or resource does not exist.',
   E_PATH_DENIED: 'The path is outside the allowed roots.',
   E_RANGE_TOO_LARGE: 'The request is larger than one call may carry. Ask for a narrower range.',
@@ -68,6 +72,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   E_LIMIT: 'The result would exceed the limit for this tool.',
   E_BAD_PATTERN: 'The search pattern is not valid.',
   E_TIMEOUT: 'The action took too long and was stopped.',
+  E_CANCELLED: 'The call was cancelled before it finished.',
   E_SPAWN_FAILED: 'The program could not be started.',
   E_CWD_DENIED: 'The working directory is outside the allowed roots.',
   E_CAPTURE_FAILED: 'The screen capture failed.',

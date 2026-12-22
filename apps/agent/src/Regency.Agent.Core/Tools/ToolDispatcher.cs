@@ -376,17 +376,30 @@ public sealed class ToolDispatcher
             return ToolOutcome.Failed("E_NOT_DIR", "That path is not a directory.", started.ElapsedMilliseconds);
         }
 
+        // Prove the directory itself through a handle before its names are read. A path that
+        // resolved inside the roots a moment ago can be a junction to somewhere else by now.
+        if (!_fs.DirectoryIsInsideRoots(resolved, out var provenDirectory))
+        {
+            return ToolOutcome.Failed("E_PATH_DENIED", "That path is outside the allowed roots.", started.ElapsedMilliseconds);
+        }
+
         var entries = new List<object>();
         var truncated = false;
 
         // Breadth first, so a truncated listing still shows the folder's own contents rather than
         // one deep branch of them.
         var pending = new Queue<(string Path, int Level)>();
-        pending.Enqueue((resolved, 1));
+        pending.Enqueue((provenDirectory, 1));
 
         while (pending.Count > 0 && !truncated)
         {
             var (directory, level) = pending.Dequeue();
+
+            // Every directory the walk descends into is proven the same way, not only the first.
+            if (level > 1 && !_fs.DirectoryIsInsideRoots(directory, out _))
+            {
+                continue;
+            }
 
             IEnumerable<FileSystemInfo> children;
             try

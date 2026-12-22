@@ -96,6 +96,15 @@ interface RecordedApproval {
  */
 const APPROVAL_TTL_MS = 5 * 60 * 1000;
 
+/**
+ * How many calls one device may have open at once.
+ *
+ * A device is a person's machine, not a queue: without a ceiling a client in a loop opens a
+ * window per call and the person is asked to approve things faster than they can read them, on
+ * top of a task per request on the agent side.
+ */
+const MAX_PENDING_PER_DEVICE = 4;
+
 export interface AgentChannelDeps {
   log: FastifyBaseLogger;
   database: Database;
@@ -135,6 +144,19 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
   const wss = new WebSocketServer({ server, path: CHANNEL_PATH });
   const pending = new Map<string, PendingRequest>();
   const approvals = new Map<string, RecordedApproval>();
+
+  // Expired approvals are dropped on a timer, not only when a result happens to arrive. A call
+  // that times out leaves its approval behind, and without this nothing would ever look at it
+  // again: the map would grow for the life of the process.
+  const approvalSweeper = setInterval(() => {
+    const now = Date.now();
+    for (const [key, recorded] of approvals) {
+      if (recorded.expiresAt <= now) {
+        approvals.delete(key);
+      }
+    }
+  }, 60_000);
+  approvalSweeper.unref?.();
 
   wss.on('connection', (socket, request) => {
     const log = deps.log.child({ channel: 'agent', remote: request.socket.remoteAddress });
@@ -443,6 +465,17 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
         waiter.reject(new ProtocolError('E_DEVICE_OFFLINE'));
         pending.delete(id);
       }
+
+      // Approvals this device recorded are worthless once it is gone, and the action ids they are
+      // keyed by will never come back.
+      if (deviceId) {
+        const prefix = `${deviceId}\u0000`;
+        for (const key of approvals.keys()) {
+          if (key.startsWith(prefix)) {
+            approvals.delete(key);
+          }
+        }
+      }
     });
 
     socket.on('error', (error) => {
@@ -468,11 +501,25 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
         return Promise.reject(new ProtocolError('E_SCOPE_DENIED'));
       }
 
+      let outstanding = 0;
+      for (const waiter of pending.values()) {
+        if (waiter.deviceId === deviceId) {
+          outstanding += 1;
+        }
+      }
+
+      if (outstanding >= MAX_PENDING_PER_DEVICE) {
+        return Promise.reject(new ProtocolError('E_DEVICE_BUSY'));
+      }
+
       const id = randomUUID();
 
       return new Promise<Response['payload']>((resolve, reject) => {
         const timer = setTimeout(() => {
           pending.delete(id);
+          // The approval the device recorded for this action has nothing left to authorise once
+          // the request is gone, and no response is coming to consume it.
+          approvals.delete(approvalKey(deviceId, message.actionId));
           send(socket, 'cancel', { request_id: id, reason: 'deadline' });
           reject(new ProtocolError('E_TIMEOUT'));
         }, REQUEST_TIMEOUT_MS);
