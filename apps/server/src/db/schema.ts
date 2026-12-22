@@ -37,7 +37,18 @@ export const accounts = pgTable(
   'accounts',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    googleSub: text('google_sub').notNull(),
+    /**
+     * The Google subject, when this account came from Google. Nullable since D18: better-auth
+     * creates the user row first and keeps the subject in its own `account` table, so this
+     * product no longer needs a non-null copy of it to exist.
+     */
+    googleSub: text('google_sub'),
+    /**
+     * The better-auth user id this account belongs to. One identity per person: better-auth owns
+     * sign-in, this schema owns devices, pairing requests and the audit trail, and this column
+     * is the join between them.
+     */
+    authUserId: text('auth_user_id'),
     /**
      * Ciphertext (lib/field-crypto.ts, AES-256-GCM, `v1:iv:tag:data`). Never read directly and
      * never searched: lookups go through emailHash. Losing EMAIL_ENCRYPTION_KEY makes this
@@ -52,7 +63,10 @@ export const accounts = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },
   (table) => [
+    // Postgres treats NULLs as distinct in a unique index, so a row with no Google subject is
+    // not a conflict with another one.
     uniqueIndex('uq_accounts_google_sub').on(table.googleSub),
+    uniqueIndex('uq_accounts_auth_user_id').on(table.authUserId),
     uniqueIndex('uq_accounts_email_hash').on(table.emailHash),
   ],
 );

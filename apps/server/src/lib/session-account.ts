@@ -1,0 +1,138 @@
+import { eq } from 'drizzle-orm';
+import type { Database } from '../db/client.js';
+import { accounts } from '../db/schema.js';
+import type { Auth } from './auth.js';
+import { hashEmail, isUniqueViolation, normalizeEmail } from './accounts.js';
+import type { Config } from './config.js';
+import { encryptField } from './field-crypto.js';
+
+export type AccountRow = typeof accounts.$inferSelect;
+
+/** What better-auth says about the person making the request. */
+export type SessionUser = { id: string; email: string; name?: string | null };
+
+/**
+ * The signed-in person, as this product knows them.
+ *
+ * better-auth owns the session and the user row (D18). Devices, pairing requests and the audit
+ * trail hang off `accounts`, so the two are joined by `accounts.auth_user_id`. The row is created
+ * on first use rather than in a sign-up hook: a hook that fails after the user row exists leaves
+ * a person who can sign in but owns nothing, while a lookup that creates on demand heals itself
+ * and can be retried safely.
+ *
+ * A pre-D18 account is matched by its address hash and adopted, so the accounts that already own
+ * devices do not lose them when the same person signs in through better-auth.
+ */
+export async function accountForUser(
+  database: Database,
+  config: Config,
+  user: SessionUser,
+): Promise<AccountRow> {
+  const byAuthId = await database
+    .select()
+    .from(accounts)
+    .where(eq(accounts.authUserId, user.id))
+    .limit(1);
+
+  if (byAuthId[0]) {
+    return byAuthId[0];
+  }
+
+  const emailHash = hashEmail(user.email);
+
+  const byEmail = await database.select().from(accounts).where(eq(accounts.emailHash, emailHash)).limit(1);
+  const existing = byEmail[0];
+
+  if (existing) {
+    // Adopt the row this person already owned before better-auth existed. The address is the
+    // proof: the hash is what the invite list and the sign-in both keyed on.
+    const adopted = await database
+      .update(accounts)
+      .set({ authUserId: user.id })
+      .where(eq(accounts.id, existing.id))
+      .returning();
+
+    return adopted[0] ?? existing;
+  }
+
+  try {
+    const created = await database
+      .insert(accounts)
+      .values({
+        authUserId: user.id,
+        googleSub: null,
+        email: encryptField(normalizeEmail(user.email), config.EMAIL_ENCRYPTION_KEY),
+        emailHash,
+        name: user.name?.trim() || normalizeEmail(user.email),
+        status: 'active',
+      })
+      .returning();
+
+    const row = created[0];
+    if (!row) {
+      throw new Error('account insert returned no row');
+    }
+
+    return row;
+  } catch (error) {
+    // Two requests for a brand-new person can arrive together. The unique index decides; the
+    // loser reads the row the winner wrote instead of failing the request.
+    if (isUniqueViolation(error, 'uq_accounts_auth_user_id') || isUniqueViolation(error, 'uq_accounts_email_hash')) {
+      const raced = await database.select().from(accounts).where(eq(accounts.authUserId, user.id)).limit(1);
+      if (raced[0]) {
+        return raced[0];
+      }
+
+      const racedByEmail = await database.select().from(accounts).where(eq(accounts.emailHash, emailHash)).limit(1);
+      if (racedByEmail[0]) {
+        return racedByEmail[0];
+      }
+    }
+
+    throw error;
+  }
+}
+
+/** Turn Fastify's header bag into the Headers better-auth reads. */
+export function headersFrom(raw: Record<string, string | string[] | undefined>): Headers {
+  const headers = new Headers();
+
+  for (const [name, value] of Object.entries(raw)) {
+    if (value === undefined) {
+      continue;
+    }
+    if (Array.isArray(value)) {
+      for (const entry of value) {
+        headers.append(name, entry);
+      }
+    } else {
+      headers.set(name, String(value));
+    }
+  }
+
+  return headers;
+}
+
+/**
+ * The account behind a request's session, or null when nobody is signed in.
+ *
+ * One call site, so a route cannot invent its own idea of who is signed in.
+ */
+export async function accountForRequest(
+  auth: Auth,
+  database: Database,
+  config: Config,
+  rawHeaders: Record<string, string | string[] | undefined>,
+): Promise<AccountRow | null> {
+  const session = await auth.api.getSession({ headers: headersFrom(rawHeaders) });
+
+  if (!session?.user) {
+    return null;
+  }
+
+  return accountForUser(database, config, {
+    id: session.user.id,
+    email: session.user.email,
+    name: session.user.name,
+  });
+}
