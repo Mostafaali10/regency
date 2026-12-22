@@ -20,7 +20,10 @@ export default function SignInPage() {
       const answer = await fetch('/api/auth/sign-in/social', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ provider: 'google', callbackURL: '/dashboard' }),
+        // Absolute, on the browser's own origin. A relative path is resolved against the
+        // auth server's baseURL, which is the API (:3001 in development), so the person landed
+        // on a route that only the dashboard has and got a 404 after a successful sign-in.
+        body: JSON.stringify({ provider: 'google', callbackURL: `${window.location.origin}/dashboard` }),
       });
       const body = (await answer.json()) as { url?: string; message?: string };
       if (!answer.ok || !body.url) {
