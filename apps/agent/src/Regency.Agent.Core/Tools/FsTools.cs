@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace Regency.Agent.Core.Tools;
 
@@ -120,25 +122,65 @@ public sealed class FsTools
 
             var bytes = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(content);
 
-            var fileMode = mode switch
-            {
-                "append" => FileMode.Append,
-                "overwrite" => FileMode.Create,
-                _ => FileMode.CreateNew,
-            };
+            // Open without truncating. FileMode.Create would cut the file down before the handle
+            // could be checked, and the check is the whole point: the mode is applied after it.
+            var openMode = mode == "create" ? FileMode.CreateNew : FileMode.OpenOrCreate;
 
-            await using var stream = new FileStream(
+            var denied = false;
+            var written = resolved;
+
+            await using (var stream = new FileStream(
                 resolved,
-                fileMode,
+                openMode,
                 FileAccess.Write,
                 FileShare.None,
                 bufferSize: 64 * 1024,
-                FileOptions.Asynchronous);
+                FileOptions.Asynchronous))
+            {
+                if (!HandleIsInsideRoots(stream.SafeFileHandle, resolved, out var finalWritePath))
+                {
+                    denied = true;
+                }
+                else
+                {
+                    written = finalWritePath;
 
-            await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                    if (mode == "append")
+                    {
+                        stream.Seek(0, SeekOrigin.End);
+                    }
+                    else
+                    {
+                        stream.SetLength(0);
+                    }
 
-            return (true, null, resolved, bytes.Length);
+                    await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+                    await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            if (denied)
+            {
+                // Nothing was written, and a file this call created is removed again: a denied
+                // write should leave no trace of itself.
+                if (mode == "create")
+                {
+                    try
+                    {
+                        File.Delete(resolved);
+                    }
+                    catch (IOException)
+                    {
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                    }
+                }
+
+                return (false, "E_PATH_DENIED", null, 0);
+            }
+
+            return (true, null, written, bytes.Length);
         }
         catch (DirectoryNotFoundException)
         {
@@ -249,6 +291,14 @@ public sealed class FsTools
                 bufferSize: 64 * 1024,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
 
+            // The root and link checks above ran on the path. Between that and this open, the
+            // path could have been pointed somewhere else. The handle is the thing actually being
+            // read, so the check has to be repeated on what the handle resolves to.
+            if (!HandleIsInsideRoots(stream.SafeFileHandle, resolved, out _))
+            {
+                return (false, "E_PATH_DENIED", null, null);
+            }
+
             var length = stream.Length;
             if (length > maxBytes)
             {
@@ -326,6 +376,15 @@ public sealed class FsTools
                 bufferSize: 64 * 1024,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
 
+            // Same reason as ReadBytesAsync: prove what the open handle points at, not only what
+            // the path resolved to a moment earlier.
+            if (!HandleIsInsideRoots(stream.SafeFileHandle, resolved, out var finalReadPath))
+            {
+                return new FileReadResult(false, "E_PATH_DENIED", null, 0, null, null);
+            }
+
+            resolved = finalReadPath;
+
             length = stream.Length;
 
             if (length > maxBytes)
@@ -385,6 +444,68 @@ public sealed class FsTools
 
         return new FileReadResult(true, null, resolved, bytes.Length, sha256, text);
     }
+
+    /// <summary>
+    /// Proves that an open handle is inside the roots, by asking Windows what the handle actually
+    /// resolved to. The path can be re-pointed between the check and the open (TOCTOU); the
+    /// handle cannot be re-pointed after it exists, so this is the check that holds.
+    ///
+    /// The final path comes back fully resolved, with every link and junction already followed,
+    /// so containment is the only question left to ask of it. A handle whose path cannot be read
+    /// is denied: an unprovable guard is not a passed guard.
+    /// </summary>
+    private bool HandleIsInsideRoots(SafeFileHandle handle, string fallbackPath, out string finalPath)
+    {
+        finalPath = fallbackPath;
+
+        if (!OperatingSystem.IsWindows())
+        {
+            return IsWithinRoots(fallbackPath, out _);
+        }
+
+        var buffer = new StringBuilder(1024);
+        var length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, FinalPathFlags);
+
+        if (length == 0)
+        {
+            return false;
+        }
+
+        if (length >= buffer.Capacity)
+        {
+            buffer = new StringBuilder((int)length + 1);
+            length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, FinalPathFlags);
+
+            if (length == 0 || length >= buffer.Capacity)
+            {
+                return false;
+            }
+        }
+
+        var path = buffer.ToString();
+
+        if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+        {
+            path = @"\\" + path[8..];
+        }
+        else if (path.StartsWith(@"\\?\", StringComparison.Ordinal))
+        {
+            path = path[4..];
+        }
+
+        finalPath = path;
+
+        return IsWithinRoots(path, out _);
+    }
+
+    private const uint FinalPathFlags = 0x00000000; // FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFinalPathNameByHandleW(
+        SafeFileHandle hFile,
+        StringBuilder lpszFilePath,
+        uint cchFilePath,
+        uint dwFlags);
 
     /// <summary>
     /// True when the file, or any directory above it, is a link or junction whose final target
