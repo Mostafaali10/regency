@@ -77,6 +77,18 @@ export function authOptions(config: Config) {
         loginPage: '/signin',
         consentPage: '/consent',
         resource: `${config.MCP_BASE_URL}/mcp`,
+        /**
+         * Dynamic client registration, on purpose and for the beta only.
+         *
+         * The library would rather use Client ID Metadata Documents and treats DCR as the older
+         * path, but the MCP clients people actually have today register themselves and nothing
+         * else. Without this the endpoint is reachable only by a client somebody added by hand,
+         * which is not the product. Registering a client still grants nothing: the person has to
+         * sign in and consent before a token exists, and the token is bound to this resource.
+         */
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        clientRegistrationDefaultApplicationType: 'infer',
       }),
     ] as unknown as BetterAuthPlugin[],
   };

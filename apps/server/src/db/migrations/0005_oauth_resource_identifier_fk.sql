@@ -1,0 +1,3 @@
+ALTER TABLE "auth_oauth_client_resource" DROP CONSTRAINT "auth_oauth_client_resource_resource_id_auth_oauth_resource_id_fk";
+--> statement-breakpoint
+ALTER TABLE "auth_oauth_client_resource" ADD CONSTRAINT "auth_oauth_client_resource_resource_id_auth_oauth_resource_identifier_fk" FOREIGN KEY ("resource_id") REFERENCES "public"."auth_oauth_resource"("identifier") ON DELETE cascade ON UPDATE no action;

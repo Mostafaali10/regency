@@ -69,7 +69,13 @@ function column(field, table, fieldName) {
   if (field.references) {
     const target = exportName(field.references.model);
     const onDelete = field.references.onDelete ?? 'cascade';
-    parts.push(`references(() => ${target}.id, { onDelete: '${onDelete}' })`);
+    // The library names the target column whenever it is not `id`, and both OAuth links are that
+    // case: an oauth client has its own `id` and a separate public `client_id`, and a
+    // client-resource row is linked to the resource's `identifier`, not its row id. A foreign key
+    // to `id` therefore rejects every registration with a key that is not present, so the link
+    // column points at the column the library actually writes.
+    const targetColumn = field.references.field ?? 'id';
+    parts.push(`references(() => ${target}.${targetColumn}, { onDelete: '${onDelete}' })`);
   }
   if (field.defaultValue !== undefined && typeof field.defaultValue !== 'object') {
     const value = field.defaultValue;

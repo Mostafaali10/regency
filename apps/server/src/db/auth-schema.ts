@@ -79,8 +79,8 @@ export const authOauthClientResource = pgTable(
   'auth_oauth_client_resource',
   {
   id: text('id').primaryKey(),
-  clientId: text('client_id').notNull().references(() => authOauthClient.id, { onDelete: 'cascade' }),
-  resourceId: text('resource_id').notNull().references(() => authOauthResource.id, { onDelete: 'cascade' }),
+  clientId: text('client_id').notNull().references(() => authOauthClient.clientId, { onDelete: 'cascade' }),
+  resourceId: text('resource_id').notNull().references(() => authOauthResource.identifier, { onDelete: 'cascade' }),
   metadata: jsonb('metadata'),
   createdAt: timestamp('created_at', { withTimezone: true }),
   },
@@ -95,7 +95,7 @@ export const authOauthRefreshToken = pgTable(
   {
   id: text('id').primaryKey(),
   token: text('token').notNull().unique(),
-  clientId: text('client_id').notNull().references(() => authOauthClient.id, { onDelete: 'cascade' }),
+  clientId: text('client_id').notNull().references(() => authOauthClient.clientId, { onDelete: 'cascade' }),
   sessionId: text('session_id').references(() => authSession.id, { onDelete: 'set null' }),
   userId: text('user_id').notNull().references(() => authUser.id, { onDelete: 'cascade' }),
   referenceId: text('reference_id'),
@@ -125,7 +125,7 @@ export const authOauthAccessToken = pgTable(
   {
   id: text('id').primaryKey(),
   token: text('token').notNull().unique(),
-  clientId: text('client_id').notNull().references(() => authOauthClient.id, { onDelete: 'cascade' }),
+  clientId: text('client_id').notNull().references(() => authOauthClient.clientId, { onDelete: 'cascade' }),
   sessionId: text('session_id').references(() => authSession.id, { onDelete: 'set null' }),
   userId: text('user_id').references(() => authUser.id, { onDelete: 'cascade' }),
   referenceId: text('reference_id'),
@@ -152,7 +152,7 @@ export const authOauthConsent = pgTable(
   'auth_oauth_consent',
   {
   id: text('id').primaryKey(),
-  clientId: text('client_id').notNull().references(() => authOauthClient.id, { onDelete: 'cascade' }),
+  clientId: text('client_id').notNull().references(() => authOauthClient.clientId, { onDelete: 'cascade' }),
   userId: text('user_id').references(() => authUser.id, { onDelete: 'cascade' }),
   referenceId: text('reference_id'),
   resources: text('resources').array(),
