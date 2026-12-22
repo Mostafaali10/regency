@@ -10,7 +10,7 @@ function serverBase(): string {
 
 async function currentAccount(): Promise<Account | null> {
   const cookie = (await cookies()).toString();
-  const response = await fetch(`${serverBase()}/api/auth/me`, {
+  const response = await fetch(`${serverBase()}/api/me`, {
     headers: { cookie },
     cache: 'no-store',
   });

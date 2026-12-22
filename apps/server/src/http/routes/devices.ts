@@ -19,6 +19,28 @@ export const deviceRoutes: FastifyPluginAsync<{
   config: Config;
   auth: Auth;
 }> = async (app, options) => {
+  /**
+   * Who the dashboard is signed in as.
+   *
+   * The session is better-auth's; the name and status come from the account row it maps to, so
+   * the dashboard never has to know the library's payload shape. This is what the web app reads
+   * in place of the handwritten /api/auth/me, which stays until its own tests move over.
+   */
+  app.get('/api/me', async (request, reply) => {
+    const account = await accountForRequest(
+      options.auth,
+      options.database,
+      options.config,
+      request.headers,
+    );
+
+    if (!account) {
+      return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
+    }
+
+    return { id: account.id, name: account.name, status: account.status };
+  });
+
   app.get('/api/devices', async (request, reply) => {
     // The dashboard's session is better-auth's (D18). The account row it maps to is the one
     // devices hang from, created on first use.

@@ -15,7 +15,8 @@ export function SignOutButton() {
   const signOut = useCallback(async () => {
     setBusy(true);
     try {
-      await fetch('/api/auth/signout', { method: 'POST' });
+      // better-auth's own sign-out endpoint: it clears the cookie and deletes the session row.
+      await fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     } finally {
       window.location.replace('/signin');
     }

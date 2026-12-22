@@ -4,7 +4,7 @@ import type { NextRequest } from 'next/server';
 /**
  * Keeps the session window moving (D14) for every dashboard request.
  *
- * /api/auth/me refreshes the session and answers with a new Set-Cookie, but a Server Component
+ * /api/me answers with the refreshed session cookie, but a Server Component
  * cannot write a cookie: the layout's fetch got the refreshed header and dropped it, so a person
  * who only ever loaded dashboard pages had a window frozen at whatever the last browser-side call
  * left. This runs in the one place in the request that can hand a Set-Cookie back to the browser.
@@ -23,7 +23,13 @@ export const config = {
  * production, which browsers only accept over HTTPS with Path=/ and no Domain. Looking for the
  * development name alone meant this refresh never ran in production.
  */
-const SESSION_COOKIES = ['__Host-regency_session', 'regency_session'];
+const SESSION_COOKIES = [
+  '__Secure-better-auth.session_token',
+  'better-auth.session_token',
+  // The handwritten cookie, until the dashboard finishes moving to better-auth (D18).
+  '__Host-regency_session',
+  'regency_session',
+];
 
 function hasSession(request: NextRequest): boolean {
   return SESSION_COOKIES.some((name) => request.cookies.has(name));
@@ -38,7 +44,7 @@ export default async function proxy(request: NextRequest): Promise<NextResponse>
 
   let upstream: Response;
   try {
-    upstream = await fetch(`${base}/api/auth/me`, {
+    upstream = await fetch(`${base}/api/me`, {
       headers: { cookie: request.headers.get('cookie') ?? '' },
       cache: 'no-store',
     });
