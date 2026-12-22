@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { invitedEmails } from '../src/db/schema.js';
+import { devices, invitedEmails } from '../src/db/schema.js';
+import { accountForUser } from '../src/lib/session-account.js';
 import { hashEmail } from '../src/lib/accounts.js';
 import { loadConfig } from '../src/lib/config.js';
 
@@ -45,6 +47,8 @@ function jar(): { absorb: (cookies: string | string[] | undefined) => void; head
 function base64url(buffer: Buffer): string {
   return buffer.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+
+let accessToken = '';
 
 describe('a client walks the whole OAuth flow and gets a token', () => {
   it('registers, authorizes with PKCE, consents, and exchanges the code', async () => {
@@ -147,5 +151,49 @@ describe('a client walks the whole OAuth flow and gets a token', () => {
     const issued = token.json() as { access_token?: string; token_type?: string };
     expect(issued.access_token).toBeTruthy();
     expect(issued.token_type).toBe('Bearer');
+    accessToken = issued.access_token as string;
+  });
+
+  it('reaches the MCP endpoint only with a token, and needs a device to run on', async () => {
+    const anonymous = await app.inject({
+      method: 'POST',
+      url: '/mcp',
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    });
+    expect(anonymous.statusCode).toBe(401);
+    expect(String(anonymous.headers['www-authenticate'] ?? '')).toContain('oauth-protected-resource');
+
+    const noDevice = await app.inject({
+      method: 'POST',
+      url: '/mcp',
+      headers: { authorization: 'Bearer ' + accessToken },
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    });
+    expect(noDevice.statusCode, noDevice.body).toBe(409);
+    expect(noDevice.json()).toMatchObject({ error: { code: 'E_NO_DEVICE' } });
+
+    const claims = JSON.parse(
+      Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
+    ) as { sub: string };
+    const account = await accountForUser(database.db, config, {
+      id: claims.sub,
+      email: 'oauth-flow-device@example.test',
+    });
+    const [device] = await database.db
+      .insert(devices)
+      .values({ accountId: account.id, name: 'Test PC', publicKey: Buffer.alloc(32), status: 'active' })
+      .returning();
+
+    const listed = await app.inject({
+      method: 'POST',
+      url: '/mcp',
+      headers: { authorization: 'Bearer ' + accessToken },
+      payload: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+    });
+    expect(listed.statusCode, listed.body).toBe(200);
+    const body = listed.json() as { result?: { tools?: { name: string }[] } };
+    expect(body.result?.tools?.length ?? 0).toBeGreaterThan(0);
+
+    await database.db.delete(devices).where(eq(devices.id, device!.id));
   });
 });

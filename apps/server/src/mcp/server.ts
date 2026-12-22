@@ -1,10 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { and, desc, eq, isNull } from 'drizzle-orm';
+import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
 import { BETA_TOOLS, getTool } from '@regency/mcp-tools';
 import type { Database } from '../db/client.js';
+import { accounts, devices } from '../db/schema.js';
+import type { createAuth } from '../lib/auth.js';
 import type { Config } from '../lib/config.js';
+import { Scope } from '../policy/scopes.js';
 import type { AgentChannel } from '../ws/channel.js';
+
+/** The auth instance buildApp created: the same one every other route reads. */
+type Auth = ReturnType<typeof createAuth>;
 
 /**
  * The MCP endpoint AI clients connect to.
@@ -18,9 +26,10 @@ import type { AgentChannel } from '../ws/channel.js';
  * request to pass through it before a single line of JSON-RPC runs. Fastify reaches it through
  * `registerMcpRoute` at the bottom of this file.
  *
- * Today the only credential is the development test token: one shared secret for one device,
- * refused in production. OAuth replaces it, and the shape above is what makes that a small
- * change instead of a rewrite.
+ * Two credentials reach it. A real caller arrives with an OAuth access token, and `requireMcpAuth`
+ * verifies that token before a line of JSON-RPC runs: signature against the auth server's JWKS,
+ * issuer, expiry, and an audience that has to name this endpoint. The development test token is
+ * still accepted, for the agent and the test suite, and only outside production.
  */
 
 export interface McpOptions {
@@ -78,52 +87,22 @@ function bearerToken(request: Request): string | null {
  * from a shared test token to an OAuth access token, this function does not change: only what
  * fills `caller` does.
  */
-export function createMcpHandler(options: McpOptions): (request: Request) => Promise<Response> {
-  const { config } = options;
-  const testToken = config.MCP_TEST_TOKEN;
-  const testDeviceId = config.MCP_TEST_DEVICE_ID;
+/** Who is calling, and what that caller may do. Filled by the credential, never by the body. */
+export interface McpCaller {
+  /** The device this caller's tools run on. */
+  deviceId: string;
+  /** Tool scopes the credential carries. */
+  scopes: readonly Scope[];
+}
 
-  return async (request: Request): Promise<Response> => {
-    // The test token is one shared credential for one device. It exists to see a call before OAuth
-    // does, and it must never be a way into a production deployment.
-    if (config.NODE_ENV === 'production' && testToken) {
-      return json(
-        {
-          error: {
-            code: 'E_NOT_IMPLEMENTED',
-            message: 'The MCP endpoint needs OAuth in production; the test token is refused here.',
-          },
-        },
-        501,
-      );
-    }
+export type McpRequestHandler = (request: Request, caller: McpCaller) => Promise<Response>;
 
-    if (!testToken || !testDeviceId) {
-      return json(
-        {
-          error: {
-            code: 'E_NOT_IMPLEMENTED',
-            message: 'The MCP endpoint is not configured on this deployment yet.',
-          },
-        },
-        501,
-      );
-    }
-
-    if (bearerToken(request) !== testToken) {
-      return new Response(
-        JSON.stringify({ error: { code: 'E_UNAUTHENTICATED', message: 'A bearer token is required.' } }),
-        {
-          status: 401,
-          headers: {
-            'content-type': 'application/json',
-            // A client finds its authorization server from this metadata URL.
-            'www-authenticate': `Bearer resource_metadata="${config.MCP_BASE_URL}/.well-known/oauth-protected-resource"`,
-          },
-        },
-      );
-    }
-
+/**
+ * The JSON-RPC handler. It trusts the `caller` it is given, so it must only ever be reached
+ * through something that established one: the OAuth wrapper below, or the development token.
+ */
+export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
+  return async (request: Request, caller: McpCaller): Promise<Response> => {
     let body: JsonRpcRequest | undefined;
     try {
       body = (await request.json()) as JsonRpcRequest;
@@ -159,7 +138,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
           rpcResult(id, {
             // Only what this token could actually call. Listing fs_write to a read-only token
             // offers a tool that is guaranteed to fail, which reads as a broken server.
-            tools: BETA_TOOLS.filter((tool) => (TOKEN_SCOPES as readonly string[]).includes(tool.scope)).map(
+            tools: BETA_TOOLS.filter((tool) => caller.scopes.some((scope) => scope === tool.scope)).map(
               (tool) => ({
                 name: tool.name,
                 description: tool.description,
@@ -179,7 +158,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
           return json(rpcError(id, -32602, `There is no tool named '${name}'.`));
         }
 
-        if (!(TOKEN_SCOPES as readonly string[]).includes(tool.scope)) {
+        if (!caller.scopes.some((scope) => scope === tool.scope)) {
           return json(rpcError(id, -32602, `This token may not call ${name}.`));
         }
 
@@ -197,13 +176,13 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
         }
 
         try {
-          const answer = await channel.request(testDeviceId, {
+          const answer = await channel.request(caller.deviceId, {
             tool: name,
             args: parsed.data as Record<string, unknown>,
             // The idempotency key the device journals before any side effect.
             actionId: randomUUID(),
-            // A token carries scopes; this one is a read-only test token on purpose.
-            scopes: ['read'],
+            // The scopes the credential carried, not the ones the tool would like.
+            scopes: [...caller.scopes],
           });
 
           return json(
@@ -301,8 +280,156 @@ export async function fromWebResponse(
   return reply.send(payload.length > 0 ? payload : null);
 }
 
-export async function registerMcpRoute(app: FastifyInstance, options: McpOptions): Promise<void> {
-  const handler = createMcpHandler(options);
+/**
+ * The development token, as a caller.
+ *
+ * One shared secret for one device, refused in production, kept for the agent and the test suite
+ * so the JSON-RPC layer can be exercised without a browser. It is read-only on purpose.
+ */
+export function createMcpHandler(options: McpOptions): (request: Request) => Promise<Response> {
+  const handler = createJsonRpcHandler(options);
+  const { config } = options;
+
+  return async (request: Request): Promise<Response> => {
+    if (config.NODE_ENV === 'production' && config.MCP_TEST_TOKEN) {
+      return json(
+        {
+          error: {
+            code: 'E_NOT_IMPLEMENTED',
+            message: 'The MCP endpoint needs OAuth in production; the test token is refused here.',
+          },
+        },
+        501,
+      );
+    }
+
+    if (!config.MCP_TEST_TOKEN || !config.MCP_TEST_DEVICE_ID) {
+      return json(
+        {
+          error: {
+            code: 'E_NOT_IMPLEMENTED',
+            message: 'The MCP endpoint is not configured on this deployment yet.',
+          },
+        },
+        501,
+      );
+    }
+
+    if (bearerToken(request) !== config.MCP_TEST_TOKEN) {
+      return new Response(
+        JSON.stringify({ error: { code: 'E_UNAUTHENTICATED', message: 'A bearer token is required.' } }),
+        {
+          status: 401,
+          headers: {
+            'content-type': 'application/json',
+            // A client finds its authorization server from this metadata URL.
+            'www-authenticate': `Bearer resource_metadata="${config.MCP_BASE_URL}/.well-known/oauth-protected-resource"`,
+          },
+        },
+      );
+    }
+
+    return handler(request, { deviceId: config.MCP_TEST_DEVICE_ID, scopes: TOKEN_SCOPES });
+  };
+}
+
+/** The claims of a verified access token that this endpoint reads. */
+type AccessTokenClaims = { sub?: string; scope?: string; client_id?: string };
+
+/** Our tool scopes, as they would appear in a token's `scope` claim. */
+const TOOL_SCOPES: readonly Scope[] = [Scope.Read, Scope.Write];
+
+/**
+ * The scopes a token actually carries.
+ *
+ * A token that never asked for a tool scope still has to work: an MCP client's default request is
+ * `openid profile email`, and refusing that would make every client fail at the last step. Read is
+ * the floor; `write` is only ever what the token asked for.
+ */
+function scopesFromClaims(claims: AccessTokenClaims): readonly Scope[] {
+  const granted = (claims.scope ?? '').split(/\s+/).filter(Boolean);
+  const ours = granted.filter((scope): scope is Scope => TOOL_SCOPES.some((known) => known === scope));
+  return ours.length > 0 ? ours : [Scope.Read];
+}
+
+/** The active device this person's tools should run on: the one seen most recently. */
+export async function deviceForAuthUser(
+  database: Database,
+  authUserId: string,
+): Promise<string | null> {
+  const rows = await database
+    .select({ id: devices.id })
+    .from(devices)
+    .innerJoin(accounts, eq(devices.accountId, accounts.id))
+    .where(
+      and(
+        eq(accounts.authUserId, authUserId),
+        eq(devices.status, 'active'),
+        isNull(devices.revokedAt),
+      ),
+    )
+    .orderBy(desc(devices.lastSeen))
+    .limit(1);
+  return rows[0]?.id ?? null;
+}
+
+/**
+ * The endpoint as the product uses it: an OAuth access token, verified before any JSON-RPC runs,
+ * then mapped to the person's own device and the scopes the token carries.
+ */
+export function createOAuthMcpHandler(
+  auth: Auth,
+  options: McpOptions,
+): (request: Request) => Promise<Response> {
+  const handler = createJsonRpcHandler(options);
+  const { config, database } = options;
+  const resource = `${config.MCP_BASE_URL}/mcp`;
+  const devToken = createMcpHandler(options);
+
+  // The cast is the same version skew as the plugin array in lib/auth.ts: @better-auth/mcp types
+  // its auth argument against its own copy of the core type, and the runtime object is the same.
+  const verified = requireMcpAuth(
+    auth as unknown as Parameters<typeof requireMcpAuth>[0],
+    async (request: Request, claims: AccessTokenClaims) => {
+      const authUserId = claims.sub;
+      if (!authUserId) {
+        return json({ error: { code: 'E_UNAUTHENTICATED', message: 'The token names no user.' } }, 401);
+      }
+      const deviceId = await deviceForAuthUser(database, authUserId);
+      if (!deviceId) {
+        return json(
+          {
+            error: {
+              code: 'E_NO_DEVICE',
+              message: 'No approved device is paired to this account yet.',
+            },
+          },
+          409,
+        );
+      }
+      return handler(request, { deviceId, scopes: scopesFromClaims(claims) });
+    },
+    { resource },
+  );
+
+  return async (request: Request): Promise<Response> => {
+    // The shared development token answers first, and only where it is allowed to exist.
+    if (
+      config.NODE_ENV !== 'production' &&
+      config.MCP_TEST_TOKEN &&
+      bearerToken(request) === config.MCP_TEST_TOKEN
+    ) {
+      return devToken(request);
+    }
+    return verified(request);
+  };
+}
+
+export async function registerMcpRoute(
+  app: FastifyInstance,
+  options: McpOptions & { auth: Auth },
+): Promise<void> {
+  const handler = createOAuthMcpHandler(options.auth, options);
 
   app.post(MCP_PATH, async (request, reply) =>
     fromWebResponse(await handler(toWebRequest(request, options.config.PUBLIC_BASE_URL)), reply),

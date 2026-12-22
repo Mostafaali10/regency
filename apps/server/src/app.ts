@@ -133,6 +133,7 @@ export async function buildApp(
   await registerMcpRoute(app, {
     config,
     database: dependencies.database,
+    auth,
     getChannel: dependencies.getChannel ?? (() => null),
   });
 
