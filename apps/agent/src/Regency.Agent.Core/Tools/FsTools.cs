@@ -460,30 +460,59 @@ public sealed class FsTools
         return new FileReadResult(true, null, resolved, bytes.Length, sha256, text);
     }
 
-    /// <summary>Appends to a file that is already allowed, through one checked handle.</summary>
+    /// <summary>
+    /// Appends to a file that is already allowed, without writing into the original.
+    ///
+    /// The old bytes are copied into a temporary file beside the target, the new bytes are appended
+    /// there, and the temporary file is moved into place. Appending in place would leave the extra
+    /// bytes behind if the call was cancelled half way: the change would have landed and the call
+    /// would still report that it did not happen.
+    /// </summary>
     private async Task<(bool Ok, string? ErrorCode, string? Path, long BytesWritten)> AppendAsync(
         string resolved,
         byte[] bytes,
         CancellationToken cancellationToken)
     {
-        await using var stream = new FileStream(
-            resolved,
-            FileMode.OpenOrCreate,
-            FileAccess.Write,
-            FileShare.None,
-            bufferSize: 64 * 1024,
-            FileOptions.Asynchronous);
+        var directory = Path.GetDirectoryName(resolved)
+            ?? throw new InvalidOperationException("a resolved path always has a directory");
 
-        if (!HandleIsInsideRoots(stream.SafeFileHandle, resolved, out var finalPath))
+        var temporary = Path.Combine(directory, $".{Path.GetFileName(resolved)}.{Guid.NewGuid():N}.tmp");
+
+        try
         {
-            return (false, "E_PATH_DENIED", null, 0);
+            if (File.Exists(resolved))
+            {
+                File.Copy(resolved, temporary, overwrite: false);
+            }
+
+            await using (var stream = new FileStream(
+                temporary,
+                FileMode.OpenOrCreate,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 64 * 1024,
+                FileOptions.Asynchronous))
+            {
+                if (!HandleIsInsideRoots(stream.SafeFileHandle, temporary, out _))
+                {
+                    return (false, "E_PATH_DENIED", null, 0);
+                }
+
+                stream.Seek(0, SeekOrigin.End);
+                await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+                await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            File.Move(temporary, resolved, overwrite: true);
+
+            return (true, null, resolved, bytes.Length);
         }
-
-        stream.Seek(0, SeekOrigin.End);
-        await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-
-        return (true, null, finalPath, bytes.Length);
+        finally
+        {
+            TryDelete(temporary);
+        }
     }
 
     private static void TryDelete(string path)

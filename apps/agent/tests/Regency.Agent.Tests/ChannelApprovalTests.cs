@@ -265,4 +265,76 @@ public sealed class ChannelApprovalTests : IDisposable
             // A cancelled run is allowed to end however the socket ends.
         }
     }
+
+    [Fact]
+    public async Task ADroppedSocketCancelsTheCallThatWasWaitingForApproval()
+    {
+        var (listener, endpoint) = Listen();
+
+        using (listener)
+        {
+            var path = Path.Combine(_root, "dropped-mid-approval.txt");
+            CancellationToken window = default;
+
+            var server = Task.Run(async () =>
+            {
+                var socket = await AcceptAsync(listener);
+                await SendAsync(socket, "challenge", new { nonce = "nonce-3" });
+                await ReceiveAsync(socket);
+                await SendAsync(socket, "auth_ok", new { device_id = "device-1" });
+                await ReceiveAsync(socket);
+
+                await SendAsync(
+                    socket,
+                    "request",
+                    new { tool = "fs_write", args = new { path, content = "nobody is left to answer" }, action_id = "action-3" },
+                    id: "request-3");
+
+                while (true)
+                {
+                    var message = await ReceiveAsync(socket);
+
+                    if (message.GetProperty("type").GetString() == "approval_pending")
+                    {
+                        // The server gives up and the connection dies under the call: it has
+                        // already told its caller the outcome is unknown, so this machine must not
+                        // run the call if the person clicks yes a moment later.
+                        socket.Abort();
+                        return;
+                    }
+                }
+            });
+
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            await using var client = new AgentChannelClient(
+                endpoint,
+                "device-1",
+                DeviceKey.Generate(),
+                "test",
+                TimeSpan.FromMinutes(5),
+                (_, _) => { },
+                _dispatcher,
+                prompt =>
+                {
+                    window = prompt.Cancellation;
+                    return new TaskCompletionSource<bool>().Task;
+                });
+
+            var run = client.RunAsync(stop.Token);
+            await server;
+
+            // The window has to be told, not left standing on a call that no longer exists.
+            for (var i = 0; i < 50 && !window.IsCancellationRequested; i++)
+            {
+                await Task.Delay(100);
+            }
+
+            stop.Cancel();
+            await Swallow(run);
+
+            Assert.True(window.CanBeCanceled);
+            Assert.True(window.IsCancellationRequested);
+            Assert.False(File.Exists(path));
+        }
+    }
 }

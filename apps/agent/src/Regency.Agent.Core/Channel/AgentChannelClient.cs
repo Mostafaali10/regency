@@ -216,7 +216,15 @@ public sealed class AgentChannelClient : IAsyncDisposable
     {
         using var socket = new ClientWebSocket();
         _socket = socket;
-        await socket.ConnectAsync(ToWebSocketUri(_endpoint), cancellationToken).ConfigureAwait(false);
+
+        // One token per connection, not one for the whole run. A socket that dies ends the calls
+        // that were riding on it: the server has already rejected them and told its caller the
+        // outcome is unknown, so a window still open on this machine, or a call that starts
+        // because someone clicked yes a second later, would be changing a machine for nobody.
+        using var connection = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var connectionToken = connection.Token;
+
+        await socket.ConnectAsync(ToWebSocketUri(_endpoint), connectionToken).ConfigureAwait(false);
 
         var buffer = new byte[16 * 1024];
         var received = new List<byte>(1024);
@@ -226,9 +234,9 @@ public sealed class AgentChannelClient : IAsyncDisposable
         {
             try
             {
-                while (await heartbeatTimer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+                while (await heartbeatTimer.WaitForNextTickAsync(connectionToken).ConfigureAwait(false))
                 {
-                    await SendAsync(socket, "heartbeat", new { seq = 0 }, cancellationToken).ConfigureAwait(false);
+                    await SendAsync(socket, "heartbeat", new { seq = 0 }, connectionToken).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException)
@@ -239,17 +247,17 @@ public sealed class AgentChannelClient : IAsyncDisposable
             {
                 // The socket died; the receive loop notices and reconnects.
             }
-        }, cancellationToken);
+        }, connectionToken);
 
         try
         {
-            while (socket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
+            while (socket.State == WebSocketState.Open && !connectionToken.IsCancellationRequested)
             {
                 received.Clear();
                 WebSocketReceiveResult result;
                 do
                 {
-                    result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellationToken).ConfigureAwait(false);
+                    result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), connectionToken).ConfigureAwait(false);
                     if (result.MessageType == WebSocketMessageType.Close)
                     {
                         return Classify(socket.CloseStatus);
@@ -258,11 +266,16 @@ public sealed class AgentChannelClient : IAsyncDisposable
                 }
                 while (!result.EndOfMessage);
 
-                await HandleMessageAsync(socket, received.ToArray(), cancellationToken).ConfigureAwait(false);
+                await HandleMessageAsync(socket, received.ToArray(), connectionToken).ConfigureAwait(false);
             }
         }
         finally
         {
+            // Before anything else: everything this connection started stops here. This is the
+            // "a dropped channel fails closed" rule, applied on the device and not only on the
+            // server.
+            connection.Cancel();
+
             heartbeatTimer.Dispose();
             await Task.WhenAny(heartbeatTask, Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None)).ConfigureAwait(false);
             _socket = null;

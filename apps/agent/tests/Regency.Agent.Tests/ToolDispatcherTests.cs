@@ -553,4 +553,28 @@ public sealed class ToolDispatcherTests : IDisposable
         Assert.Equal("E_CANCELLED", outcome.ErrorCode);
         Assert.False(File.Exists(marker));
     }
+
+    [Fact]
+    public async Task ACancelledAppendLeavesTheFileWithoutTheNewBytes()
+    {
+        // Append wrote into the original file, so a cancel half way left the extra bytes behind
+        // and the call still reported that it did not happen. It now appends into a copy and
+        // moves that into place, so a cancel leaves the original byte for byte.
+        var path = WriteFile("appended.txt", "the original line");
+
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var outcome = await _dispatcher.ExecuteAsync(
+            "fs_write",
+            Args(new { path, content = "\nthe line that never lands", mode = "append" }),
+            "action-43",
+            Approval("action-43"),
+            cancelled.Token);
+
+        Assert.False(outcome.Ok);
+        Assert.Equal("E_CANCELLED", outcome.ErrorCode);
+        Assert.Equal("the original line", File.ReadAllText(path));
+        Assert.Empty(Directory.EnumerateFiles(_root, "*.tmp", SearchOption.AllDirectories));
+    }
 }

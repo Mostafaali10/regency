@@ -569,7 +569,8 @@ public sealed class ToolDispatcher
         "E_BAD_PATTERN" => "That pattern is not a valid expression.",
         "E_NOT_DIR" => "That path is not a folder.",
         "E_LIMIT" => "There is more here than one call returns; narrow the request.",
-        _ => "The read failed.",
+        "E_CANCELLED" => "The call was cancelled before it finished, so nothing was changed.",
+        _ => "The call failed.",
     };
 
     private static string? RequiredString(JsonElement args, string name) =>

@@ -91,7 +91,7 @@ interface RecordedApproval {
 }
 
 /**
- * How long a recorded approval stays usable. The device owns the 60 second prompt; this adds
+ * How long a recorded approval stays usable. The device owns the 25 second prompt; this adds
  * room for the response to arrive and no more, so an approval cannot be banked for later.
  */
 const APPROVAL_TTL_MS = 5 * 60 * 1000;
@@ -157,6 +157,11 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
     }
   }, 60_000);
   approvalSweeper.unref?.();
+
+  // The sweeper belongs to the server, not to one connection, so it is cleared when the server
+  // stops rather than when a device disconnects: clearing it on every close would stop the sweep
+  // for every other device still connected.
+  wss.on('close', () => clearInterval(approvalSweeper));
 
   wss.on('connection', (socket, request) => {
     const log = deps.log.child({ channel: 'agent', remote: request.socket.remoteAddress });
@@ -339,7 +344,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
         }
 
         case 'approval_pending': {
-          // The device is showing a prompt; nothing has run. The device owns the 60 second
+          // The device is showing a prompt; nothing has run. The device owns the 25 second
           // window, so the server only records that the action is waiting.
           log.info(
             { requestId: message.payload.request_id, actionId: message.payload.action_id },

@@ -8,7 +8,7 @@ namespace Regency.Agent;
 ///
 /// It is deliberately not a yes/no box with a timer alone: it names the tool and the arguments, so
 /// "allow" is a decision about something specific rather than a reflex. The countdown is the
-/// device's own sixty seconds; when it runs out the answer is no, because a window nobody answered
+/// device's own window (25 seconds, set by the channel); when it runs out the answer is no, because a window nobody answered
 /// is not consent.
 /// </summary>
 public sealed class ApprovalForm : Form
