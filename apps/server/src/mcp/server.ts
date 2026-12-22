@@ -380,6 +380,9 @@ export async function deviceForAuthUser(
     .where(
       and(
         eq(accounts.authUserId, authUserId),
+        // A suspended account keeps its rows but stops working: the device is only reachable
+        // while the account behind it is active.
+        eq(accounts.status, 'active'),
         eq(devices.status, 'active'),
         isNull(devices.revokedAt),
       ),
