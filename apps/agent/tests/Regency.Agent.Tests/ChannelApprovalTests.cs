@@ -1,0 +1,268 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using Regency.Agent.Core.Channel;
+using Regency.Agent.Core.Identity;
+using Regency.Agent.Core.Tools;
+using Regency.Agent.Journal;
+using Xunit;
+
+namespace Regency.Agent.Tests;
+
+/// <summary>
+/// The whole journey, not its halves: the real channel client, the real dispatcher and a real
+/// socket, with a stand-in for the window the person clicks. The dispatcher tests prove the rules
+/// and the window is a WinForms dialog nothing in a test can click, so this is where "a call goes
+/// out, the person is asked, the machine changes, the caller hears back" is actually run.
+/// </summary>
+public sealed class ChannelApprovalTests : IDisposable
+{
+    private readonly string _root;
+    private readonly FsTools _fs;
+    private readonly ActionJournal _journal;
+    private readonly ToolDispatcher _dispatcher;
+
+    public ChannelApprovalTests()
+    {
+        _root = Directory.CreateTempSubdirectory("regency-channel-").FullName;
+        _fs = new FsTools(new[] { _root });
+        _journal = new ActionJournal(Path.Combine(_root, ".journal"));
+        _dispatcher = new ToolDispatcher(_fs, _journal);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    [Fact]
+    public async Task AnApprovedWriteRunsAndIsAnsweredOnTheRequestIdItArrivedOn()
+    {
+        var (listener, endpoint) = Listen();
+
+        using (listener)
+        {
+            var path = Path.Combine(_root, "through-the-channel.txt");
+            var seen = new List<string>();
+
+            var server = Task.Run(async () =>
+            {
+                var socket = await AcceptAsync(listener);
+                await SendAsync(socket, "challenge", new { nonce = "nonce-1" });
+
+                seen.Add((await ReceiveAsync(socket)).GetProperty("type").GetString()!);
+                await SendAsync(socket, "auth_ok", new { device_id = "device-1" });
+
+                seen.Add((await ReceiveAsync(socket)).GetProperty("type").GetString()!);
+
+                await SendAsync(
+                    socket,
+                    "request",
+                    new { tool = "fs_write", args = new { path, content = "written through the channel" }, action_id = "action-1" },
+                    id: "request-1");
+
+                while (true)
+                {
+                    var message = await ReceiveAsync(socket);
+                    var type = message.GetProperty("type").GetString()!;
+                    seen.Add(type);
+
+                    if (type == "response")
+                    {
+                        return message;
+                    }
+                }
+            });
+
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            await using var client = new AgentChannelClient(
+                endpoint,
+                "device-1",
+                DeviceKey.Generate(),
+                "test",
+                TimeSpan.FromMinutes(5),
+                (_, _) => { },
+                _dispatcher,
+                _ => Task.FromResult(true));
+
+            var run = client.RunAsync(stop.Token);
+            var response = await server;
+
+            stop.Cancel();
+            await Swallow(run);
+
+            Assert.Equal("request-1", response.GetProperty("id").GetString());
+            Assert.True(response.GetProperty("payload").GetProperty("ok").GetBoolean());
+            Assert.Equal("written through the channel", File.ReadAllText(path));
+
+            // The order is the promise: the person was asked before anything ran.
+            Assert.Contains("approval_pending", seen);
+            Assert.Contains("approval_result", seen);
+            Assert.True(seen.IndexOf("approval_pending") < seen.IndexOf("response"));
+        }
+    }
+
+    [Fact]
+    public async Task ACancelDuringTheApprovalWindowClosesTheWindowAndChangesNothing()
+    {
+        var (listener, endpoint) = Listen();
+
+        using (listener)
+        {
+            var path = Path.Combine(_root, "cancelled-before-it-ran.txt");
+            CancellationToken window = default;
+
+            var server = Task.Run(async () =>
+            {
+                var socket = await AcceptAsync(listener);
+                await SendAsync(socket, "challenge", new { nonce = "nonce-2" });
+                await ReceiveAsync(socket);
+                await SendAsync(socket, "auth_ok", new { device_id = "device-1" });
+                await ReceiveAsync(socket);
+
+                await SendAsync(
+                    socket,
+                    "request",
+                    new { tool = "fs_write", args = new { path, content = "should never be written" }, action_id = "action-2" },
+                    id: "request-2");
+
+                // Wait for the window to open, then take the caller away while it is still open.
+                while (true)
+                {
+                    var message = await ReceiveAsync(socket);
+                    var type = message.GetProperty("type").GetString()!;
+
+                    if (type == "approval_pending")
+                    {
+                        await SendAsync(socket, "cancel", new { request_id = "request-2", reason = "caller gave up" });
+                        continue;
+                    }
+
+                    if (type == "response")
+                    {
+                        return message;
+                    }
+                }
+            });
+
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            await using var client = new AgentChannelClient(
+                endpoint,
+                "device-1",
+                DeviceKey.Generate(),
+                "test",
+                TimeSpan.FromMinutes(5),
+                (_, _) => { },
+                _dispatcher,
+                prompt =>
+                {
+                    // The window that never gets an answer: the cancel has to reach it, not wait
+                    // out its own expiry.
+                    window = prompt.Cancellation;
+                    return new TaskCompletionSource<bool>().Task;
+                });
+
+            var run = client.RunAsync(stop.Token);
+            var response = await server;
+
+            stop.Cancel();
+            await Swallow(run);
+
+            Assert.Equal("request-2", response.GetProperty("id").GetString());
+            Assert.False(response.GetProperty("payload").GetProperty("ok").GetBoolean());
+            Assert.Equal("E_CANCELLED", response.GetProperty("payload").GetProperty("error").GetProperty("code").GetString());
+            Assert.False(File.Exists(path));
+
+            // The window was told to close, and the entry it was waiting on is gone with it.
+            Assert.True(window.CanBeCanceled);
+            Assert.True(window.IsCancellationRequested);
+        }
+    }
+
+    private static (HttpListener Listener, Uri Endpoint) Listen()
+    {
+        var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+
+        var listener = new HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+
+        return (listener, new Uri($"http://127.0.0.1:{port}/"));
+    }
+
+    private static async Task<WebSocket> AcceptAsync(HttpListener listener)
+    {
+        var context = await listener.GetContextAsync();
+        return (await context.AcceptWebSocketAsync(null)).WebSocket;
+    }
+
+    private static Task SendAsync(WebSocket socket, string type, object payload, string? id = null)
+    {
+        var envelope = JsonSerializer.Serialize(new
+        {
+            v = 1,
+            id = id ?? Guid.NewGuid().ToString(),
+            type,
+            ts = DateTimeOffset.UtcNow.ToString("O"),
+            payload,
+        });
+
+        return socket.SendAsync(
+            Encoding.UTF8.GetBytes(envelope),
+            WebSocketMessageType.Text,
+            endOfMessage: true,
+            CancellationToken.None);
+    }
+
+    private static async Task<JsonElement> ReceiveAsync(WebSocket socket)
+    {
+        var buffer = new byte[16 * 1024];
+        using var stream = new MemoryStream();
+
+        while (true)
+        {
+            var result = await socket.ReceiveAsync(buffer, CancellationToken.None);
+
+            if (result.MessageType == WebSocketMessageType.Close)
+            {
+                throw new InvalidOperationException("the client closed before answering");
+            }
+
+            stream.Write(buffer, 0, result.Count);
+
+            if (result.EndOfMessage)
+            {
+                break;
+            }
+        }
+
+        using var document = JsonDocument.Parse(stream.ToArray());
+        return document.RootElement.Clone();
+    }
+
+    private static async Task Swallow(Task run)
+    {
+        try
+        {
+            await run;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception)
+        {
+            // A cancelled run is allowed to end however the socket ends.
+        }
+    }
+}
