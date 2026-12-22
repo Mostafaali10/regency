@@ -44,7 +44,12 @@ public sealed class AgentChannelClient : IAsyncDisposable
     private const int ProtocolVersion = 1;
 
     /// <summary>How long the local prompt stays open. The device owns this, not the server.</summary>
-    private const int APPROVAL_WINDOW_SECONDS = 60;
+    /// <summary>
+    /// How long the person at the machine has to answer, and deliberately shorter than the
+    /// server's 30-second request deadline. A window that outlives its caller is worse than none:
+    /// the person approves, and the action runs for a caller that already gave up.
+    /// </summary>
+    private const int APPROVAL_WINDOW_SECONDS = 25;
     /// <summary>
     /// How often a machine waiting for dashboard approval asks again. Slow on purpose: the
     /// approval may come minutes or hours later, and the server does not need the traffic.
@@ -326,7 +331,24 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
             case "request":
             {
-                await HandleRequestAsync(socket, root, cancellationToken).ConfigureAwait(false);
+                // Off the receive loop on purpose. A call that needs approval keeps this method
+                // busy for as long as the person takes, and a loop parked there cannot read the
+                // cancel that arrives when the caller gives up. The element is cloned because the
+                // document it came from is disposed at the end of this iteration.
+                var request = root.Clone();
+                _ = Task.Run(
+                    async () =>
+                    {
+                        try
+                        {
+                            await HandleRequestAsync(socket, request, cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (Exception error)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"request failed: {error}");
+                        }
+                    },
+                    CancellationToken.None);
                 break;
             }
 
@@ -385,6 +407,11 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
         var started = System.Diagnostics.Stopwatch.StartNew();
 
+        // Registered before anything can wait: a cancel that arrives while the person is still
+        // deciding has to find this request, or the window keeps waiting for a caller that left.
+        using var callCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _inflight[requestId] = callCancellation;
+
         if (_dispatcher is null)
         {
             await SendResponseAsync(
@@ -392,6 +419,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
                 requestId,
                 new { ok = false, error = new { code = "E_NOT_IMPLEMENTED", message = "This agent has no tool dispatcher." }, elapsed_ms = 0L },
                 cancellationToken).ConfigureAwait(false);
+            _inflight.TryRemove(requestId, out _);
             return;
         }
 
@@ -415,6 +443,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
                         elapsed_ms = started.ElapsedMilliseconds,
                     },
                     cancellationToken).ConfigureAwait(false);
+                _inflight.TryRemove(requestId, out _);
                 return;
             }
 
@@ -437,7 +466,25 @@ public sealed class AgentChannelClient : IAsyncDisposable
             try
             {
                 approved = await _onApproval(
-                    new ApprovalPrompt(tool, args, TimeSpan.FromSeconds(APPROVAL_WINDOW_SECONDS))).ConfigureAwait(false);
+                        new ApprovalPrompt(tool, args, TimeSpan.FromSeconds(APPROVAL_WINDOW_SECONDS)))
+                    .WaitAsync(callCancellation.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The caller gave up while the window was open. Say so, and run nothing: the
+                // approval token below is never created.
+                await SendResponseAsync(
+                    socket,
+                    requestId,
+                    new
+                    {
+                        ok = false,
+                        error = new { code = "E_CANCELLED", message = "The call was cancelled while it waited for approval." },
+                        elapsed_ms = started.ElapsedMilliseconds,
+                    },
+                    CancellationToken.None).ConfigureAwait(false);
+                return;
             }
             catch (Exception error)
             {
@@ -462,6 +509,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
                         elapsed_ms = started.ElapsedMilliseconds,
                     },
                     cancellationToken).ConfigureAwait(false);
+                _inflight.TryRemove(requestId, out _);
                 return;
             }
 
@@ -478,9 +526,8 @@ public sealed class AgentChannelClient : IAsyncDisposable
                 cancellationToken).ConfigureAwait(false);
         }
 
-        // One token per call, so a cancel for this request cancels this request and nothing else.
-        using var callCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _inflight[requestId] = callCancellation;
+        // The token was created at the top of this method, so a cancel could reach this call even
+        // while the approval window was still open.
 
         Tools.ToolOutcome outcome;
         try
