@@ -369,10 +369,10 @@ function scopesFromClaims(claims: AccessTokenClaims): readonly Scope[] {
 }
 
 /** The active device this person's tools should run on: the one seen most recently. */
-export async function deviceForAuthUser(
+export async function devicesForAuthUser(
   database: Database,
   authUserId: string,
-): Promise<string | null> {
+): Promise<string[]> {
   const rows = await database
     .select({ id: devices.id })
     .from(devices)
@@ -388,8 +388,8 @@ export async function deviceForAuthUser(
       ),
     )
     .orderBy(desc(devices.lastSeen))
-    .limit(1);
-  return rows[0]?.id ?? null;
+    .limit(5);
+  return rows.map((row) => row.id);
 }
 
 /**
@@ -414,8 +414,8 @@ export function createOAuthMcpHandler(
       if (!authUserId) {
         return json({ error: { code: 'E_UNAUTHENTICATED', message: 'The token names no user.' } }, 401);
       }
-      const deviceId = await deviceForAuthUser(database, authUserId);
-      if (!deviceId) {
+      const candidates = await devicesForAuthUser(database, authUserId);
+      if (candidates.length === 0) {
         return json(
           {
             error: {
@@ -426,6 +426,12 @@ export function createOAuthMcpHandler(
           409,
         );
       }
+      // A stored device can be switched off, and its row does not say so. Prefer one that holds a
+      // socket right now, and fall back to the most recently seen: the call then fails with
+      // E_DEVICE_OFFLINE from the channel, which is a truthful answer, rather than silently
+      // routing to a machine that is not there.
+      const channel = options.getChannel();
+      const deviceId = candidates.find((id) => channel?.isConnected(id)) ?? candidates[0]!;
       return handler(request, { deviceId, scopes: scopesFromClaims(claims) });
     },
     { resource },

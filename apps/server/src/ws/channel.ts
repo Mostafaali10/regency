@@ -61,6 +61,11 @@ export interface ChannelRequest {
 export interface AgentChannel {
   /** Send a request to one device and wait for its response. */
   request(deviceId: string, message: ChannelRequest): Promise<Response['payload']>;
+  /**
+   * True while that device holds a live socket. A stored device can be switched off, and the
+   * row does not say so: only the socket does.
+   */
+  isConnected(deviceId: string): boolean;
   /** Drop every socket and stop the heartbeat timers. */
   close(): void;
 }
@@ -446,6 +451,10 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
   });
 
   return {
+    isConnected(deviceId) {
+      return deviceSockets.get(deviceId)?.readyState === WebSocket.OPEN;
+    },
+
     request(deviceId, message) {
       const socket = deviceSockets.get(deviceId);
 
