@@ -83,12 +83,13 @@ executed).
   identifier, which made every registration fail. Both are fixed, and `LOG_LEVEL=silent` now
   reaches better-auth's own logger, so the suite prints nothing it does not mean.
 - A tool call is not yet written to tool_calls, approvals or audit_events: those write paths belong to the execution path in P4, and until then the tables are empty by design.
-- D16 says better-auth replaces the handwritten Google flow before the OAuth 2.1 server is
-  written. That migration is not mechanical: better-auth brings its own `user`, `session`,
-  `account` and `verification` tables, while this schema keeps the address encrypted at rest
-  (AES-256-GCM, lookups by `email_hash`) in `accounts`, and keys devices, pairing requests and
-  sessions to that row. Migrating means either teaching a custom adapter to encrypt and decrypt
-  the email field on every read and write, or storing the address in clear for better-auth and
-  giving up that property. That is a decision about the database and about at-rest encryption,
-  so it is written down here rather than taken quietly at midnight. Until it is taken, `POST /mcp`
-  stays on the development test token and no OAuth endpoint exists.
+- D16 is settled by D18: better-auth owns sign-in and the OAuth 2.1 endpoints, `user.email` holds
+  the address in clear, and the encrypted copy in `accounts` with `email_hash` stays the audited
+  record and the lookup key. What that gives up is the property that no address is stored in
+  clear; see `docs/adr/0001-better-auth-for-oauth.md`. What the move must not lose is D13's
+  invite allowlist, D14's renewing session window and D15's leave-other-sessions-alone, and the
+  suite covers all three.
+- Google sign-in itself is unverified, not implemented: the OAuth server is proven end to end with
+  a test sign-in (registration, PKCE, consent, code exchange, D15), but no run has signed in with
+  a real Google account in a real browser. Until one does, "sign in with Google works" is a claim
+  nobody has earned.
