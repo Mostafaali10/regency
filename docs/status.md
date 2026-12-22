@@ -90,7 +90,9 @@ executed).
   clear; see `docs/adr/0001-better-auth-for-oauth.md`. What the move must not lose is D13's
   invite allowlist, D14's renewing session window and D15's leave-other-sessions-alone, and the
   suite covers all three.
-- Google sign-in itself is unverified, not implemented: the OAuth server is proven end to end with
-  a test sign-in (registration, PKCE, consent, code exchange, D15), but no run has signed in with
-  a real Google account in a real browser. Until one does, "sign in with Google works" is a claim
-  nobody has earned.
+- Google sign-in is verified against a real Google account in a real browser: the flow completes,
+  the callback sets a session, and the dashboard shows the account and its paired device. It took
+  two fixes that no test could have found, because the suites sign in with a test account and
+  never cross origins: better-auth trusted only its own baseURL, so the dashboard origin answered
+  "Invalid origin", and the sign-in asked for a relative callbackURL, which resolved against the
+  API and landed the person on a 404 after a successful sign-in.
