@@ -52,6 +52,7 @@ executed).
 | infra/scripts/restore.sh | implemented | Refuses any target whose name does not end in _restore_test unless RESTORE_CONFIRM=yes, and revokes every restored session after the restore, so a token revoked after the dump was taken cannot come back alive |
 | `infra/scripts/test-backup-restore.sh` | implemented | Passed end to end on a real PostgreSQL 16.13, and it now drives `backup.sh` and `restore.sh` themselves rather than a parallel copy of their commands |
 | CI (`ci.yml`) | implemented | Running on GitHub since 2026-12-21. The node job reaches the database checks; the restore step is the one that failed and was fixed |
+| Channel rules | implemented | 2 vitest cases on the agent channel itself: a call to a device with no socket is refused with `E_DEVICE_OFFLINE`, and the fifth open call on one device is refused with `E_DEVICE_BUSY` instead of queueing, because a person can only read so many prompts at once |
 | `tests/isolation` | implemented | The release gate, run as a named step in the CI `node` job against the same PostgreSQL, so a run where it fails cannot be called green |
 
 ## Known gaps that are decisions, not bugs
