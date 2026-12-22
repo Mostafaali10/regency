@@ -160,7 +160,7 @@ public sealed class SearchTools
                 }
                 else if (file.Length <= MaxContentBytes)
                 {
-                    var match = MatchInFile(file, matcher!);
+                    var match = MatchInFile(file, matcher!, cancellationToken);
                     if (match is not null)
                     {
                         hits.Add(match);
@@ -189,7 +189,7 @@ public sealed class SearchTools
     }
 
     /// <summary>The first line that matches, with enough of it to recognise. Null when nothing matches.</summary>
-    private static SearchHit? MatchInFile(FileInfo file, System.Text.RegularExpressions.Regex matcher)
+    private static SearchHit? MatchInFile(FileInfo file, System.Text.RegularExpressions.Regex matcher, CancellationToken cancellationToken)
     {
         try
         {
@@ -200,6 +200,13 @@ public sealed class SearchTools
             while (reader.ReadLine() is { } line)
             {
                 lineNumber++;
+
+                // One file can be 200,000 lines, and reading it is the longest thing this tool
+                // does. Without a check here a cancel waits for the whole file.
+                if ((lineNumber & 1023) == 0 && cancellationToken.IsCancellationRequested)
+                {
+                    return null;
+                }
 
                 if (lineNumber > 200_000)
                 {
