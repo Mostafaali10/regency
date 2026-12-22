@@ -74,7 +74,9 @@ public sealed class ExecTools
             return Task.FromResult(ExecResult.Denied("E_APPROVAL_EXPIRED"));
         }
 
-        if (!_fs.IsWithinRoots(request.WorkingDirectory, out _))
+        // IsAllowed, not IsWithinRoots: the roots check alone follows a reparse point straight out
+        // of them, and the working directory is where the program runs.
+        if (!_fs.IsAllowed(request.WorkingDirectory, out _))
         {
             return Task.FromResult(ExecResult.Denied("E_CWD_DENIED"));
         }

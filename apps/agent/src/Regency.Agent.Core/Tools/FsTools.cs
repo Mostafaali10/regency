@@ -293,7 +293,9 @@ public sealed class FsTools
         // an unbounded maxBytes turned one read into an out-of-memory on a large file.
         maxBytes = Math.Clamp(maxBytes, 1, MaxReadBytes);
 
-        if (!IsWithinRoots(path, out var resolved))
+        // IsAllowed, not IsWithinRoots: a read follows a link, so the containment check has to
+        // reject a path that leaves the roots through one.
+        if (!IsAllowed(path, out var resolved))
         {
             return new FileReadResult(false, "E_PATH_DENIED", null, 0, null, null);
         }

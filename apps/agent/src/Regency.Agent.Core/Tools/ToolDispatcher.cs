@@ -111,6 +111,13 @@ public sealed class ToolDispatcher
                         return ToolOutcome.Failed("E_APPROVAL_EXPIRED", Describe("E_APPROVAL_EXPIRED"), started.ElapsedMilliseconds);
                     }
 
+                    // The token names the action it was given for. A token for a different action
+                    // is not consent for this one, however fresh it is.
+                    if (!string.Equals(approval.ActionId, actionId, StringComparison.Ordinal))
+                    {
+                        return ToolOutcome.Failed("E_APPROVAL_MISMATCH", "The approval was given for a different action.", started.ElapsedMilliseconds);
+                    }
+
                     var outcome = tool switch
                     {
                         "fs_write" => await WriteAsync(args, started, cancellationToken).ConfigureAwait(false),
