@@ -34,6 +34,33 @@ public static class InteractiveSession
         int length,
         out int needed);
 
+    /// <summary>
+    /// True while the lock screen owns this session. LogonUI runs in the user's own session for as
+    /// long as the machine is locked, and the approval window would be drawn behind it.
+    /// </summary>
+    private static bool LockScreenIsUp(int sessionId)
+    {
+        try
+        {
+            foreach (var process in System.Diagnostics.Process.GetProcessesByName("LogonUI"))
+            {
+                using (process)
+                {
+                    if (process.SessionId == sessionId)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // A process list that cannot be read must not stop a prompt that might be visible.
+        }
+
+        return false;
+    }
+
     /// <summary>True when a window opened now would be seen and could be clicked.</summary>
     public static bool IsAvailable()
     {
@@ -42,17 +69,28 @@ public static class InteractiveSession
             return false;
         }
 
+        var sessionId = -1;
         try
         {
-            // Session 0 is where a service runs: no person, no desktop to ask on.
-            if (System.Diagnostics.Process.GetCurrentProcess().SessionId == 0)
-            {
-                return false;
-            }
+            sessionId = System.Diagnostics.Process.GetCurrentProcess().SessionId;
         }
         catch (Exception)
         {
             // An unreadable session id is not a reason to refuse a prompt that might be visible.
+        }
+
+        // Session 0 is where a service runs: no person, no desktop to ask on.
+        if (sessionId == 0)
+        {
+            return false;
+        }
+
+        // Measured on Windows 11: OpenInputDesktop keeps returning the session's "Default" desktop
+        // while the machine is locked, so the desktop name alone says a prompt would be visible when
+        // it would not. What does change is LogonUI, which owns the lock screen inside the session.
+        if (sessionId > 0 && LockScreenIsUp(sessionId))
+        {
+            return false;
         }
 
         var desktop = OpenInputDesktop(0, false, DesktopReadObjects);
