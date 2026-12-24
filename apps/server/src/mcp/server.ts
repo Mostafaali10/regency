@@ -5,7 +5,7 @@ import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
 import { BETA_TOOLS, getTool } from '@regency/mcp-tools';
 import type { Database } from '../db/client.js';
-import { accounts, auditEvents, devices, toolCalls } from '../db/schema.js';
+import { accounts, auditEvents, deviceAccounts, devices, toolCalls } from '../db/schema.js';
 import type { createAuth } from '../lib/auth.js';
 import type { Config } from '../lib/config.js';
 import { Scope, can, requiresApproval } from '../policy/scopes.js';
@@ -584,7 +584,8 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     return handler(request, {
       deviceId: device.deviceId,
       accountId: device.accountId,
-      scopes: TOKEN_SCOPES,
+      // The development token asks for everything; the machine decides what that means.
+      scopes: effectiveScopes(TOKEN_SCOPES, device.grant),
     });
   };
 }
@@ -612,11 +613,18 @@ function scopesFromClaims(claims: AccessTokenClaims): readonly Scope[] {
 export async function devicesForAuthUser(
   database: Database,
   authUserId: string,
-): Promise<{ deviceId: string; accountId: string }[]> {
+): Promise<{ deviceId: string; accountId: string; grant: readonly string[] }[]> {
   const rows = await database
-    .select({ id: devices.id, accountId: devices.accountId })
+    .select({ id: devices.id, accountId: devices.accountId, grant: deviceAccounts.scope })
     .from(devices)
     .innerJoin(accounts, eq(devices.accountId, accounts.id))
+    .leftJoin(
+      deviceAccounts,
+      and(
+        eq(deviceAccounts.deviceId, devices.id),
+        eq(deviceAccounts.accountId, devices.accountId),
+      ),
+    )
     .where(
       and(
         eq(accounts.authUserId, authUserId),
@@ -629,21 +637,68 @@ export async function devicesForAuthUser(
     )
     .orderBy(desc(devices.lastSeen))
     .limit(5);
-  return rows.map((row) => ({ deviceId: row.id, accountId: row.accountId }));
+  return rows.map((row) => ({
+    deviceId: row.id,
+    accountId: row.accountId,
+    grant: row.grant ?? ['fs.read'],
+  }));
 }
 
-/** The account a device belongs to, for the development token, which names a device and no user. */
+/** What a stored device grant permits, as tool scopes. */
+const GRANT_SCOPES: Record<string, readonly Scope[]> = {
+  'fs.read': [Scope.Read],
+  'fs.write': [Scope.Read, Scope.Write],
+  'fs.execute': [Scope.Read, Scope.Execute],
+};
+
+export function scopesFromGrant(grant: readonly string[]): readonly Scope[] {
+  const allowed = new Set<Scope>();
+  for (const entry of grant) {
+    for (const scope of GRANT_SCOPES[entry] ?? []) {
+      allowed.add(scope);
+    }
+  }
+  return [...allowed];
+}
+
+/**
+ * What a caller may actually do: the token's own scopes, cut down to what the machine allows.
+ *
+ * The person's grant on the device is the ceiling. A token cannot widen it, so a client that
+ * asked for write on a read-only machine is refused here rather than at the machine, and the
+ * refusal is recorded.
+ */
+export function effectiveScopes(
+  tokenScopes: readonly Scope[],
+  grant: readonly string[],
+): readonly Scope[] {
+  const allowed = scopesFromGrant(grant);
+  return tokenScopes.filter((scope) => allowed.includes(scope));
+}
+
+/**
+ * The account and the grant behind a device, for the development token, which names a device and
+ * no user. The grant is read here too: a shortcut for developers must not be a way around the
+ * permission the person set on their own machine.
+ */
 async function accountForDevice(
   database: Database,
   deviceId: string,
-): Promise<{ deviceId: string; accountId: string } | null> {
+): Promise<{ deviceId: string; accountId: string; grant: readonly string[] } | null> {
   const rows = await database
-    .select({ accountId: devices.accountId })
+    .select({ accountId: devices.accountId, grant: deviceAccounts.scope })
     .from(devices)
+    .leftJoin(
+      deviceAccounts,
+      and(
+        eq(deviceAccounts.deviceId, devices.id),
+        eq(deviceAccounts.accountId, devices.accountId),
+      ),
+    )
     .where(eq(devices.id, deviceId))
     .limit(1);
   const row = rows[0];
-  return row ? { deviceId, accountId: row.accountId } : null;
+  return row ? { deviceId, accountId: row.accountId, grant: row.grant ?? ['fs.read'] } : null;
 }
 
 /**
@@ -690,7 +745,7 @@ export function createOAuthMcpHandler(
       return handler(request, {
         deviceId: chosen.deviceId,
         accountId: chosen.accountId,
-        scopes: scopesFromClaims(claims),
+        scopes: effectiveScopes(scopesFromClaims(claims), chosen.grant),
       });
     },
     { resource },
