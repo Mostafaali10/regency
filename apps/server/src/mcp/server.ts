@@ -605,8 +605,7 @@ const TOOL_SCOPES: readonly Scope[] = [Scope.Read, Scope.Write, Scope.Execute];
  */
 function scopesFromClaims(claims: AccessTokenClaims): readonly Scope[] {
   const granted = (claims.scope ?? '').split(/\s+/).filter(Boolean);
-  const ours = granted.filter((scope): scope is Scope => TOOL_SCOPES.some((known) => known === scope));
-  return ours.length > 0 ? ours : [Scope.Read];
+  return granted.filter((scope): scope is Scope => TOOL_SCOPES.some((known) => known === scope));
 }
 
 /** The active device this person's tools should run on: the one seen most recently. */
@@ -742,10 +741,19 @@ export function createOAuthMcpHandler(
       const channel = options.getChannel();
       const chosen =
         candidates.find((candidate) => channel?.isConnected(candidate.deviceId)) ?? candidates[0]!;
+      // A token that names no tool scope is a client speaking OAuth and not our vocabulary:
+      // every connector registers with `openid profile email` and nothing else. It is not asking
+      // for read either. What it gets is what the machine's owner allowed, and every mutating
+      // call still stops at a local approval on that machine. A token that does name scopes can
+      // only narrow what it gets, never widen it.
+      const tokenScopes = scopesFromClaims(claims);
       return handler(request, {
         deviceId: chosen.deviceId,
         accountId: chosen.accountId,
-        scopes: effectiveScopes(scopesFromClaims(claims), chosen.grant),
+        scopes:
+          tokenScopes.length > 0
+            ? effectiveScopes(tokenScopes, chosen.grant)
+            : scopesFromGrant(chosen.grant),
       });
     },
     { resource },
