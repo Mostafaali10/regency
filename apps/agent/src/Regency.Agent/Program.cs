@@ -220,28 +220,42 @@ internal sealed class TrayContext : ApplicationContext
         _ui.Post(
             _ =>
             {
-                var form = new ApprovalForm();
-                form.FormClosed += (_, _) => form.Dispose();
+                // ShowDialog, not Show: the dialog runs its own message loop on this thread, so the
+                // window paints and takes a click while the answer is still outstanding. A modeless
+                // Show() here produced a blank window the shell reported as "not responding", and
+                // the call it was asking about timed out unanswered.
+                using var form = new ApprovalForm();
+                form.Populate(prompt);
 
                 // A caller that gives up must not leave the window standing: the person would be
                 // answering a question nobody is waiting for any more.
                 if (prompt.Cancellation.CanBeCanceled)
                 {
-                    prompt.Cancellation.Register(() => _ui.Post(
-                        _ =>
+                    prompt.Cancellation.Register(() =>
+                    {
+                        try
                         {
-                            if (!form.IsDisposed)
+                            form.BeginInvoke(new Action(() =>
                             {
-                                form.Close();
-                            }
-                        },
-                        null));
+                                if (!form.IsDisposed)
+                                {
+                                    form.Close();
+                                }
+                            }));
+                        }
+                        catch (ObjectDisposedException)
+                        {
+                            // The person already answered; nothing is waiting for this window.
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            // The handle is gone for the same reason.
+                        }
+                    });
                 }
 
-                form.Show();
-                _ = form.AskAsync(prompt).ContinueWith(
-                    result => answer.TrySetResult(result.Result),
-                    TaskScheduler.Default);
+                var result = form.ShowDialog();
+                answer.TrySetResult(result == DialogResult.OK);
             },
             null);
 

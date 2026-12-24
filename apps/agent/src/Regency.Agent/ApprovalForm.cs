@@ -8,13 +8,16 @@ namespace Regency.Agent;
 ///
 /// It is deliberately not a yes/no box with a timer alone: it names the tool and the arguments, so
 /// "allow" is a decision about something specific rather than a reflex. The countdown is the
-/// device's own window (25 seconds, set by the channel); when it runs out the answer is no, because a window nobody answered
-/// is not consent.
+/// device's own window (25 seconds, set by the channel); when it runs out the answer is no, because
+/// a window nobody answered is not consent.
+///
+/// It is shown with ShowDialog, which runs a nested message loop on the UI thread. A modeless
+/// Show() left a blank window the shell reported as "not responding": the thread that had to paint
+/// it was the one waiting for the answer.
 /// </summary>
 public sealed class ApprovalForm : Form
 {
     private readonly System.Windows.Forms.Timer _countdown = new();
-    private readonly TaskCompletionSource<bool> _decision = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Label _tool = new();
     private readonly TextBox _details = new();
     private readonly Label _status = new();
@@ -27,9 +30,10 @@ public sealed class ApprovalForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false;
         MinimizeBox = false;
-        Width = 520;
-        Height = 300;
+        Width = 560;
+        Height = 340;
         TopMost = true;
+        ShowInTaskbar = true;
 
         _tool.Dock = DockStyle.Top;
         _tool.Height = 48;
@@ -46,23 +50,21 @@ public sealed class ApprovalForm : Form
         _status.Height = 32;
         _status.Padding = new Padding(16, 6, 16, 6);
 
-        var allow = new Button { Text = "Allow once", Width = 140, Height = 34 };
-        var deny = new Button { Text = "Deny", Width = 110, Height = 34 };
-
-        // The window is shown with Show(), not ShowDialog(), so DialogResult on a button does
-        // nothing at all. Without these handlers "Allow once" closed nothing and answered nothing:
-        // the only paths that ever set the decision were the countdown and the close, so every
-        // approval ended as a no. The answer is set before Close(), so the default in OnFormClosed
-        // cannot overwrite it.
-        allow.Click += (_, _) =>
+        // DialogResult closes the dialog on click, which is what a dialog loop needs; the answer
+        // is read from ShowDialog's return value, so no handler has to remember to set anything.
+        var allow = new Button
         {
-            _decision.TrySetResult(true);
-            Close();
+            Text = "Allow once",
+            Width = 140,
+            Height = 34,
+            DialogResult = DialogResult.OK,
         };
-        deny.Click += (_, _) =>
+        var deny = new Button
         {
-            _decision.TrySetResult(false);
-            Close();
+            Text = "Deny",
+            Width = 110,
+            Height = 34,
+            DialogResult = DialogResult.Cancel,
         };
 
         var buttons = new FlowLayoutPanel
@@ -91,29 +93,26 @@ public sealed class ApprovalForm : Form
 
             if (_secondsLeft <= 0)
             {
-                _decision.TrySetResult(false);
+                DialogResult = DialogResult.Cancel;
                 Close();
             }
         };
     }
 
-    /// <summary>Show the prompt and wait for an answer. False when denied or the window closes.</summary>
-    public Task<bool> AskAsync(ApprovalPrompt prompt)
+    /// <summary>Fill the window from the prompt and start its countdown.</summary>
+    public void Populate(ApprovalPrompt prompt)
     {
         _tool.Text = $"Allow: {prompt.Tool}";
         _details.Text = Describe(prompt.Args);
-        _secondsLeft = (int)prompt.Window.TotalSeconds;
+        _secondsLeft = Math.Max(1, (int)prompt.Window.TotalSeconds);
         _status.Text = $"Closes in {_secondsLeft}s. Nothing has run yet.";
-
         _countdown.Start();
+    }
 
-        Shown += (_, _) =>
-        {
-            BringToFront();
-            Activate();
-        };
-
-        return _decision.Task;
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        _countdown.Stop();
+        base.OnFormClosed(e);
     }
 
     /// <summary>
@@ -135,13 +134,5 @@ public sealed class ApprovalForm : Form
         {
             return args.ToString();
         }
-    }
-
-    protected override void OnFormClosed(FormClosedEventArgs e)
-    {
-        _countdown.Stop();
-        // Closing without answering is a no, exactly like the timer running out.
-        _decision.TrySetResult(false);
-        base.OnFormClosed(e);
     }
 }
