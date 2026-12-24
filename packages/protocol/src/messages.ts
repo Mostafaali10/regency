@@ -81,7 +81,9 @@ export const ApprovalPendingPayload = z.object({
 export const ApprovalResultPayload = z.object({
   request_id: z.uuid(),
   action_id: z.string().min(1),
-  decision: z.enum(['approved', 'denied', 'expired']),
+  // "auto" is the machine's own policy answering, not a person at the keyboard: the two are
+  // recorded differently, so a trail never claims a click that did not happen.
+  decision: z.enum(['approved', 'denied', 'expired', 'auto']),
   // A refusal carries no approval id, and the agent sends it as null rather than leaving it out.
   approval_id: z.uuid().nullish(),
 });

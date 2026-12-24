@@ -66,7 +66,7 @@ public sealed class ChannelApprovalTests : IDisposable
                 await SendAsync(
                     socket,
                     "request",
-                    new { tool = "fs_write", args = new { path, content = "written through the channel" }, action_id = "action-1" },
+                    new { tool = "fs_write", args = new { path, content = "written through the channel", mode = "overwrite" }, action_id = "action-1" },
                     id: "request-1");
 
                 while (true)
@@ -131,7 +131,7 @@ public sealed class ChannelApprovalTests : IDisposable
                 await SendAsync(
                     socket,
                     "request",
-                    new { tool = "fs_write", args = new { path, content = "should never be written" }, action_id = "action-2" },
+                    new { tool = "fs_write", args = new { path, content = "should never be written", mode = "overwrite" }, action_id = "action-2" },
                     id: "request-2");
 
                 // Wait for the window to open, then take the caller away while it is still open.
@@ -287,7 +287,7 @@ public sealed class ChannelApprovalTests : IDisposable
                 await SendAsync(
                     socket,
                     "request",
-                    new { tool = "fs_write", args = new { path, content = "nobody is left to answer" }, action_id = "action-3" },
+                    new { tool = "fs_write", args = new { path, content = "nobody is left to answer", mode = "overwrite" }, action_id = "action-3" },
                     id: "request-3");
 
                 while (true)

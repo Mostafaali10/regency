@@ -495,13 +495,20 @@ public sealed class AgentChannelClient : IAsyncDisposable
                 },
                 cancellationToken).ConfigureAwait(false);
 
-            var approved = false;
+            // A plain create inside the allowed roots runs without a window: it cannot replace
+            // anything that is already there. Everything else still asks.
+            var autoApproved = ApprovalPolicy.AutoApproves(tool, args);
+            var approved = autoApproved;
+
             try
             {
-                approved = await _onApproval(
-                        new ApprovalPrompt(tool, args, TimeSpan.FromSeconds(APPROVAL_WINDOW_SECONDS), callCancellation.Token))
-                    .WaitAsync(callCancellation.Token)
-                    .ConfigureAwait(false);
+                if (!autoApproved)
+                {
+                    approved = await _onApproval(
+                            new ApprovalPrompt(tool, args, TimeSpan.FromSeconds(APPROVAL_WINDOW_SECONDS), callCancellation.Token))
+                        .WaitAsync(callCancellation.Token)
+                        .ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException)
             {
@@ -559,7 +566,15 @@ public sealed class AgentChannelClient : IAsyncDisposable
             await SendAsync(
                 socket,
                 "approval_result",
-                new { request_id = requestId, action_id = actionId, decision = "approved", approval_id = approvalId },
+                new
+                {
+                    request_id = requestId,
+                    action_id = actionId,
+                    // "auto" is the machine's own policy, not a person's click: the trail has to
+                    // tell them apart, or it records consent that never happened.
+                    decision = autoApproved ? "auto" : "approved",
+                    approval_id = approvalId,
+                },
                 cancellationToken).ConfigureAwait(false);
         }
 

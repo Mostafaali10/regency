@@ -394,7 +394,9 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             request_id: requestId,
           } = message.payload;
 
-          if (decision === 'approved' && approvalId) {
+          // An automatic approval is the machine's policy, and it authorises a result exactly the
+          // way a click does; only the record of who decided differs.
+          if ((decision === 'approved' || decision === 'auto') && approvalId) {
             approvals.set(approvalKey(deviceId, actionId), {
               approvalId,
               requestId,
@@ -705,7 +707,7 @@ async function recordApprovalDecision(input: {
   database: Database;
   log: FastifyBaseLogger;
   row: Promise<string | null>;
-  decision: 'approved' | 'denied' | 'expired';
+  decision: 'approved' | 'denied' | 'expired' | 'auto';
   deviceId: string;
 }): Promise<void> {
   try {
@@ -720,7 +722,7 @@ async function recordApprovalDecision(input: {
         decision: input.decision,
         // An approval is consumed when the result it authorised is relayed, not when it is
         // granted; a refusal or an expiry is closed the moment it is reported.
-        consumedAt: input.decision === 'approved' ? null : new Date(),
+        consumedAt: input.decision === 'approved' || input.decision === 'auto' ? null : new Date(),
       })
       .where(eq(approvalsTable.id, approvalRowId))
       .returning({ accountId: approvalsTable.accountId, toolCallId: approvalsTable.toolCallId });
@@ -732,7 +734,8 @@ async function recordApprovalDecision(input: {
 
     await input.database.insert(auditEvents).values({
       accountId: row.accountId,
-      actor: 'user',
+      // A person clicked, or the machine applied its own policy. The trail says which.
+      actor: input.decision === 'auto' ? 'device' : 'user',
       action: `approval.${input.decision}`,
       subjectType: 'approval',
       subjectId: approvalRowId,
