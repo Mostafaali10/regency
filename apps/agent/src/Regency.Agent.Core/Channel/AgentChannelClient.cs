@@ -98,6 +98,12 @@ public sealed class AgentChannelClient : IAsyncDisposable
     /// </summary>
     private readonly Func<ApprovalPrompt, Task<bool>>? _onApproval;
 
+    /// <summary>
+    /// Whether a person could answer a window right now. Null means "assume they can", so a caller
+    /// that has not thought about locked sessions is not forced to.
+    /// </summary>
+    private readonly Func<bool>? _canPrompt;
+
     public AgentChannelClient(
         Uri endpoint,
         string deviceId,
@@ -106,7 +112,8 @@ public sealed class AgentChannelClient : IAsyncDisposable
         TimeSpan heartbeatInterval,
         Action<ChannelState, string> onState,
         Tools.ToolDispatcher? dispatcher = null,
-        Func<ApprovalPrompt, Task<bool>>? onApproval = null)
+        Func<ApprovalPrompt, Task<bool>>? onApproval = null,
+        Func<bool>? canPrompt = null)
     {
         _endpoint = ServerEndpoint.Validate(endpoint ?? throw new ArgumentNullException(nameof(endpoint)));
         _deviceId = deviceId ?? throw new ArgumentNullException(nameof(deviceId));
@@ -116,6 +123,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
         _onState = onState ?? throw new ArgumentNullException(nameof(onState));
         _dispatcher = dispatcher;
         _onApproval = onApproval;
+        _canPrompt = canPrompt;
     }
 
     /// <summary>
@@ -464,6 +472,33 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
         if (NeedsApproval(tool))
         {
+            // A plain create inside the allowed roots runs without a window: it cannot replace
+            // anything that is already there. Everything else still asks.
+            var autoApproved = ApprovalPolicy.AutoApproves(tool, args);
+
+            // A window is an approval only if somebody can see it. A locked session, or one with no
+            // desktop at all, would leave the prompt invisible until it expired and tell the caller
+            // nothing, so it is refused with its own code instead of being opened.
+            if (!autoApproved && _onApproval is not null && _canPrompt is not null && !_canPrompt())
+            {
+                await SendResponseAsync(
+                    socket,
+                    requestId,
+                    new
+                    {
+                        ok = false,
+                        error = new
+                        {
+                            code = "E_NO_INTERACTIVE_SESSION",
+                            message = "Nobody is signed in at this machine, so no approval can be shown.",
+                        },
+                        elapsed_ms = started.ElapsedMilliseconds,
+                    },
+                    cancellationToken).ConfigureAwait(false);
+                _inflight.TryRemove(requestId, out _);
+                return;
+            }
+
             if (_onApproval is null)
             {
                 await SendResponseAsync(
@@ -495,9 +530,6 @@ public sealed class AgentChannelClient : IAsyncDisposable
                 },
                 cancellationToken).ConfigureAwait(false);
 
-            // A plain create inside the allowed roots runs without a window: it cannot replace
-            // anything that is already there. Everything else still asks.
-            var autoApproved = ApprovalPolicy.AutoApproves(tool, args);
             var approved = autoApproved;
 
             try

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Regency.Agent.Core.Channel;
 
 namespace Regency.Agent;
@@ -103,7 +102,7 @@ public sealed class ApprovalForm : Form
     public void Populate(ApprovalPrompt prompt)
     {
         _tool.Text = $"Allow: {prompt.Tool}";
-        _details.Text = Describe(prompt.Args);
+        _details.Text = ApprovalSummary.Describe(prompt.Tool, prompt.Args);
         _secondsLeft = Math.Max(1, (int)prompt.Window.TotalSeconds);
         _status.Text = $"Closes in {_secondsLeft}s. Nothing has run yet.";
         _countdown.Start();
@@ -113,26 +112,5 @@ public sealed class ApprovalForm : Form
     {
         _countdown.Stop();
         base.OnFormClosed(e);
-    }
-
-    /// <summary>
-    /// The arguments as a person can judge them. JSON is shown as-is on purpose: a summary that
-    /// hides the interesting field is how someone approves a path they did not mean.
-    /// </summary>
-    private static string Describe(JsonElement args)
-    {
-        if (args.ValueKind == JsonValueKind.Undefined)
-        {
-            return "(no arguments)";
-        }
-
-        try
-        {
-            return JsonSerializer.Serialize(args, new JsonSerializerOptions { WriteIndented = true });
-        }
-        catch (Exception)
-        {
-            return args.ToString();
-        }
     }
 }

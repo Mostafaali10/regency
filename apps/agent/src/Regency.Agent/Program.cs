@@ -199,7 +199,8 @@ internal sealed class TrayContext : ApplicationContext
             TimeSpan.FromSeconds(Math.Max(5, _settings.HeartbeatSeconds)),
             OnChannelState,
             dispatcher,
-            AskForApproval);
+            AskForApproval,
+            Regency.Agent.Core.Channel.InteractiveSession.IsAvailable);
 
         var token = _channelCancellation.Token;
         _channelTask = Task.Run(async () =>

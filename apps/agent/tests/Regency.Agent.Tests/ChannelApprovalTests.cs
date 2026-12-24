@@ -190,6 +190,81 @@ public sealed class ChannelApprovalTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// A window nobody can see is not an approval. When the machine reports that no interactive
+    /// session is available, the call is refused with its own code and no prompt is opened at all.
+    /// </summary>
+    [Fact]
+    public async Task ALockedSessionRefusesWithItsOwnCodeInsteadOfOpeningAnInvisibleWindow()
+    {
+        var (listener, endpoint) = Listen();
+
+        using (listener)
+        {
+            var path = Path.Combine(_root, "nobody-can-answer.txt");
+            File.WriteAllText(path, "original content");
+            var asked = 0;
+            var seen = new List<string>();
+
+            var server = Task.Run(async () =>
+            {
+                var socket = await AcceptAsync(listener);
+                await SendAsync(socket, "challenge", new { nonce = "nonce-4" });
+                await ReceiveAsync(socket);
+                await SendAsync(socket, "auth_ok", new { device_id = "device-1" });
+                await ReceiveAsync(socket);
+
+                await SendAsync(
+                    socket,
+                    "request",
+                    new { tool = "fs_write", args = new { path, content = "must not be written", mode = "overwrite" }, action_id = "action-4" },
+                    id: "request-4");
+
+                while (true)
+                {
+                    var message = await ReceiveAsync(socket);
+                    var type = message.GetProperty("type").GetString()!;
+                    seen.Add(type);
+
+                    if (type == "response")
+                    {
+                        return message;
+                    }
+                }
+            });
+
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            await using var client = new AgentChannelClient(
+                endpoint,
+                "device-1",
+                DeviceKey.Generate(),
+                "test",
+                TimeSpan.FromMinutes(5),
+                (_, _) => { },
+                _dispatcher,
+                _ => { asked++; return Task.FromResult(true); },
+                () => false);
+
+            var run = client.RunAsync(stop.Token);
+            var response = await server;
+
+            stop.Cancel();
+            await Swallow(run);
+
+            Assert.Equal("request-4", response.GetProperty("id").GetString());
+            Assert.False(response.GetProperty("payload").GetProperty("ok").GetBoolean());
+            Assert.Equal(
+                "E_NO_INTERACTIVE_SESSION",
+                response.GetProperty("payload").GetProperty("error").GetProperty("code").GetString());
+
+            // No window was opened, no approval was ever reported to the server, and the file is
+            // exactly as it was.
+            Assert.Equal(0, asked);
+            Assert.DoesNotContain("approval_pending", seen);
+            Assert.Equal("original content", File.ReadAllText(path));
+        }
+    }
+
     private static (HttpListener Listener, Uri Endpoint) Listen()
     {
         var probe = new TcpListener(IPAddress.Loopback, 0);
