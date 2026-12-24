@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import ReadFilePanel from "../../read-file-panel";
 import { notFound, redirect } from "next/navigation";
 
 type Device = {
@@ -51,6 +52,8 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
           Device id: <code>{device.id}</code>
         </p>
       </div>
+
+      <ReadFilePanel deviceId={device.id} />
 
       <p>
         <a href="/dashboard">Back to devices</a>

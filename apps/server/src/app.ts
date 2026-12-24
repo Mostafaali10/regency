@@ -120,7 +120,12 @@ export async function buildApp(
   // its own, so a session created by one is the session the other reads.
   const auth = createAuth(config, dependencies.database);
 
-  await app.register(deviceRoutes, { database: dependencies.database, config, auth });
+  await app.register(deviceRoutes, {
+    database: dependencies.database,
+    config,
+    auth,
+    getChannel: dependencies.getChannel ?? (() => null),
+  });
   // better-auth serves /api/auth/*: sign-in, sessions, and the OAuth 2.1 endpoints the MCP
   // plugin adds. The handwritten Google routes above keep their own paths until the pairing
   // flow moves onto better-auth's session (D18), so both can be tested side by side.

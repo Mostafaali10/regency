@@ -6,6 +6,10 @@ import type { Config } from '../../lib/config.js';
 import { disconnectDevice } from '../../ws/channel.js';
 import type { Auth } from '../../lib/auth.js';
 import { accountForRequest } from '../../lib/session-account.js';
+import type { AgentChannel } from '../../ws/channel.js';
+import { scopesFromGrant } from '../../mcp/server.js';
+import { Scope } from '../../policy/scopes.js';
+import { randomUUID } from 'node:crypto';
 
 /**
  * What a machine allows an AI client to do.
@@ -27,6 +31,8 @@ export const deviceRoutes: FastifyPluginAsync<{
   database: Database;
   config: Config;
   auth: Auth;
+  /** The agent channel, once the WebSocket is attached; null before that. */
+  getChannel?: () => AgentChannel | null;
 }> = async (app, options) => {
   /**
    * Who the dashboard is signed in as.
@@ -48,6 +54,96 @@ export const deviceRoutes: FastifyPluginAsync<{
     }
 
     return { id: account.id, name: account.name, status: account.status };
+  });
+
+  /**
+   * Read one text file on a machine the signed-in account owns.
+   *
+   * This is the dashboard's own way in, without an AI client and without OAuth: the person is
+   * already signed in, the device is theirs, and reading is the grant every machine starts with.
+   * It goes down the same channel and the same tool as an MCP call, so what the dashboard shows is
+   * what a client would get, and the device's path roots and link checks still decide.
+   */
+  app.post('/api/devices/:id/read', async (request, reply) => {
+    const account = await accountForRequest(
+      options.auth,
+      options.database,
+      options.config,
+      request.headers,
+    );
+    if (!account) {
+      return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
+    }
+
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { path?: unknown };
+    const path = typeof body.path === 'string' ? body.path.trim() : '';
+
+    if (!path) {
+      return reply.code(400).send({ code: 'E_BAD_ARGS', message: 'A file path is required.' });
+    }
+
+    // A device this account does not own is a 404, never a 403: a 403 would confirm it exists.
+    const [device] = await options.database
+      .select({ id: devices.id })
+      .from(devices)
+      .where(and(eq(devices.id, id), eq(devices.accountId, account.id)))
+      .limit(1);
+
+    if (!device) {
+      return reply.code(404).send({ code: 'E_NOT_FOUND', message: 'No such device.' });
+    }
+
+    // The machine's own grant is the ceiling here too, exactly as it is for a token.
+    const [grant] = await options.database
+      .select({ scope: deviceAccounts.scope })
+      .from(deviceAccounts)
+      .where(and(eq(deviceAccounts.deviceId, device.id), eq(deviceAccounts.accountId, account.id)))
+      .limit(1);
+
+    // The same mapping the MCP path uses, so a grant means the same thing on both doors.
+    const granted = scopesFromGrant(grant?.scope ?? ['fs.read']);
+    if (!granted.includes(Scope.Read)) {
+      return reply
+        .code(403)
+        .send({ code: 'E_SCOPE_DENIED', message: 'This machine does not allow reads.' });
+    }
+
+    const channel = options.getChannel?.() ?? null;
+    if (!channel) {
+      return reply
+        .code(503)
+        .send({ code: 'E_CHANNEL_DOWN', message: 'The agent channel is not running.' });
+    }
+
+    const startedAt = Date.now();
+    const answer = await channel.request(device.id, {
+      tool: 'fs_read',
+      args: { path, encoding: 'utf8' },
+      actionId: randomUUID(),
+      scopes: granted,
+      accountId: account.id,
+    });
+
+    const elapsed = Date.now() - startedAt;
+
+    if (!answer.ok) {
+      return reply.code(502).send({
+        code: answer.error?.code ?? 'E_INTERNAL',
+        message: answer.error?.message ?? 'The machine refused the read.',
+        elapsed_ms: elapsed,
+      });
+    }
+
+    const result = (answer.result ?? {}) as { text?: string; bytes?: number; sha256?: string; path?: string };
+
+    return {
+      path: result.path ?? path,
+      text: result.text ?? '',
+      bytes: result.bytes ?? 0,
+      sha256: result.sha256 ?? '',
+      elapsed_ms: elapsed,
+    };
   });
 
   app.get('/api/devices', async (request, reply) => {
