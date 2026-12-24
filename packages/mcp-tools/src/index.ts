@@ -29,7 +29,7 @@ const MiB = 1024 * KiB;
 
 export const FS_READ = {
   name: 'fs_read',
-  description: 'Read one file inside the allowed roots. Returns path, byte count, sha256 and the content.',
+  description: 'Read one file inside the allowed roots, or one range of it. Returns path, offset, byte count, the file total size, sha256 of the whole file and the content. A file larger than max_bytes is refused with E_RANGE_TOO_LARGE until a range is asked for with offset.',
   scope: 'read',
   requiresApproval: false,
   maxPayloadBytes: 1 * MiB,
@@ -37,6 +37,7 @@ export const FS_READ = {
     path: z.string().min(1),
     encoding: z.enum(['utf8', 'base64']).default('utf8'),
     max_bytes: z.number().int().positive().max(1 * MiB).default(1 * MiB),
+    offset: z.number().int().min(0).optional(),
   }),
   failureModes: ['E_NOT_FOUND', 'E_PATH_DENIED', 'E_RANGE_TOO_LARGE', 'E_TOO_LARGE', 'E_NOT_TEXT'],
   postBeta: false,

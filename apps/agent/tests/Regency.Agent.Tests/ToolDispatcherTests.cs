@@ -50,6 +50,60 @@ public sealed class ToolDispatcherTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task AFileLargerThanTheCapIsRefusedUntilItIsAskedForInRanges()
+    {
+        var path = Path.Combine(_root, "big.bin");
+        var bytes = new byte[FsTools.MaxReadBytes + 4096];
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            bytes[i] = (byte)(i % 251);
+        }
+        File.WriteAllBytes(path, bytes);
+
+        // No offset: the whole file is wanted and it does not fit, so it is refused rather than
+        // silently truncated.
+        var whole = await _dispatcher.ExecuteAsync(
+            "fs_read", Args(new { path, encoding = "base64" }), "action-big-1", null, CancellationToken.None);
+
+        Assert.False(whole.Ok);
+        Assert.Equal("E_RANGE_TOO_LARGE", whole.ErrorCode);
+
+        var first = await _dispatcher.ExecuteAsync(
+            "fs_read", Args(new { path, encoding = "base64", offset = 0 }), "action-big-2", null, CancellationToken.None);
+        var second = await _dispatcher.ExecuteAsync(
+            "fs_read", Args(new { path, encoding = "base64", offset = FsTools.MaxReadBytes }), "action-big-3", null, CancellationToken.None);
+
+        Assert.True(first.Ok);
+        Assert.True(second.Ok);
+
+        var firstJson = JsonDocument.Parse(JsonSerializer.Serialize(first.Result)).RootElement;
+        var secondJson = JsonDocument.Parse(JsonSerializer.Serialize(second.Result)).RootElement;
+
+        var assembled = Convert.FromBase64String(firstJson.GetProperty("base64").GetString()!)
+            .Concat(Convert.FromBase64String(secondJson.GetProperty("base64").GetString()!))
+            .ToArray();
+
+        // The two ranges put the file back together, and both carry the whole file's size and
+        // digest, which is what lets a caller prove it has all of it.
+        Assert.Equal(bytes, assembled);
+        Assert.Equal(bytes.Length, firstJson.GetProperty("total_bytes").GetInt64());
+        Assert.Equal(bytes.Length, secondJson.GetProperty("total_bytes").GetInt64());
+        Assert.Equal(firstJson.GetProperty("sha256").GetString(), secondJson.GetProperty("sha256").GetString());
+    }
+
+    [Fact]
+    public async Task ARangePastTheEndIsRefused()
+    {
+        var path = WriteFile("short.txt", "short");
+
+        var outcome = await _dispatcher.ExecuteAsync(
+            "fs_read", Args(new { path, offset = 100 }), "action-range-past", null, CancellationToken.None);
+
+        Assert.False(outcome.Ok);
+        Assert.Equal("E_RANGE_TOO_LARGE", outcome.ErrorCode);
+    }
+
     private static JsonElement Args(object value) =>
         JsonSerializer.SerializeToElement(value);
 

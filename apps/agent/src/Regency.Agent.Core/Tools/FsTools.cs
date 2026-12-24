@@ -278,22 +278,29 @@ public sealed class FsTools
     /// <summary>
     /// Reads the bytes, bounded, with the same guards as <see cref="ReadAsync"/>. Binary content
     /// has no business being decoded as text first: a PNG is not an unreadable text file.
+    ///
+    /// A range is read when <paramref name="offset"/> is given: the caller asks for a window into
+    /// the file instead of the whole thing, which is the only way a file larger than one call can
+    /// carry is readable at all. The digest and the total always describe the whole file, so a
+    /// caller that assembles the ranges can prove it holds exactly what is on the disk.
     /// </summary>
-    public async Task<(bool Ok, string? ErrorCode, string? Path, byte[]? Bytes)> ReadBytesAsync(
+    public async Task<(bool Ok, string? ErrorCode, string? Path, byte[]? Bytes, long TotalBytes, string? Sha256)> ReadBytesAsync(
         string path,
         int maxBytes = MaxReadBytes,
+        long? offset = null,
         CancellationToken cancellationToken = default)
     {
         maxBytes = Math.Clamp(maxBytes, 1, MaxReadBytes);
+        var start = Math.Max(0, offset ?? 0);
 
         if (!IsAllowed(path, out var resolved))
         {
-            return (false, "E_PATH_DENIED", null, null);
+            return (false, "E_PATH_DENIED", null, null, 0, null);
         }
 
         if (!File.Exists(resolved))
         {
-            return (false, "E_NOT_FOUND", resolved, null);
+            return (false, "E_NOT_FOUND", resolved, null, 0, null);
         }
 
         try
@@ -311,41 +318,78 @@ public sealed class FsTools
             // read, so the check has to be repeated on what the handle resolves to.
             if (!HandleIsInsideRoots(stream.SafeFileHandle, resolved, out _))
             {
-                return (false, "E_PATH_DENIED", null, null);
+                return (false, "E_PATH_DENIED", null, null, 0, null);
             }
 
             var length = stream.Length;
-            if (length > maxBytes)
+
+            // No offset means the whole file, and a whole file that does not fit is still refused:
+            // that refusal is what tells the caller to ask for ranges instead.
+            if (offset is null && length > maxBytes)
             {
-                return (false, "E_RANGE_TOO_LARGE", resolved, null);
+                return (false, "E_RANGE_TOO_LARGE", resolved, null, length, null);
             }
 
-            var buffer = new byte[length];
-            var total = 0;
-
-            while (total < buffer.Length)
+            if (start > length)
             {
-                var read = await stream.ReadAsync(buffer.AsMemory(total), cancellationToken).ConfigureAwait(false);
+                return (false, "E_RANGE_TOO_LARGE", resolved, null, length, null);
+            }
+
+            var take = (int)Math.Min(maxBytes, length - start);
+            var buffer = new byte[take];
+            var filled = 0;
+            long position = 0;
+
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var block = new byte[64 * 1024];
+
+            while (true)
+            {
+                var read = await stream.ReadAsync(block.AsMemory(), cancellationToken).ConfigureAwait(false);
                 if (read == 0)
                 {
-                    return (false, "E_FILE_CHANGED", resolved, null);
+                    break;
                 }
-                total += read;
+
+                // Every byte is hashed; only the part inside the window is kept. The digest has to
+                // describe the file, not the range, or two ranges could not be proved to belong to
+                // the same file.
+                hash.AppendData(block, 0, read);
+
+                var from = Math.Max(position, start);
+                var to = Math.Min(position + read, start + take);
+
+                if (to > from)
+                {
+                    Array.Copy(block, (int)(from - position), buffer, (int)(from - start), (int)(to - from));
+                    filled += (int)(to - from);
+                }
+
+                position += read;
             }
 
-            return (true, null, resolved, buffer);
+            if (position != length || filled != take)
+            {
+                // The file changed while it was being read. Returning what was read with the digest
+                // of something else would be a lie about the content.
+                return (false, "E_FILE_CHANGED", resolved, null, position, null);
+            }
+
+            var sha256 = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+
+            return (true, null, resolved, buffer, length, sha256);
         }
         catch (FileNotFoundException)
         {
-            return (false, "E_NOT_FOUND", resolved, null);
+            return (false, "E_NOT_FOUND", resolved, null, 0, null);
         }
         catch (IOException)
         {
-            return (false, "E_FILE_UNREADABLE", resolved, null);
+            return (false, "E_FILE_UNREADABLE", resolved, null, 0, null);
         }
         catch (UnauthorizedAccessException)
         {
-            return (false, "E_PATH_DENIED", resolved, null);
+            return (false, "E_PATH_DENIED", resolved, null, 0, null);
         }
     }
 

@@ -314,21 +314,26 @@ public sealed class ToolDispatcher
         // The cap is the device's, whatever the caller asked for.
         var maxBytes = Math.Clamp(OptionalInt(args, "max_bytes") ?? FsTools.MaxReadBytes, 1, FsTools.MaxReadBytes);
 
-        var read = await _fs.ReadBytesAsync(path, maxBytes, cancellationToken).ConfigureAwait(false);
+        // No offset means the whole file; an offset means a window into it, which is the only way a
+        // file larger than one call can carry is readable.
+        var offset = OptionalLong(args, "offset");
+
+        var read = await _fs.ReadBytesAsync(path, maxBytes, offset, cancellationToken).ConfigureAwait(false);
 
         if (!read.Ok || read.Bytes is null)
         {
             return ToolOutcome.Failed(read.ErrorCode ?? "E_INTERNAL", Describe(read.ErrorCode), started.ElapsedMilliseconds);
         }
 
-        var sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(read.Bytes)).ToLowerInvariant();
+        var sha256 = read.Sha256 ?? string.Empty;
+        var from = offset ?? 0;
 
         if (encoding == "base64")
         {
             // The bytes, not a re-encoding of a decoded string: a PNG read as text is not a PNG.
             return new ToolOutcome(
                 true,
-                new { path = read.Path, bytes = read.Bytes.Length, sha256, base64 = Convert.ToBase64String(read.Bytes) },
+                new { path = read.Path, offset = from, bytes = read.Bytes.Length, total_bytes = read.TotalBytes, sha256, base64 = Convert.ToBase64String(read.Bytes) },
                 null,
                 null,
                 started.ElapsedMilliseconds);
@@ -347,7 +352,7 @@ public sealed class ToolDispatcher
 
         return new ToolOutcome(
             true,
-            new { path = read.Path, bytes = read.Bytes.Length, sha256, text },
+            new { path = read.Path, offset = from, bytes = read.Bytes.Length, total_bytes = read.TotalBytes, sha256, text },
             null,
             null,
             started.ElapsedMilliseconds);
@@ -594,6 +599,14 @@ public sealed class ToolDispatcher
             _ => null,
         };
     }
+
+    private static long? OptionalLong(JsonElement args, string name) =>
+        args.ValueKind == JsonValueKind.Object
+        && args.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.Number
+        && value.TryGetInt64(out var number)
+            ? number
+            : null;
 
     private static int? OptionalInt(JsonElement args, string name)
     {
