@@ -261,6 +261,46 @@ describe('P2 pairing', () => {
     expect(rows.some((row) => row.id === first.deviceId && row.status === 'active')).toBe(true);
   });
 
+  it('sets what a machine allows, and refuses a scope it does not know', async () => {
+    await revokeAllDevices();
+    const device = await confirmPairing('Scope PC');
+
+    const updated = await app.inject({
+      method: 'PUT',
+      url: `/api/devices/${device.deviceId}/scopes`,
+      headers: { cookie: sessionCookie },
+      payload: { scopes: ['fs.write'] },
+    });
+    expect(updated.statusCode, updated.body).toBe(200);
+    // Write implies read: a machine that may change a file may read it, and a grant that said
+    // otherwise would fail every call in a way nobody could explain.
+    expect((updated.json() as { scopes: string[] }).scopes).toEqual(['fs.read', 'fs.write']);
+
+    const listed = await app.inject({
+      method: 'GET',
+      url: '/api/devices',
+      headers: { cookie: sessionCookie },
+    });
+    const rows = listed.json() as { id: string; scopes: string[] }[];
+    expect(rows.find((row) => row.id === device.deviceId)?.scopes).toEqual(['fs.read', 'fs.write']);
+
+    const unknown = await app.inject({
+      method: 'PUT',
+      url: `/api/devices/${device.deviceId}/scopes`,
+      headers: { cookie: sessionCookie },
+      payload: { scopes: ['fs.root'] },
+    });
+    expect(unknown.statusCode).toBe(400);
+
+    const stranger = await app.inject({
+      method: 'PUT',
+      url: '/api/devices/00000000-0000-4000-8000-000000000000/scopes',
+      headers: { cookie: sessionCookie },
+      payload: { scopes: ['fs.read'] },
+    });
+    expect(stranger.statusCode).toBe(404);
+  });
+
   it('answers with the existing device when the same machine pairs again', async () => {
     await revokeAllDevices();
     const key = newDeviceKey();

@@ -28,6 +28,7 @@ executed).
 | Error responses | implemented | One handler for everything unhandled: 5xx logs the error and answers `{code:'E_INTERNAL'}` with no message, 4xx keeps the code and message. Tested against a database that refuses every connection, so the body is proven not to carry SQL, parameters or driver text |
 | Cookie parsing | implemented | A cookie value that cannot be decoded is skipped rather than thrown, so a corrupt or hostile cookie costs a 401 instead of a 500 |
 | `POST /mcp` | implemented and verified with a real client | JSON-RPC 2.0 over POST: `initialize`, `tools/list`, `tools/call`. An OAuth access token is verified by `requireMcpAuth` (signature against the auth server's JWKS, issuer, expiry, audience naming this endpoint) before a line of JSON-RPC runs, then mapped to the person's own device and the scopes the token carries; a token that asked for no tool scope gets read and no more. The development token still answers outside production. Verified end to end on 2026-12-24: Claude connected as a custom connector, listed tools, and a call ran on a real paired machine |
+| Device grant | implemented | `device_accounts.scope` is read on every MCP call and is the ceiling: a token cannot widen what the machine's owner allowed. `PUT /api/devices/:id/scopes` changes it from the dashboard, write and execute imply read, and the change writes a `device.scopes_changed` audit row. 5 cases in `test/device-scopes.test.ts` and 1 in `test/pairing.test.ts` |
 | Tool call trail | implemented | Every `tools/call` opens a `tool_calls` row before the request leaves the server and closes it with the outcome, the error code and the duration. `audit_events` gets one `tool.call` per call, and one `tool.refused` for a call the credential may not make. Arguments are stored as a shape and a digest, never as values: the path a call touched is not in the database. A failed audit write is logged and never fails the call. 6 cases in `test/audit.test.ts` |
 | Approval trail | implemented | The device's `approval_pending` writes an `approvals` row and an `approval.requested` event; its `approval_result` writes the decision and an `approval.approved`/`denied`/`expired` event; the row is consumed when the result it authorised is relayed. The device can answer before the insert lands, so the write is awaited rather than assumed. Proven in the same suite |
 | Agent channel through the tunnel | implemented | `mcp.wolfx.store` routes `/api`, `/mcp`, `/agent-ws` and `/.well-known` to the server and everything else to the dashboard. Before this, `/agent-ws` fell through to the dashboard and no agent could connect at all: the OAuth connector completed and every tool call answered `E_DEVICE_OFFLINE`. Verified with a real paired device answering `get_system_info` |
@@ -90,6 +91,12 @@ executed).
   succeeded, `denied` on `E_APPROVAL_REQUIRED`. The `approvals` row is the record of what the
   person actually answered. A call that times out while a prompt is open leaves `decision` at
   `requested` and its approval row unconsumed.
+- A token that names no tool scope gets the machine's grant, because every OAuth client registers
+  with `openid profile email` and nothing else, so a read floor made writing impossible for any
+  connector. What stands between a client and a change is the local approval on the machine, not
+  the token. Per-connector grants (this client may write, that one may not) are the follow-up.
+- The device grant has an API but no switch on the dashboard page yet: the page still lists
+  machines without the three permissions beside them.
 - `approvals.session_id` is never filled: the MCP path authenticates with an access token, not a
   dashboard session, so there is no session to point at.
 - Nothing renders the trail yet. The dashboard timeline the plan asks for is not built, so these
