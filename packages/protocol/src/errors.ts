@@ -9,6 +9,9 @@ export const ErrorCode = z.enum([
   'E_APPROVAL_REQUIRED',
   'E_APPROVAL_EXPIRED',
   'E_APPROVAL_MISMATCH',
+  // The person at the machine said no. Distinct from E_APPROVAL_REQUIRED, which means no prompt
+  // could be shown at all.
+  'E_APPROVAL_DENIED',
   'E_NO_INTERACTIVE_SESSION',
   'E_SCOPE_DENIED',
   // channel and device state
@@ -42,6 +45,7 @@ export const ErrorCode = z.enum([
   'E_TARGET_GONE',
   'E_NO_SESSION',
   // everything else
+  'E_NOT_IMPLEMENTED',
   'E_INTERNAL',
 ]);
 
@@ -52,6 +56,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   E_APPROVAL_REQUIRED: 'This action needs an approval on the device.',
   E_APPROVAL_EXPIRED: 'The approval expired before the action ran.',
   E_APPROVAL_MISMATCH: 'The approval does not belong to this request.',
+  E_APPROVAL_DENIED: 'The person at this machine did not allow the call.',
   E_NO_INTERACTIVE_SESSION: 'Nobody is signed in at the device, so no approval can be shown.',
   E_SCOPE_DENIED: 'The token does not carry the scope this tool needs.',
   E_DEVICE_OFFLINE: 'The device is not connected.',
@@ -81,6 +86,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   E_FOCUS_LOST: 'The target field lost focus.',
   E_TARGET_GONE: 'The target is gone.',
   E_NO_SESSION: 'There is no interactive session to act in.',
+  E_NOT_IMPLEMENTED: 'The agent does not implement this yet.',
   E_INTERNAL: 'Something failed inside the agent.',
 };
 
