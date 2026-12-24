@@ -265,6 +265,85 @@ public sealed class ChannelApprovalTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// A command that is already running when the channel dies must not finish quietly and must not
+    /// deliver a result later: the socket is the only way back, so the call is cancelled with it.
+    /// The proof is the file the command would have written at the end of its sleep.
+    /// </summary>
+    [Fact]
+    public async Task ACommandRunningWhenTheSocketDiesIsCancelledAndWritesNothing()
+    {
+        var (listener, endpoint) = Listen();
+
+        using (listener)
+        {
+            var marker = Path.Combine(_root, "late-result.txt");
+            var script = Path.Combine(_root, "slow.cmd");
+
+            // ping, not timeout: the agent redirects the streams, and timeout refuses redirected
+            // input, so it would fail instantly and prove nothing.
+            File.WriteAllText(
+                script,
+                "@echo off\r\nping -n 9 127.0.0.1 >nul\r\necho late > \"" + marker + "\"\r\n");
+
+            var server = Task.Run(async () =>
+            {
+                var socket = await AcceptAsync(listener);
+                await SendAsync(socket, "challenge", new { nonce = "nonce-5" });
+                await ReceiveAsync(socket);
+                await SendAsync(socket, "auth_ok", new { device_id = "device-1" });
+                await ReceiveAsync(socket);
+
+                await SendAsync(
+                    socket,
+                    "request",
+                    new
+                    {
+                        tool = "run_command",
+                        args = new { program = "cmd.exe", args = new[] { "/c", script }, cwd = _root, timeout_s = 60 },
+                        action_id = "action-5",
+                    },
+                    id: "request-5");
+
+                // The approval is answered at once; the command is running by the time the socket
+                // goes away.
+                while (true)
+                {
+                    var message = await ReceiveAsync(socket);
+
+                    if (message.GetProperty("type").GetString() == "approval_result")
+                    {
+                        await Task.Delay(1500);
+                        socket.Abort();
+                        return;
+                    }
+                }
+            });
+
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+            await using var client = new AgentChannelClient(
+                endpoint,
+                "device-1",
+                DeviceKey.Generate(),
+                "test",
+                TimeSpan.FromMinutes(5),
+                (_, _) => { },
+                _dispatcher,
+                _ => Task.FromResult(true));
+
+            var run = client.RunAsync(stop.Token);
+            await server;
+
+            // Left alone, the command would have written the marker at about eight seconds.
+            await Task.Delay(TimeSpan.FromSeconds(11));
+
+            stop.Cancel();
+            await Swallow(run);
+
+            Assert.False(File.Exists(marker), "the command kept running after the channel died");
+        }
+    }
+
     private static (HttpListener Listener, Uri Endpoint) Listen()
     {
         var probe = new TcpListener(IPAddress.Loopback, 0);
