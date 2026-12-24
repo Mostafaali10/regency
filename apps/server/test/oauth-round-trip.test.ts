@@ -23,7 +23,11 @@ const config = loadConfig({
 const database = createDb(config.DATABASE_URL);
 const app = await buildApp(config, { checkDatabase: () => database.ping(), database: database.db });
 
-afterAll(async () => { await app.close(); await database.close(); });
+afterAll(async () => {
+  if (deviceId) await database.db.delete(devices).where(eq(devices.id, deviceId));
+  await app.close();
+  await database.close();
+});
 
 const mcpResource = config.MCP_BASE_URL + '/mcp';
 
@@ -49,6 +53,9 @@ function base64url(buffer: Buffer): string {
 }
 
 let accessToken = '';
+let refreshToken = '';
+let clientId = '';
+let deviceId = '';
 
 describe('a client walks the whole OAuth flow and gets a token', () => {
   it('registers, authorizes with PKCE, consents, and exchanges the code', async () => {
@@ -83,11 +90,11 @@ describe('a client walks the whole OAuth flow and gets a token', () => {
         token_endpoint_auth_method: 'none',
         grant_types: ['authorization_code', 'refresh_token'],
         response_types: ['code'],
-        scope: 'openid profile email',
+        scope: 'openid profile email offline_access',
       },
     });
     expect(reg.statusCode, reg.body.slice(0, 300)).toBe(201);
-    const clientId = (reg.json() as { client_id: string }).client_id;
+    clientId = (reg.json() as { client_id: string }).client_id;
 
     const verifier = base64url(randomBytes(32));
     const challenge = base64url(createHash('sha256').update(verifier).digest());
@@ -98,7 +105,7 @@ describe('a client walks the whole OAuth flow and gets a token', () => {
         client_id: clientId,
         redirect_uri: redirectUri,
         response_type: 'code',
-        scope: 'openid profile email',
+        scope: 'openid profile email offline_access',
         state: 'state-123',
         code_challenge: challenge,
         code_challenge_method: 'S256',
@@ -148,10 +155,11 @@ describe('a client walks the whole OAuth flow and gets a token', () => {
     });
     console.log('TOKEN', token.statusCode, token.body.slice(0, 300));
     expect(token.statusCode, token.body.slice(0, 300)).toBe(200);
-    const issued = token.json() as { access_token?: string; token_type?: string };
+    const issued = token.json() as { access_token?: string; token_type?: string; refresh_token?: string };
     expect(issued.access_token).toBeTruthy();
     expect(issued.token_type).toBe('Bearer');
     accessToken = issued.access_token as string;
+    refreshToken = issued.refresh_token ?? '';
   });
 
   it('reaches the MCP endpoint only with a token, and needs a device to run on', async () => {
@@ -194,6 +202,42 @@ describe('a client walks the whole OAuth flow and gets a token', () => {
     const body = listed.json() as { result?: { tools?: { name: string }[] } };
     expect(body.result?.tools?.length ?? 0).toBeGreaterThan(0);
 
-    await database.db.delete(devices).where(eq(devices.id, device!.id));
+    deviceId = device!.id;
+  });
+  /**
+   * P3's own acceptance line: the connection still works an hour later without registering again.
+   * An access token lives an hour; what has to carry the client past that is the refresh grant, on
+   * the same registration. Nothing in this test waits an hour: it proves the grant works and that
+   * the token it mints is accepted where the first one was.
+   */
+  it('refreshes the access token without registering again', async () => {
+    expect(refreshToken, 'no refresh token was issued').toBeTruthy();
+
+    const refreshed = await app.inject({
+      method: 'POST',
+      url: '/api/auth/oauth2/token',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      payload: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: clientId,
+      }).toString(),
+    });
+    expect(refreshed.statusCode, refreshed.body.slice(0, 300)).toBe(200);
+
+    const next = refreshed.json() as { access_token?: string; refresh_token?: string };
+    expect(next.access_token).toBeTruthy();
+    expect(next.access_token).not.toBe(accessToken);
+
+    const listed = await app.inject({
+      method: 'POST',
+      url: '/mcp',
+      headers: { authorization: 'Bearer ' + next.access_token },
+      payload: { jsonrpc: '2.0', id: 3, method: 'tools/list' },
+    });
+    expect(listed.statusCode, listed.body).toBe(200);
+    const body = listed.json() as { result?: { tools?: { name: string }[] } };
+    expect(body.result?.tools?.length ?? 0).toBeGreaterThan(0);
   });
 });
+
