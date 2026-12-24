@@ -117,6 +117,9 @@ public sealed class ChannelApprovalTests : IDisposable
 
         using (listener)
         {
+            // The file has to exist for this to be a write worth asking about: a path that is
+            // not there yet runs without a window now, so the cancel has to land on a real replace.
+            File.WriteAllText(Path.Combine(_root, "cancelled-before-it-ran.txt"), "original content");
             var path = Path.Combine(_root, "cancelled-before-it-ran.txt");
             CancellationToken window = default;
 
@@ -179,7 +182,7 @@ public sealed class ChannelApprovalTests : IDisposable
             Assert.Equal("request-2", response.GetProperty("id").GetString());
             Assert.False(response.GetProperty("payload").GetProperty("ok").GetBoolean());
             Assert.Equal("E_CANCELLED", response.GetProperty("payload").GetProperty("error").GetProperty("code").GetString());
-            Assert.False(File.Exists(path));
+            Assert.Equal("original content", File.ReadAllText(path));
 
             // The window was told to close, and the entry it was waiting on is gone with it.
             Assert.True(window.CanBeCanceled);
@@ -273,6 +276,9 @@ public sealed class ChannelApprovalTests : IDisposable
 
         using (listener)
         {
+            // Same reason as above: the write has to have something to replace before the
+            // machine will stop and ask about it.
+            File.WriteAllText(Path.Combine(_root, "dropped-mid-approval.txt"), "original content");
             var path = Path.Combine(_root, "dropped-mid-approval.txt");
             CancellationToken window = default;
 
@@ -334,7 +340,7 @@ public sealed class ChannelApprovalTests : IDisposable
 
             Assert.True(window.CanBeCanceled);
             Assert.True(window.IsCancellationRequested);
-            Assert.False(File.Exists(path));
+            Assert.Equal("original content", File.ReadAllText(path));
         }
     }
 }

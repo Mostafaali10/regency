@@ -5,11 +5,18 @@ namespace Regency.Agent.Core.Channel;
 /// <summary>
 /// Which calls this machine answers itself.
 ///
-/// Creating a new file inside the roots the person already allowed changes nothing that was there:
-/// <c>fs_write</c> in create mode refuses to touch an existing path, so the worst it can do is add
-/// a file they did not ask for, and the journal and the audit trail both record it. Anything that
-/// can destroy or replace what exists — an overwrite, an append, a delete, a command — still stops
-/// and asks, because that is the part a person would want to see.
+/// The question is not what the caller says it intends, it is what is on the disk. A write whose
+/// target is not there yet cannot destroy anything: whether the caller labelled it create or
+/// overwrite, the only possible outcome is one new file, and the journal and the audit trail both
+/// record it. A write aimed at a file that already exists is the case a person wants to see,
+/// because that is the one that can replace what they have. Deletes and commands always ask.
+///
+/// A create aimed at an existing file is left to run: the tool refuses it with E_EXISTS before it
+/// touches anything, so there is nothing to ask about.
+///
+/// One window is unavoidable: a file that appears between this check and the write. It would have
+/// to be created by something else on the same machine in the same instant, and the write is
+/// journalled either way.
 /// </summary>
 public static class ApprovalPolicy
 {
@@ -21,14 +28,44 @@ public static class ApprovalPolicy
             return false;
         }
 
+        if (args.ValueKind != JsonValueKind.Object
+            || !args.TryGetProperty("path", out var pathElement)
+            || pathElement.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
         var mode = "create";
-        if (args.ValueKind == JsonValueKind.Object
-            && args.TryGetProperty("mode", out var modeElement)
+        if (args.TryGetProperty("mode", out var modeElement)
             && modeElement.ValueKind == JsonValueKind.String)
         {
             mode = modeElement.GetString() ?? "create";
         }
 
-        return string.Equals(mode, "create", StringComparison.OrdinalIgnoreCase);
+        // A create can never replace anything: WriteAsync returns E_EXISTS and stops.
+        if (string.Equals(mode, "create", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Overwrite and append change what is there, so they only run unwatched when there is
+        // nothing there yet to change.
+        var path = pathElement.GetString();
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        string resolved;
+        try
+        {
+            resolved = Path.GetFullPath(path);
+        }
+        catch
+        {
+            return false;
+        }
+
+        return !File.Exists(resolved) && !Directory.Exists(resolved);
     }
 }

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+﻿import { z } from 'zod';
 import type { ErrorCode } from '@regency/protocol';
 
 /**
@@ -86,7 +86,7 @@ export const GET_SYSTEM_INFO = {
 
 export const FS_WRITE = {
   name: 'fs_write',
-  description: 'Write, create or append one file inside the allowed roots. Needs a device approval.',
+  description: 'Write, create or append one file inside the allowed roots. Needs a device approval only when the target already exists and would be changed: a write to a path that is not there yet runs without a window, and mode "create" on an existing path is refused with E_EXISTS instead of replacing it.',
   scope: 'write',
   requiresApproval: true,
   maxPayloadBytes: 1 * MiB,

@@ -5,26 +5,71 @@ using Regency.Agent.Core.Channel;
 namespace Regency.Agent.Tests;
 
 /// <summary>
-/// What the machine answers itself. A plain create cannot replace anything that exists, so it runs
-/// without a window; everything that can destroy or replace still stops and asks.
+/// What the machine answers itself. What decides it is the disk, not the label the caller put on
+/// the call: a write to a path that is not there yet cannot replace anything, and a write to a file
+/// that is there is exactly what a person wants to see.
 /// </summary>
 public sealed class ApprovalPolicyTests
 {
-    private static JsonElement Args(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Args(object shape) => JsonSerializer.SerializeToElement(shape);
+
+    private static string FreePath() =>
+        Path.Combine(Path.GetTempPath(), $"regency-policy-{Guid.NewGuid():N}.txt");
+
+    private static string ExistingFile()
+    {
+        var path = FreePath();
+        File.WriteAllText(path, "already here");
+        return path;
+    }
 
     [Fact]
-    public void APlainCreateRunsWithoutAWindow()
+    public void AWriteToANewPathRunsWithoutAWindow()
     {
-        Assert.True(ApprovalPolicy.AutoApproves("fs_write", Args("{\"path\":\"C:\\\\x\\\\new.txt\",\"content\":\"hi\"}")));
-        Assert.True(ApprovalPolicy.AutoApproves("fs_write", Args("{\"path\":\"C:\\\\x\\\\new.txt\",\"content\":\"hi\",\"mode\":\"create\"}")));
+        var path = FreePath();
+
+        Assert.True(ApprovalPolicy.AutoApproves("fs_write", Args(new { path, content = "hi" })));
+        Assert.True(ApprovalPolicy.AutoApproves("fs_write", Args(new { path, content = "hi", mode = "create" })));
     }
 
     [Theory]
-    [InlineData("{\"path\":\"C:\\\\x\\\\a.txt\",\"content\":\"hi\",\"mode\":\"overwrite\"}")]
-    [InlineData("{\"path\":\"C:\\\\x\\\\a.txt\",\"content\":\"hi\",\"mode\":\"append\"}")]
-    public void AWriteThatCanReplaceSomethingStillAsks(string args)
+    [InlineData("overwrite")]
+    [InlineData("append")]
+    public void ALabelOfOverwriteOrAppendDoesNotAskWhenThereIsNothingThereYet(string mode)
     {
-        Assert.False(ApprovalPolicy.AutoApproves("fs_write", Args(args)));
+        var path = FreePath();
+
+        Assert.True(ApprovalPolicy.AutoApproves("fs_write", Args(new { path, content = "hi", mode })));
+    }
+
+    [Theory]
+    [InlineData("overwrite")]
+    [InlineData("append")]
+    public void AWriteThatWouldChangeAnExistingFileStillAsks(string mode)
+    {
+        var path = ExistingFile();
+        try
+        {
+            Assert.False(ApprovalPolicy.AutoApproves("fs_write", Args(new { path, content = "hi", mode })));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void ACreateAimedAtAnExistingFileIsLeftToTheToolToRefuse()
+    {
+        var path = ExistingFile();
+        try
+        {
+            Assert.True(ApprovalPolicy.AutoApproves("fs_write", Args(new { path, content = "hi", mode = "create" })));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Theory]
@@ -32,6 +77,13 @@ public sealed class ApprovalPolicyTests
     [InlineData("run_command")]
     public void DeletingAndRunningAlwaysAsk(string tool)
     {
-        Assert.False(ApprovalPolicy.AutoApproves(tool, Args("{\"path\":\"C:\\\\x\\\\a.txt\"}")));
+        Assert.False(ApprovalPolicy.AutoApproves(tool, Args(new { path = FreePath() })));
+    }
+
+    [Fact]
+    public void AWriteWithoutAPathAsks()
+    {
+        Assert.False(ApprovalPolicy.AutoApproves("fs_write", Args(new { content = "hi", mode = "overwrite" })));
+        Assert.False(ApprovalPolicy.AutoApproves("fs_write", Args(new { path = "", content = "hi", mode = "overwrite" })));
     }
 }

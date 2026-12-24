@@ -5,7 +5,7 @@ You are working on Regency. Read `docs/plan/Product_Plan_AR_v1.3.pdf` and `docs/
 This repository is the hosted product only (D0c). The personal build is a separate project; if a task asks for it here, it does not belong in this tree.
 
 ## Non-negotiable invariants
-1. A mutating or execute call never runs without a device-local approval bound to that request id and nonce. No exceptions, no debug flag.
+1. A mutating or execute call never runs without a device-local approval bound to that request id and nonce. The one exception is D19: a write whose target path does not exist yet has nothing to replace, so it runs without a window. No debug flag widens that, and everything that could replace or destroy what exists still stops.
 2. Nothing is written to server storage except metadata. No screenshots, no file contents, no command output, no temporary objects.
 3. Path roots are enforced in the agent. The server may narrow them, never widen them.
 4. The device private key lives in DPAPI. It never touches a file, a log, or a request.
