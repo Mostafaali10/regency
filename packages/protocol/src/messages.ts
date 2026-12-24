@@ -59,10 +59,12 @@ export const RequestPayload = z.object({
  */
 export const ResponsePayload = z.object({
   ok: z.boolean(),
-  result: z.unknown().optional(),
-  error: ErrorBodySchema.optional(),
+  // Nullish, not optional: JSON has no `undefined`, and the agent writes an absent field as
+  // null. Accepting only `undefined` refused every answer that did not carry an approval.
+  result: z.unknown().nullish(),
+  error: ErrorBodySchema.nullish(),
   elapsed_ms: z.number().int().nonnegative(),
-  approval_id: z.uuid().optional(),
+  approval_id: z.uuid().nullish(),
 });
 
 /** agent -> server. The agent is waiting on a local prompt; nothing has run yet. */
@@ -77,7 +79,8 @@ export const ApprovalResultPayload = z.object({
   request_id: z.uuid(),
   action_id: z.string().min(1),
   decision: z.enum(['approved', 'denied', 'expired']),
-  approval_id: z.uuid().optional(),
+  // A refusal carries no approval id, and the agent sends it as null rather than leaving it out.
+  approval_id: z.uuid().nullish(),
 });
 
 /** server -> agent. Sent when the client gave up or the deadline passed. */

@@ -1,14 +1,14 @@
-import { randomUUID } from 'node:crypto';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { createHash, randomUUID } from 'node:crypto';
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
 import { BETA_TOOLS, getTool } from '@regency/mcp-tools';
 import type { Database } from '../db/client.js';
-import { accounts, devices } from '../db/schema.js';
+import { accounts, auditEvents, devices, toolCalls } from '../db/schema.js';
 import type { createAuth } from '../lib/auth.js';
 import type { Config } from '../lib/config.js';
-import { Scope, can } from '../policy/scopes.js';
+import { Scope, can, requiresApproval } from '../policy/scopes.js';
 import type { AgentChannel } from '../ws/channel.js';
 
 /** The auth instance buildApp created: the same one every other route reads. */
@@ -37,6 +37,8 @@ export interface McpOptions {
   database: Database;
   /** The agent channel, once index.ts has attached it. Null before that. */
   getChannel: () => AgentChannel | null;
+  /** Where an audit write that failed is reported. Absent in tests that do not care. */
+  log?: FastifyBaseLogger;
 }
 
 type JsonRpcId = string | number | null;
@@ -104,11 +106,179 @@ function bearerToken(request: Request): string | null {
 export interface McpCaller {
   /** The device this caller's tools run on. */
   deviceId: string;
+  /** The account that device belongs to: what every audit row is keyed by. */
+  accountId: string;
   /** Tool scopes the credential carries. */
   scopes: readonly Scope[];
 }
 
 export type McpRequestHandler = (request: Request, caller: McpCaller) => Promise<Response>;
+
+/** A stable JSON form, so the same arguments always produce the same digest. */
+function canonicalJson(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalJson);
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    );
+    return Object.fromEntries(entries.map(([key, entry]) => [key, canonicalJson(entry)]));
+  }
+  return value;
+}
+
+/**
+ * The names and types of a call's arguments, never their values.
+ *
+ * A path or a file body must not land in the database: the trail records that a call happened,
+ * what it was and whether it was allowed, not what it touched.
+ */
+function argsShapeOf(args: Record<string, unknown>): Record<string, string> {
+  const shape: Record<string, string> = {};
+  for (const [key, value] of Object.entries(args)) {
+    shape[key] = Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value;
+  }
+  return shape;
+}
+
+function argsDigestOf(args: Record<string, unknown>): Buffer {
+  return createHash('sha256').update(JSON.stringify(canonicalJson(args))).digest();
+}
+
+/**
+ * The address Fastify saw. `toWebRequest` writes this header last, after copying the caller's
+ * own headers, so a client cannot choose what its audit row says about where it came from.
+ */
+function clientIp(request: Request): string | null {
+  return request.headers.get('x-regency-ip');
+}
+
+/** What one call carries from its first row to its last. */
+interface ToolCallTrail {
+  database: Database;
+  log?: FastifyBaseLogger;
+  accountId: string;
+  deviceId: string;
+  tool: string;
+  ip: string | null;
+}
+
+/**
+ * Open the row for a call before anything leaves the server, so a call that never comes back
+ * still left a trace. A failure here is logged and the call continues: an audit write must never
+ * be the reason a person's request fails.
+ */
+async function beginToolCall(
+  input: ToolCallTrail & { args: Record<string, unknown>; idempotencyKey: string | null },
+): Promise<string | null> {
+  try {
+    const inserted = await input.database
+      .insert(toolCalls)
+      .values({
+        accountId: input.accountId,
+        deviceId: input.deviceId,
+        tool: input.tool,
+        argsShape: argsShapeOf(input.args),
+        argsHash: argsDigestOf(input.args),
+        decision: requiresApproval(input.tool) ? 'requested' : 'not_required',
+        outcome: 'running',
+        idempotencyKey: input.idempotencyKey,
+      })
+      .returning({ id: toolCalls.id });
+    return inserted[0]?.id ?? null;
+  } catch (error) {
+    input.log?.warn(
+      { err: (error as Error).message, tool: input.tool },
+      'could not open a tool call row',
+    );
+    return null;
+  }
+}
+
+/**
+ * What the call decided and how it ended, in the row and in the timeline.
+ *
+ * `decision` is only meaningful for a tool that needs an approval; the row it came from is the
+ * `approvals` entry the device's answer created, and this is the summary beside it.
+ */
+function decisionFor(tool: string, ok: boolean, errorCode: string | null): string | undefined {
+  if (!requiresApproval(tool)) {
+    return undefined;
+  }
+  if (ok) {
+    return 'approved';
+  }
+  return errorCode === 'E_APPROVAL_REQUIRED' ? 'denied' : undefined;
+}
+
+async function finishToolCall(
+  input: ToolCallTrail & {
+    toolCallId: string | null;
+    outcome: 'ok' | 'failed';
+    errorCode: string | null;
+    durationMs: number;
+    decision?: string;
+  },
+): Promise<void> {
+  try {
+    if (input.toolCallId) {
+      await input.database
+        .update(toolCalls)
+        .set({
+          outcome: input.outcome,
+          errorCode: input.errorCode,
+          durationMs: input.durationMs,
+          ...(input.decision ? { decision: input.decision } : {}),
+        })
+        .where(eq(toolCalls.id, input.toolCallId));
+    }
+
+    await input.database.insert(auditEvents).values({
+      accountId: input.accountId,
+      actor: 'agent',
+      action: 'tool.call',
+      subjectType: 'tool_call',
+      subjectId: input.toolCallId,
+      ip: input.ip,
+      meta: {
+        tool: input.tool,
+        deviceId: input.deviceId,
+        outcome: input.outcome,
+        errorCode: input.errorCode,
+        durationMs: input.durationMs,
+      },
+    });
+  } catch (error) {
+    input.log?.warn(
+      { err: (error as Error).message, tool: input.tool },
+      'could not close a tool call row',
+    );
+  }
+}
+
+/** A call the credential could not make: the shape an over-broad client or a stolen token makes. */
+async function auditToolRefused(
+  input: ToolCallTrail & { reason: string },
+): Promise<void> {
+  try {
+    await input.database.insert(auditEvents).values({
+      accountId: input.accountId,
+      actor: 'agent',
+      action: 'tool.refused',
+      subjectType: 'device',
+      subjectId: input.deviceId,
+      ip: input.ip,
+      meta: { tool: input.tool, deviceId: input.deviceId, reason: input.reason },
+    });
+  } catch (error) {
+    input.log?.warn(
+      { err: (error as Error).message, tool: input.tool },
+      'could not record a refused call',
+    );
+  }
+}
+
 
 /**
  * The JSON-RPC handler. It trusts the `caller` it is given, so it must only ever be reached
@@ -172,6 +342,15 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
         }
 
         if (!can(caller.scopes, tool.name)) {
+          void auditToolRefused({
+            database: options.database,
+            log: options.log,
+            accountId: caller.accountId,
+            deviceId: caller.deviceId,
+            tool: name,
+            ip: clientIp(request),
+            reason: 'scope',
+          });
           return json(rpcError(id, -32602, `This token may not call ${name}.`));
         }
 
@@ -188,6 +367,22 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           return json(rpcError(id, -32603, 'The agent channel is not running.'));
         }
 
+        const trail: ToolCallTrail = {
+          database: options.database,
+          log: options.log,
+          accountId: caller.accountId,
+          deviceId: caller.deviceId,
+          tool: name,
+          ip: clientIp(request),
+        };
+
+        const startedAt = Date.now();
+        const toolCallId = await beginToolCall({
+          ...trail,
+          args: parsed.data as Record<string, unknown>,
+          idempotencyKey: idempotencyKey(params),
+        });
+
         try {
           const answer = await channel.request(caller.deviceId, {
             tool: name,
@@ -199,6 +394,19 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             actionId: idempotencyKey(params) ?? randomUUID(),
             // The scopes the credential carried, not the ones the tool would like.
             scopes: [...caller.scopes],
+            // So the approval the device raises is stored against this call.
+            toolCallId: toolCallId ?? undefined,
+            accountId: caller.accountId,
+          });
+
+          const errorCode = answer.ok ? null : (answer.error?.code ?? null);
+          await finishToolCall({
+            ...trail,
+            toolCallId,
+            outcome: answer.ok ? 'ok' : 'failed',
+            errorCode,
+            durationMs: Date.now() - startedAt,
+            decision: decisionFor(name, answer.ok, errorCode),
           });
 
           return json(
@@ -215,6 +423,15 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
         } catch (error) {
           // The device dropped, timed out, or refused the scope. That is a tool failure the
           // client can act on, not a broken server, so it comes back inside the result.
+          const code = (error as { code?: string }).code ?? 'E_INTERNAL';
+          await finishToolCall({
+            ...trail,
+            toolCallId,
+            outcome: 'failed',
+            errorCode: code,
+            durationMs: Date.now() - startedAt,
+            decision: decisionFor(name, false, code),
+          });
           return json(
             rpcResult(id, {
               content: [
@@ -222,7 +439,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
                   type: 'text',
                   text: JSON.stringify({
                     error: {
-                      code: (error as { code?: string }).code ?? 'E_INTERNAL',
+                      code,
                       message: (error as Error).message,
                     },
                   }),
@@ -259,6 +476,12 @@ export function toWebRequest(request: FastifyRequest, base: string): Request {
     } else {
       headers.set(name, String(value));
     }
+  }
+
+  // The socket address Fastify saw, written after the caller's own headers are copied above, so
+  // a client cannot choose what its audit row says about where it came from.
+  if (request.ip) {
+    headers.set('x-regency-ip', request.ip);
   }
 
   const method = request.method.toUpperCase();
@@ -345,7 +568,24 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       );
     }
 
-    return handler(request, { deviceId: config.MCP_TEST_DEVICE_ID, scopes: TOKEN_SCOPES });
+    const device = await accountForDevice(options.database, config.MCP_TEST_DEVICE_ID);
+    if (!device) {
+      return json(
+        {
+          error: {
+            code: 'E_NO_DEVICE',
+            message: 'The device this token names is not on any account.',
+          },
+        },
+        409,
+      );
+    }
+
+    return handler(request, {
+      deviceId: device.deviceId,
+      accountId: device.accountId,
+      scopes: TOKEN_SCOPES,
+    });
   };
 }
 
@@ -372,9 +612,9 @@ function scopesFromClaims(claims: AccessTokenClaims): readonly Scope[] {
 export async function devicesForAuthUser(
   database: Database,
   authUserId: string,
-): Promise<string[]> {
+): Promise<{ deviceId: string; accountId: string }[]> {
   const rows = await database
-    .select({ id: devices.id })
+    .select({ id: devices.id, accountId: devices.accountId })
     .from(devices)
     .innerJoin(accounts, eq(devices.accountId, accounts.id))
     .where(
@@ -389,7 +629,21 @@ export async function devicesForAuthUser(
     )
     .orderBy(desc(devices.lastSeen))
     .limit(5);
-  return rows.map((row) => row.id);
+  return rows.map((row) => ({ deviceId: row.id, accountId: row.accountId }));
+}
+
+/** The account a device belongs to, for the development token, which names a device and no user. */
+async function accountForDevice(
+  database: Database,
+  deviceId: string,
+): Promise<{ deviceId: string; accountId: string } | null> {
+  const rows = await database
+    .select({ accountId: devices.accountId })
+    .from(devices)
+    .where(eq(devices.id, deviceId))
+    .limit(1);
+  const row = rows[0];
+  return row ? { deviceId, accountId: row.accountId } : null;
 }
 
 /**
@@ -431,8 +685,13 @@ export function createOAuthMcpHandler(
       // E_DEVICE_OFFLINE from the channel, which is a truthful answer, rather than silently
       // routing to a machine that is not there.
       const channel = options.getChannel();
-      const deviceId = candidates.find((id) => channel?.isConnected(id)) ?? candidates[0]!;
-      return handler(request, { deviceId, scopes: scopesFromClaims(claims) });
+      const chosen =
+        candidates.find((candidate) => channel?.isConnected(candidate.deviceId)) ?? candidates[0]!;
+      return handler(request, {
+        deviceId: chosen.deviceId,
+        accountId: chosen.accountId,
+        scopes: scopesFromClaims(claims),
+      });
     },
     { resource },
   );
@@ -454,7 +713,7 @@ export async function registerMcpRoute(
   app: FastifyInstance,
   options: McpOptions & { auth: Auth },
 ): Promise<void> {
-  const handler = createOAuthMcpHandler(options.auth, options);
+  const handler = createOAuthMcpHandler(options.auth, { ...options, log: app.log });
 
   app.post(MCP_PATH, async (request, reply) =>
     fromWebResponse(await handler(toWebRequest(request, options.config.PUBLIC_BASE_URL)), reply),
