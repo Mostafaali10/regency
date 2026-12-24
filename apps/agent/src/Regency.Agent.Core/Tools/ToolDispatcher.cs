@@ -59,7 +59,7 @@ public sealed class ToolDispatcher
 
         // Reserve first, and let a refusal stop the call. The reservation is the proof that this
         // action id had not already run, and it reaches the disk before anything is touched: a
-        // process that dies mid-action leaves a Failed entry, never a silent replay.
+        // process that dies mid-action leaves an Unknown entry, never a silent replay.
         var reserved = false;
 
         if (ChangesTheMachine(tool))

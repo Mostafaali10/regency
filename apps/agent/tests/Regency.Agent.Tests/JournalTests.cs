@@ -72,17 +72,25 @@ public sealed class JournalTests : IDisposable
         Assert.Equal(15, refusals);
     }
 
+    /// <summary>
+    /// The process died between the reservation and the side effect. The entry must not claim the
+    /// action failed, because nobody knows whether it ran; it says unknown, and the id stays spent.
+    /// </summary>
     [Fact]
-    public void An_interrupted_entry_is_failed_on_the_next_start()
+    public void An_interrupted_entry_is_unknown_on_the_next_start_and_is_never_replayed()
     {
         var first = new ActionJournal(_directory);
-        first.Reserve("action-4");
+        first.Reserve("action-4", "fs_write {path}");
 
         var second = new ActionJournal(_directory);
         var entry = second.Query("action-4");
 
         Assert.NotNull(entry);
-        Assert.Equal(JournalState.Failed, entry.State);
+        Assert.Equal(JournalState.Unknown, entry.State);
+        Assert.NotNull(entry.FinishedAt);
+        Assert.Contains("unknown", entry.Detail);
+        Assert.Equal(1, second.RecoveredInterrupted);
+        Assert.Throws<InvalidOperationException>(() => second.Reserve("action-4"));
         Assert.Equal(1, second.RecoveredInterrupted);
     }
 

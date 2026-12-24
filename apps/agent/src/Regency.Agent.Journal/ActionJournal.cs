@@ -9,6 +9,15 @@ public enum JournalState
 {
     InProgress,
     Done,
+
+    /// <summary>
+    /// The run stopped while this action was reserved, so whether it happened is not known. This is
+    /// deliberately not Failed: Failed says the action did not run, and after a process dies
+    /// between the reservation and the side effect nobody can say that. The caller is told the
+    /// outcome is unknown, and the id is never replayed.
+    /// </summary>
+    Unknown,
+
     Failed,
 }
 
@@ -22,7 +31,7 @@ public sealed record JournalEntry(
 /// <summary>
 /// The guarded-action journal. Every call that changes the machine is reserved here, and the
 /// entry is flushed to disk, before the side effect happens. If the process dies mid-action,
-/// the next start marks that entry Failed and nothing replays it.
+/// the next start marks that entry Unknown and nothing replays it.
 ///
 /// The file name is the SHA-256 of the action id, so an action id cannot be used to walk
 /// outside the journal directory.
@@ -144,7 +153,8 @@ public sealed class ActionJournal
 
     /// <summary>
     /// Fail closed on startup: anything still InProgress belongs to a run that stopped before it
-    /// finished, so it is marked Failed and is never replayed.
+    /// finished. Whether its side effect happened is unknown, so that is what the entry says, and
+    /// the id is never replayed.
     /// </summary>
     private int RecoverInterrupted()
     {
@@ -172,9 +182,9 @@ public sealed class ActionJournal
 
             Write(file, entry with
             {
-                State = JournalState.Failed,
+                State = JournalState.Unknown,
                 FinishedAt = DateTimeOffset.UtcNow,
-                Detail = "interrupted before completion; not replayed",
+                Detail = "interrupted before completion; whether it ran is unknown, and it is not replayed",
             });
 
             recovered++;
