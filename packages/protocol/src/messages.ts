@@ -71,7 +71,10 @@ export const ResponsePayload = z.object({
 export const ApprovalPendingPayload = z.object({
   request_id: z.uuid(),
   action_id: z.string().min(1),
-  expires_at: z.iso.datetime(),
+  // The device writes this with its own clock, which may carry an offset rather than a Z:
+  // .NET's round-trip format ends a UTC timestamp in +00:00. Accepting only Z closed the socket
+  // on the first approval prompt ever sent, and the call behind it never ran.
+  expires_at: z.iso.datetime({ offset: true }),
 });
 
 /** agent -> server. What the user decided at the machine, or that the window closed. */
