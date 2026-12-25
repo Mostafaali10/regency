@@ -6,6 +6,7 @@ import { healthRoutes } from './http/routes/health.js';
 import { deviceRoutes } from './http/routes/devices.js';
 import { safetyRoutes } from './http/routes/safety.js';
 import { passkeyRoutes } from './http/routes/passkeys.js';
+import { updateRoutes } from './http/routes/updates.js';
 import { registerMcpRoute } from './mcp/server.js';
 import type { AgentChannel } from './ws/channel.js';
 import { authRoutes, type GoogleOAuth } from './http/routes/auth.js';
@@ -131,6 +132,7 @@ export async function buildApp(
   // better-auth serves /api/auth/*: sign-in, sessions, and the OAuth 2.1 endpoints the MCP
   // plugin adds. The handwritten Google routes above keep their own paths until the pairing
   // flow moves onto better-auth's session (D18), so both can be tested side by side.
+  await app.register(updateRoutes, { config });
   await app.register(passkeyRoutes, {
     database: dependencies.database,
     config,

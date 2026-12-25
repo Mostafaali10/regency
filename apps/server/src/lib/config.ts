@@ -23,6 +23,12 @@ const EnvSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().min(1),
   PUBLIC_BASE_URL: z.string().url(),
   MCP_BASE_URL: z.string().url(),
+  /**
+   * Where the signed release manifest lives: a directory holding manifest.json and
+   * manifest.json.sig. The agent verifies the signature against a key built into it, so this
+   * server can withhold a release but cannot invent one.
+   */
+  UPDATES_DIR: z.string().min(1).default('updates'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   /**
    * Behind Caddy every request arrives from the proxy. Without this, request.ip is the proxy's
