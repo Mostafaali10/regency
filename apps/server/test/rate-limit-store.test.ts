@@ -32,10 +32,12 @@ function contract(label: string, make: () => Promise<RateLimitStore>, skip: bool
     it('starts again once the window has passed', async () => {
       const store = await make();
       const namespace = 'test-' + randomUUID();
-      const now = 2_000_000;
-      expect(await store.hit(namespace, 'caller', 1_000, 1, now)).toBe(true);
-      expect(await store.hit(namespace, 'caller', 1_000, 1, now)).toBe(false);
-      expect(await store.hit(namespace, 'caller', 1_000, 1, now + 1_001)).toBe(true);
+      // Real elapsed time, because a Redis window expires on Redis's clock and cannot be told
+      // what time it is. The window here is short enough to keep the suite quick.
+      expect(await store.hit(namespace, 'caller', 250, 1, Date.now())).toBe(true);
+      expect(await store.hit(namespace, 'caller', 250, 1, Date.now())).toBe(false);
+      await new Promise(resolve => setTimeout(resolve, 400));
+      expect(await store.hit(namespace, 'caller', 250, 1, Date.now())).toBe(true);
     });
   });
 }
