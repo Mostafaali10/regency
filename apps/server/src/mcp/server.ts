@@ -451,14 +451,13 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
         }
 
         const startedAt = Date.now();
-        let toolCallId: string | null = null;
-        try {
-          toolCallId = await beginToolCall({
-            ...trail,
-            args: parsed.data as Record<string, unknown>,
-            idempotencyKey: idempotencyKey(params),
-          });
-        } catch {
+        const toolCallId = await beginToolCall({
+          ...trail,
+          args: parsed.data as Record<string, unknown>,
+          idempotencyKey: idempotencyKey(params),
+        }).catch(() => null);
+        if (toolCallId === null) {
+          // E02: the row is a precondition. Without it there is nothing to say this ran.
           return json(
             rpcError(id, -32603, 'This call could not be recorded, so it was not sent to the device.'),
             503,

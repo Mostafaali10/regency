@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 
 /**
@@ -52,7 +53,7 @@ export async function reconcileAfterRestore(connectionString = process.env.DATAB
   }
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   reconcileAfterRestore()
     .then(result => {
       console.log('reconciled after restore:', JSON.stringify(result));
