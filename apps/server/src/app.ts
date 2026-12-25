@@ -4,6 +4,8 @@ import cors from '@fastify/cors';
 import type { Database } from './db/client.js';
 import type { Config } from './lib/config.js';
 import { healthRoutes } from './http/routes/health.js';
+import { metricsRoutes } from './http/routes/metrics.js';
+import { increment, observe } from './lib/metrics.js';
 import { deviceRoutes } from './http/routes/devices.js';
 import { safetyRoutes } from './http/routes/safety.js';
 import { clientRoutes } from './http/routes/clients.js';
@@ -134,19 +136,31 @@ export async function buildApp(
   // One line per request, built from fields we chose: the route template rather than the URL,
   // our own request id rather than the caller's query, a status rather than a message.
   app.addHook('onResponse', (request, reply) => {
+    const route = request.routeOptions.url ?? 'unmatched';
     request.log.info(
       {
         reqId: request.id,
         method: request.method,
-        route: request.routeOptions.url ?? 'unmatched',
+        route,
         status: reply.statusCode,
         ms: Math.round(reply.elapsedTime),
       },
       'request',
     );
+    // The scrape does not count itself: a rate over requests would otherwise double every time
+    // Prometheus looks, and the one route an operator watches would be the one that is wrong.
+    if (route !== '/metrics') {
+      increment('regency_http_requests_total', {
+        method: request.method,
+        route,
+        status: String(reply.statusCode),
+      });
+      observe('regency_http_request_duration_ms', reply.elapsedTime, { route });
+    }
   });
 
   await app.register(healthRoutes, { checkDatabase: dependencies.checkDatabase });
+  await app.register(metricsRoutes, { token: config.METRICS_TOKEN });
   // One auth instance per app: the routes below hand it to each other rather than each building
   // its own, so a session created by one is the session the other reads.
   const auth = createAuth(config, dependencies.database);
