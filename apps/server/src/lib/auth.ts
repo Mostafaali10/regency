@@ -96,7 +96,11 @@ export function authOptions(config: Config, database?: Database) {
       jwt({ disableSettingJwtHeader: true }),
       mcp({
         scopes: ['openid', 'profile', 'email', 'offline_access', 'read', 'write', 'execute'],
-        clientRegistrationDefaultScopes: ['openid', 'profile', 'email', 'offline_access'],
+        // A connector that registers without naming scopes still has to work: the default
+        // registration is what a client gets when it asks for nothing, and a client that gets no
+        // tool scope is refused at every call. Consent, the device grant and the local approval
+        // still decide what any of them may actually do.
+        clientRegistrationDefaultScopes: ['openid', 'profile', 'email', 'offline_access', 'read', 'write', 'execute'],
         clientRegistrationAllowedScopes: ['read', 'write', 'execute'],
         postLogin: {
           page: '/consent',
