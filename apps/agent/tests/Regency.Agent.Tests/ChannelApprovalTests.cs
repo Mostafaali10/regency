@@ -284,8 +284,7 @@ public sealed class ChannelApprovalTests : IDisposable
 
         using (listener)
         {
-            // The file has to exist for this to be a write worth asking about: a path that is
-            // not there yet runs without a window now, so the cancel has to land on a real replace.
+            // Use a replacement so the test also checks that cancellation preserves the original.
             File.WriteAllText(Path.Combine(_root, "cancelled-before-it-ran.txt"), "original content");
             var path = Path.Combine(_root, "cancelled-before-it-ran.txt");
             CancellationToken window = default;
@@ -361,15 +360,17 @@ public sealed class ChannelApprovalTests : IDisposable
     /// A window nobody can see is not an approval. When the machine reports that no interactive
     /// session is available, the call is refused with its own code and no prompt is opened at all.
     /// </summary>
-    [Fact]
-    public async Task ALockedSessionRefusesWithItsOwnCodeInsteadOfOpeningAnInvisibleWindow()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task D06_LockedSessionRefusesWritesOutsideWorkspace(bool existing)
     {
         var (listener, endpoint) = Listen();
 
         using (listener)
         {
             var path = Path.Combine(_root, "nobody-can-answer.txt");
-            File.WriteAllText(path, "original content");
+            if (existing) File.WriteAllText(path, "original content");
             var asked = 0;
             var seen = new List<string>();
 
@@ -428,7 +429,8 @@ public sealed class ChannelApprovalTests : IDisposable
             // exactly as it was.
             Assert.Equal(0, asked);
             Assert.DoesNotContain("approval_pending", seen);
-            Assert.Equal("original content", File.ReadAllText(path));
+            if (existing) Assert.Equal("original content", File.ReadAllText(path));
+            else Assert.False(File.Exists(path));
         }
     }
 

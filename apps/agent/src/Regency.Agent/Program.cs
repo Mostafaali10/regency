@@ -189,7 +189,9 @@ internal sealed class TrayContext : ApplicationContext
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"),
         }.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase);
 
-        var dispatcher = new ToolDispatcher(new FsTools(roots), _journal, agentVersion: AgentVersion);
+        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var workspace = string.IsNullOrWhiteSpace(documents) ? null : Path.Combine(documents, "Regency Data");
+        var dispatcher = new ToolDispatcher(new FsTools(roots, workspace), _journal, agentVersion: AgentVersion);
 
         var client = new AgentChannelClient(
             endpoint,

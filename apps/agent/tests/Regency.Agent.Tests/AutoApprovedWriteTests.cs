@@ -9,10 +9,7 @@ namespace Regency.Agent.Tests;
 /// <summary>
 /// The write the machine answered itself.
 ///
-/// D19 lets a write whose target does not exist run without a window, because there is nothing to
-/// replace. That reasoning only holds at the instant the policy looked: a file created between the
-/// check and the move is exactly the thing a person wanted to be asked about, and it must not be
-/// replaced by a call nobody approved. A person's own click still replaces what it named.
+/// D19 only permits unattended data creation within the configured workspace.
 /// </summary>
 public sealed class AutoApprovedWriteTests : IDisposable
 {
@@ -25,11 +22,51 @@ public sealed class AutoApprovedWriteTests : IDisposable
         _root = Path.Combine(Path.GetTempPath(), $"regency-autowrite-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_root);
 
-        _fs = new FsTools(new[] { _root });
+        Directory.CreateDirectory(Workspace);
+        _fs = new FsTools(new[] { _root }, Workspace);
         _dispatcher = new ToolDispatcher(
             _fs,
             new ActionJournal(Path.Combine(_root, ".journal")),
             Path.Combine(_root, ".quarantine"));
+    }
+
+    private string Workspace => Path.Combine(_root, "data");
+
+    [Theory]
+    [InlineData("outside.txt")]
+    [InlineData("data/start.cmd")]
+    [InlineData("data/settings.ini")]
+    [InlineData("data/sub/file.txt")]
+    [InlineData("data/name.txt:stream.txt")]
+    public async Task D06_AutomaticTokenCannotBypassWorkspace(string name)
+    {
+        var path = Path.Combine(_root, name);
+        var result = await _dispatcher.ExecuteAsync("fs_write",
+            Args(new { path, content = "hello", mode = "create", create_dirs = true }),
+            "blocked", Token("blocked", true), CancellationToken.None);
+        Assert.False(result.Ok);
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task D06_AutomaticTokenNeverAllowsDeletion()
+    {
+        var path = Path.Combine(Workspace, "keep.txt");
+        File.WriteAllText(path, "keep");
+        var outcome = await _dispatcher.ExecuteAsync("fs_delete", Args(new { path }),
+            "delete", Token("delete", true), CancellationToken.None);
+        Assert.Equal("E_APPROVAL_REQUIRED", outcome.ErrorCode);
+        Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task D06_ConcurrentCreatesShareUtf8Quota()
+    {
+        using (var file = File.Create(Path.Combine(Workspace, "base.txt"))) file.SetLength(10 * 1024 * 1024 - 3);
+        var writes = await Task.WhenAll(new[] { "one.txt", "two.txt" }.Select(name =>
+            _fs.WriteAsync(Path.Combine(Workspace, name), "é", "overwrite", false, mayReplace: false)));
+        Assert.Single(writes, write => write.Ok);
+        Assert.Equal(2, Directory.GetFiles(Workspace).Length);
     }
 
     public void Dispose()
@@ -51,7 +88,7 @@ public sealed class AutoApprovedWriteTests : IDisposable
     [Fact]
     public async Task AnAutomaticApprovalWritesAFileThatIsNotThere()
     {
-        var path = Path.Combine(_root, "new.txt");
+        var path = Path.Combine(Workspace, "new.txt");
 
         var outcome = await _dispatcher.ExecuteAsync(
             "fs_write",
@@ -67,7 +104,7 @@ public sealed class AutoApprovedWriteTests : IDisposable
     [Fact]
     public async Task AFileThatAppearedAfterThePolicyWasConsultedIsNotReplaced()
     {
-        var path = Path.Combine(_root, "appeared.txt");
+        var path = Path.Combine(Workspace, "appeared.txt");
 
         // The policy said "nothing is here, no window needed". Something created the file before
         // the write landed, and the call has no consent to replace it.

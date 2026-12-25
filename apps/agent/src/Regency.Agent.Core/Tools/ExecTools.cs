@@ -95,10 +95,12 @@ public sealed class ExecTools
     /// <summary>How much of each stream is kept. The rest is dropped and reported as truncated.</summary>
     private const int MaxStreamChars = 64 * 1024;
 
-    private static async Task<ExecResult> RunCoreAsync(ExecRequest request, CancellationToken cancellationToken)
+    private async Task<ExecResult> RunCoreAsync(ExecRequest request, CancellationToken cancellationToken)
     {
         var started = System.Diagnostics.Stopwatch.StartNew();
 
+        using var pins = _fs.PinDirectory(request.WorkingDirectory);
+        if (pins is null) return ExecResult.Denied("E_CWD_DENIED");
         var stdout = new CappedBuffer(MaxStreamChars);
         var stderr = new CappedBuffer(MaxStreamChars);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

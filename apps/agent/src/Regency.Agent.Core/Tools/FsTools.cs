@@ -36,10 +36,50 @@ public sealed class FsTools
         string,
         (long Length, DateTime ModifiedUtc, string Sha256)> _digests = new(StringComparer.OrdinalIgnoreCase);
 
-    public FsTools(IEnumerable<string> roots)
+    private readonly string? _workspace;
+    private static readonly SemaphoreSlim DataWrites = new(1, 1);
+
+    internal bool CanCreateData(string path, string content, string? staged = null)
+    {
+        if (_workspace is null || !Path.IsPathFullyQualified(path) || content.Length > MaxWriteCharacters ||
+            content.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'))) return false;
+        try
+        {
+            if (!IsAllowed(path, out var target) ||
+                !string.Equals(Path.GetDirectoryName(target), _workspace, StringComparison.Ordinal) ||
+                !Directory.Exists(_workspace) || File.Exists(target) || Directory.Exists(target)) return false;
+            var name = Path.GetFileName(target);
+            if (!name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) || name.Length is < 5 or > 128 ||
+                !char.IsAsciiLetterOrDigit(name[0]) ||
+                name[..^4].Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or ' '))) return false;
+            var stem = name[..^4].TrimEnd().ToUpperInvariant();
+            if (stem is "CON" or "PRN" or "AUX" or "NUL" ||
+                (stem.Length == 4 && stem[..3] is "COM" or "LPT" && char.IsAsciiDigit(stem[3]))) return false;
+            using var pins = PinDirectory(_workspace);
+            if (pins is null) return false;
+            var bytes = (long)Encoding.UTF8.GetByteCount(content);
+            int count = 0;
+            foreach (var item in new DirectoryInfo(_workspace).EnumerateFileSystemInfos())
+            {
+                if (item.FullName == staged) continue;
+                if (++count >= 256 || item is not FileInfo file ||
+                    (item.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+                bytes += file.Length;
+                if (bytes > 10 * 1024 * 1024) return false;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    public FsTools(IEnumerable<string> roots, string? workspace = null)
     {
         ArgumentNullException.ThrowIfNull(roots);
 
+        _workspace = workspace is null ? null : Path.GetFullPath(workspace);
         _roots = roots.Select(Path.GetFullPath).ToArray();
 
         if (_roots.Length == 0)
@@ -92,6 +132,21 @@ public sealed class FsTools
         CancellationToken cancellationToken = default,
         bool mayReplace = true)
     {
+        if (mayReplace) return await WriteCoreAsync(path, content, mode, createDirectories, cancellationToken, true);
+        await DataWrites.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (File.Exists(path)) return (false, "E_EXISTS", null, 0);
+            using var workspace = _workspace is null ? null : PinDirectory(_workspace);
+            if (workspace is null || !CanCreateData(path, content)) return (false, "E_APPROVAL_REQUIRED", null, 0);
+            return await WriteCoreAsync(path, content, WriteMode.Create, false, cancellationToken, false);
+        }
+        finally { DataWrites.Release(); }
+    }
+
+    private async Task<(bool Ok, string? ErrorCode, string? Path, long BytesWritten)> WriteCoreAsync(
+        string path, string content, string mode, bool createDirectories, CancellationToken cancellationToken, bool mayReplace)
+    {
         mode = WriteMode.Normalize(mode);
 
         if (content.Length > MaxWriteCharacters)
@@ -108,14 +163,9 @@ public sealed class FsTools
             return (false, "E_PATH_DENIED", null, 0);
         }
 
-        if (!IsAllowed(path, out var resolved) && !File.Exists(resolved))
+        if (!IsAllowed(path, out var resolved))
         {
-            // A file that does not exist yet cannot be resolved through a link, so the parent
-            // check above is the guard that matters here.
-            if (!IsWithinRoots(path, out resolved))
-            {
-                return (false, "E_PATH_DENIED", null, 0);
-            }
+            return (false, "E_PATH_DENIED", null, 0);
         }
 
         if (Directory.Exists(resolved))
@@ -131,20 +181,12 @@ public sealed class FsTools
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (createDirectories && !Directory.Exists(resolvedParent))
-            {
-                Directory.CreateDirectory(resolvedParent);
-            }
-
-            // Validated before it was made, and proved again after: a parent swapped for a junction
-            // in between would have put the new file somewhere else entirely.
-            if (!DirectoryIsInsideRoots(resolvedParent, out _))
+            using var pins = PinChain(resolvedParent, createDirectories, cancellationToken);
+            if (pins is null || !IsAllowed(resolved, out _))
             {
                 return (false, "E_PATH_DENIED", null, 0);
             }
 
-            // Nothing has been touched yet. A cancel that arrives now must not leave a file cut
-            // down to nothing, so this is the last moment it can arrive for free.
             cancellationToken.ThrowIfCancellationRequested();
 
             var bytes = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(content);
@@ -184,8 +226,10 @@ public sealed class FsTools
 
                 cancellationToken.ThrowIfCancellationRequested();
 
-                // mayReplace is false when the machine answered this call itself because the path
-                // was empty: a file that appeared since then is not something it agreed to replace.
+                // Recount after staging. The atomic create-only move still owns the final existence check.
+                if (!mayReplace && !CanCreateData(path, content, temporary))
+                    return (false, File.Exists(resolved) ? "E_EXISTS" : "E_APPROVAL_REQUIRED", null, 0);
+                cancellationToken.ThrowIfCancellationRequested();
                 File.Move(temporary, resolved, overwrite: mode != WriteMode.Create && mayReplace);
 
                 return (true, null, resolved, bytes.Length);
@@ -236,6 +280,9 @@ public sealed class FsTools
             return (false, "E_PATH_DENIED", null);
         }
 
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(resolved));
+        using var parentPins = parent is null ? null : PinChain(parent, false);
+        if (parentPins is null || !IsAllowed(resolved, out _)) return (false, "E_PATH_DENIED", null);
         var isFile = File.Exists(resolved);
         var isDirectory = Directory.Exists(resolved);
 
@@ -244,13 +291,16 @@ public sealed class FsTools
             return (false, "E_NOT_FOUND", null);
         }
 
-        if (isDirectory && !recursive && Directory.EnumerateFileSystemEntries(resolved).Any())
+        if (isDirectory && !recursive)
         {
-            return (false, "E_NOT_EMPTY", null);
+            using var pins = PinDirectory(resolved);
+            if (pins is null) return (false, "E_PATH_DENIED", null);
+            if (Directory.EnumerateFileSystemEntries(resolved).Any()) return (false, "E_NOT_EMPTY", null);
         }
 
         if (cancellationToken.IsCancellationRequested) return (false, "E_CANCELLED", null);
-        Directory.CreateDirectory(quarantineDirectory);
+        using var quarantinePins = PinChain(quarantineDirectory, true);
+        if (quarantinePins is null) return (false, "E_PATH_DENIED", null);
 
         var target = Path.Combine(
             quarantineDirectory,
@@ -317,7 +367,7 @@ public sealed class FsTools
     }
 
     /// <summary>
-    /// The full guard: inside a root, and no link or junction on the way that leaves them.
+    /// Reject reparse components, alternate streams and files with multiple names.
     /// Every tool path goes through this, not only the file read: listing a junction pointed
     /// outside the roots leaks the same names a read would have leaked the contents of.
     /// </summary>
@@ -352,6 +402,8 @@ public sealed class FsTools
             return (false, "E_NOT_FOUND", resolved, null, 0, null);
         }
 
+        using var pins = PinDirectory(Path.GetDirectoryName(resolved)!);
+        if (pins is null) return (false, "E_PATH_DENIED", null, null, 0, null);
         try
         {
             await using var stream = new FileStream(
@@ -457,6 +509,7 @@ public sealed class FsTools
                 bufferSize: 64 * 1024,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
 
+            if (!IsHandleAllowed(stream.SafeFileHandle, resolved, out _)) return null;
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var block = new byte[64 * 1024];
             long total = 0;
@@ -519,7 +572,8 @@ public sealed class FsTools
             return new FileReadResult(false, "E_NOT_FOUND", resolved, 0, null, null);
         }
 
-        if (EscapesThroughALink(resolved))
+        using var pins = PinDirectory(Path.GetDirectoryName(resolved)!);
+        if (pins is null || EscapesThroughALink(resolved))
         {
             return new FileReadResult(false, "E_PATH_DENIED", resolved, 0, null, null);
         }
@@ -680,9 +734,10 @@ public sealed class FsTools
     private void CopyDirectory(string source, string destination, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
-            throw new UnauthorizedAccessException();
-        Directory.CreateDirectory(destination);
+        using var sourcePins = PinDirectory(source);
+        if (sourcePins is null) throw new UnauthorizedAccessException();
+        using var destinationPins = PinChain(destination, true, token);
+        if (destinationPins is null) throw new UnauthorizedAccessException();
 
         foreach (var file in Directory.EnumerateFiles(source))
         {
@@ -744,13 +799,19 @@ public sealed class FsTools
     /// </summary>
     private bool HandleIsInsideRoots(SafeFileHandle handle, string fallbackPath, out string finalPath)
     {
+        return HandleMatches(handle, fallbackPath, out finalPath) && IsWithinRoots(finalPath, out _);
+    }
+
+    private static bool HandleMatches(SafeFileHandle handle, string fallbackPath, out string finalPath)
+    {
         finalPath = fallbackPath;
 
         if (!OperatingSystem.IsWindows())
         {
-            return IsWithinRoots(fallbackPath, out _);
+            return false;
         }
 
+        if (!SafeEntry(handle)) return false;
         var buffer = new StringBuilder(1024);
         var length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, FinalPathFlags);
 
@@ -783,48 +844,61 @@ public sealed class FsTools
 
         finalPath = path;
 
-        return IsWithinRoots(path, out _);
+        return string.Equals(Path.TrimEndingDirectorySeparator(path), Path.TrimEndingDirectorySeparator(fallbackPath),
+                StringComparison.OrdinalIgnoreCase);
     }
 
     private const uint FinalPathFlags = 0x00000000; // FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
 
     private const uint FileFlagBackupSemantics = 0x02000000; // open a directory, not a file
     private const uint OpenExisting = 3;
+    private const uint ListDirectory = 1;
     private const uint ShareReadWrite = 0x00000001 | 0x00000002;
 
-    /// <summary>
-    /// The same proof for a directory. A listing needs it as much as a read does: a junction
-    /// swapped in between the check and the enumeration turns a listing inside the roots into a
-    /// listing of somewhere else, and the names leak even though no file was opened.
-    ///
-    /// .NET cannot enumerate from a handle, so this opens one, proves what it resolved to, and the
-    /// walk then enumerates by path. The handle closes the window the review named: the path is
-    /// proven at the moment the walk starts, not only when it was first resolved.
-    /// </summary>
-    public bool DirectoryIsInsideRoots(string path, out string finalPath)
+    private sealed class DirectoryPins : IDisposable
     {
-        finalPath = path;
+        internal readonly Stack<SafeFileHandle> Handles = new();
 
-        if (!OperatingSystem.IsWindows())
+        public void Dispose()
         {
-            return IsWithinRoots(path, out _);
+            while (Handles.TryPop(out var handle)) handle.Dispose();
         }
+    }
 
-        using var handle = CreateFileW(
-            path,
-            dwDesiredAccess: 0,
-            dwShareMode: ShareReadWrite,
-            lpSecurityAttributes: IntPtr.Zero,
-            dwCreationDisposition: OpenExisting,
-            dwFlagsAndAttributes: FileFlagBackupSemantics,
-            hTemplateFile: IntPtr.Zero);
+    internal IDisposable? PinDirectory(string path) =>
+        IsWithinRoots(path, out var resolved) ? PinChain(resolved, false) : null;
 
-        if (handle.IsInvalid)
+    // Open each component without following a junction. Keep every ancestor open
+    // without delete sharing until enumeration, staging or commit ends.
+    // The private variant also protects the agent-owned quarantine outside roots.
+    private IDisposable? PinChain(string path, bool create, CancellationToken token = default)
+    {
+        var pins = new DirectoryPins();
+        var success = false;
+        try
         {
-            return false;
+            var components = new Stack<string>();
+            for (string? current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+                current != null; current = Path.GetDirectoryName(current))
+            {
+                if (Path.GetDirectoryName(current) != null) components.Push(current);
+            }
+            foreach (var component in components)
+            {
+                token.ThrowIfCancellationRequested();
+                if (create && !Directory.Exists(component)) Directory.CreateDirectory(component);
+                var handle = CreateFileW(component, ListDirectory, ShareReadWrite, IntPtr.Zero, OpenExisting,
+                    FileFlagBackupSemantics | OpenReparsePoint, IntPtr.Zero);
+                pins.Handles.Push(handle);
+                if (handle.IsInvalid || !GetFileInformationByHandle(handle, out var info) ||
+                    (info.Attributes & FileAttributes.Directory) == 0 ||
+                    !HandleMatches(handle, component, out _)) return null;
+            }
+            success = true;
+            return pins;
         }
-
-        return HandleIsInsideRoots(handle, path, out finalPath);
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        finally { if (!success) pins.Dispose(); }
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -844,47 +918,39 @@ public sealed class FsTools
         uint cchFilePath,
         uint dwFlags);
 
-    /// <summary>
-    /// True when the file, or any directory above it, is a link or junction whose final target
-    /// leaves the roots.
-    ///
-    /// Resolving only the file itself was not enough: a junction at C:\Users\me\link pointing at
-    /// C:\Windows is a plain directory as far as the file inside it is concerned, so the file
-    /// resolved inside the root and the bytes came from outside it.
-    /// </summary>
-    private bool EscapesThroughALink(string resolved)
+    // BY_HANDLE_FILE_INFORMATION uses 13 consecutive 32-bit words.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileInformation
     {
-        var current = resolved;
+        public FileAttributes Attributes;
+        public uint CreatedLow, CreatedHigh, AccessLow, AccessHigh, WrittenLow, WrittenHigh;
+        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+    }
 
-        while (!string.IsNullOrEmpty(current))
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInformation info);
+
+    private static bool SafeEntry(SafeFileHandle handle) =>
+        GetFileInformationByHandle(handle, out var info) &&
+        (info.Attributes & FileAttributes.ReparsePoint) == 0 &&
+        ((info.Attributes & FileAttributes.Directory) != 0 || info.Links == 1);
+
+    private const uint OpenReparsePoint = 0x00200000;
+
+    private static bool EscapesThroughALink(string resolved)
+    {
+        if (resolved.AsSpan(Path.GetPathRoot(resolved)!.Length).Contains(':')) return true;
+        for (string? current = resolved; current != null; current = Path.GetDirectoryName(current))
         {
-            FileSystemInfo info = Directory.Exists(current)
-                ? new DirectoryInfo(current)
-                : new FileInfo(current);
-
-            if (info.Exists || info.LinkTarget is not null)
+            using var handle = CreateFileW(current, 0, ShareReadWrite | 4, IntPtr.Zero,
+                OpenExisting, FileFlagBackupSemantics | OpenReparsePoint, IntPtr.Zero);
+            if (handle.IsInvalid)
             {
-                if (info.LinkTarget is not null)
-                {
-                    var target = info.ResolveLinkTarget(returnFinalTarget: true);
-
-                    if (target is not null && !IsWithinRoots(target.FullName, out _))
-                    {
-                        return true;
-                    }
-                }
+                if (Marshal.GetLastWin32Error() is 2 or 3) continue;
+                return true;
             }
-
-            var parent = Path.GetDirectoryName(current);
-
-            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            current = parent;
+            if (!SafeEntry(handle)) return true;
         }
-
         return false;
     }
 }

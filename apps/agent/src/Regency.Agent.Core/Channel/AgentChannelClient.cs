@@ -497,9 +497,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
         if (NeedsApproval(tool))
         {
-            // A plain create inside the allowed roots runs without a window: it cannot replace
-            // anything that is already there. Everything else still asks.
-            var autoApproved = ApprovalPolicy.AutoApproves(tool, args);
+            var autoApproved = _dispatcher.AutoApproves(tool, args);
 
             // A window is an approval only if somebody can see it. A locked session, or one with no
             // desktop at all, would leave the prompt invisible until it expired and tell the caller

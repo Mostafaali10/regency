@@ -42,7 +42,6 @@ Pre-migration challenges and confirmations cannot authorize changes.
 Local tests use a software authenticator and the server's WebAuthn verifier.
 Physical authenticator and browser interaction remain unverified. Notifications
 are in the dashboard only. Recovery without a replacement key is unavailable.
-Batch 4 D06 still needs an owner decision on D19.
 
 ## Audit batch 3 (local verification only)
 
@@ -64,6 +63,36 @@ calls, prompt cancellation, resume proof reuse, mismatched and missing
 acknowledgements, staged append cancellation and process-tree exit. One
 Windows run measured 21 ms from revoke to acknowledgement with both processes
 gone. Timing depends on the machine. Prompt tests use a simulated approval UI.
+
+## Audit batch 4 (local verification only)
+
+The owner approved D19 and the corresponding AGENTS.md revision for D06.
+To opt in, create **Regency Data** directly in the device's Documents folder.
+The agent does not provision this folder. Only new UTF-8 `.txt` files directly
+inside it qualify for unattended creation. Use a simple name beginning with an
+ASCII letter or digit, followed by letters, digits, spaces, underscores or
+hyphens. The name including extension is limited to 128 characters. The agent
+rejects device names and binary control characters for automatic approval.
+
+The beta quota is 256 files and 10 MiB total, counting existing files.
+Subdirectories and reparse entries disable automatic approval. The agent
+serializes unattended writes in process, recounts before the create-only move
+and never replaces a file on an automatic token. This is an approval threshold.
+It does not limit other applications or explicitly approved writes. All other
+permitted writes require a local prompt. Locked sessions refuse these calls.
+
+D07 rejects alternate streams, multiple hard links and reparse components.
+The agent verifies opened file handles before reading or copying. D08 holds
+directory handles through operations, including ancestor handles during
+enumeration and staging. Redirected or linked folders may therefore be denied.
+
+**Disposable Windows VM acceptance pending.** Local Windows checks cover a
+junction, a hard link and a concurrent rename. Repeat on a disposable guest
+with the .NET 10 SDK before signing off on the filesystem boundary.
+
+```powershell
+dotnet test apps/agent/Regency.sln -c Release --filter "FullyQualifiedName~FilesystemBoundaryTests|FullyQualifiedName~D06|FullyQualifiedName~AutoApprovedWriteTests"
+```
 
 ## Components
 
@@ -110,8 +139,8 @@ executed).
 | Device key | implemented | Ed25519 generated on the machine, seed sealed with DPAPI (current user) into `device.key`. A sealed file that will not open (copied from another PC or user) is replaced and the machine pairs again. 4 xunit cases in `DeviceKeyTests` |
 | Agent pairing flow | implemented | The window opens the browser for Google sign-in, receives the loopback redirect, shows the account email, and sends the public key only after the person clicks confirm. No code is typed and nothing is shown by the site for copying |
 | Agent channel client | implemented | Dials out to `/agent-ws`, signs the challenge nonce, sends `hello` after `auth_ok`, heartbeats every 25s, and reconnects with backoff. Verified against the running server with a real device row: state reached Connected and the server recorded `last_seen` and the agent version |
-| Local approval window | implemented | A call that changes the machine sends `approval_pending`, the tray shows the tool and its arguments and the person clicks, and only then is an `ApprovalToken` minted: bound to that request id and that action id, valid for 25 seconds, the same window the server is told about. A write whose target path does not exist yet opens no window at all: it has nothing to replace, so the machine answers it itself and reports the decision as `auto` with actor `device`, which is how the trail tells a policy decision from a click (D19). The window says the call in words before it says it in JSON: a command shows the line that will run, a write says Create/Replace/Append and the path and its size, a delete says whether it takes the folder with it, and the arguments follow as they arrived (`ApprovalSummary`, 6 xunit cases). A machine whose session is locked, or that has no desktop to draw on, answers `E_NO_INTERACTIVE_SESSION` instead of opening a prompt nobody can see: the probe looks for the lock screen inside the session (the input desktop does not change when the machine is locked, measured 2026-12-24) and at the input desktop for a session with none, and a channel test refuses the call when the probe says no, without ever reporting an approval to the server The dispatcher re-checks the token itself, so a call that arrives without one, with an expired one, or carrying another call's approval is refused. 8 xunit cases cover every refusal path, including a write that must not happen |
-| `fs_write`, `fs_delete`, `run_command` | implemented | Reachable through the channel with an approval (above), except a write whose target path does not exist yet (D19). `fs_write` creates, overwrites or appends inside the roots; `fs_delete` quarantines; `run_command` executes as described in `ExecTools` |
+| Local approval window | implemented | A call that changes the machine sends `approval_pending`, the tray shows the tool and its arguments and the person clicks, and only then is an `ApprovalToken` minted: bound to that request id and that action id, valid for 25 seconds, the same window the server is told about. Only eligible workspace creates may run unattended (D19). The trail records those decisions as `auto` with actor `device`. The window says the call in words before it says it in JSON: a command shows the line that will run, a write says Create/Replace/Append and the path and its size, a delete says whether it takes the folder with it, and the arguments follow as they arrived (`ApprovalSummary`, 6 xunit cases). A machine whose session is locked, or that has no desktop to draw on, answers `E_NO_INTERACTIVE_SESSION` instead of opening a prompt nobody can see: the probe looks for the lock screen inside the session (the input desktop does not change when the machine is locked, measured 2026-12-24) and at the input desktop for a session with none, and a channel test refuses the call when the probe says no, without ever reporting an approval to the server The dispatcher re-checks the token itself, so a call that arrives without one, with an expired one, or carrying another call's approval is refused. 8 xunit cases cover every refusal path, including a write that must not happen |
+| `fs_write`, `fs_delete`, `run_command` | implemented | Reachable through the channel with an approval (above), except eligible data workspace creates (D19). `fs_write` creates, overwrites or appends inside the roots; `fs_delete` quarantines; `run_command` executes as described in `ExecTools` |
 | `search_files`, `fs_list` depth | implemented | `search_files` matches a name or a regular expression inside text files under a root, returns the line and an excerpt, and is bounded by a result count, a 10-second budget and a 12-level depth. `fs_list` lists 1 to 3 levels breadth-first. Both are read-only and need no approval, which is why the caps are enforced on the device |
 | `fs_read` ranges | implemented | One call carries at most 1 MiB. A file that fits comes back whole with its sha256 and its total size. A larger one is refused with `E_RANGE_TOO_LARGE` and the total size, so the caller knows to ask for windows; with `offset` it gets up to `max_bytes` from there. Every range carries the whole file's digest and total, not the chunk's, so ranges that reassemble can be proved to be the same file. Two xunit cases: a file over the cap is refused whole and then read back in two ranges that equal the original bytes, and an offset past the end is refused |
 | Dashboard file read | implemented | `POST /api/devices/:id/read` takes the dashboard session, refuses a device the account does not own with 404 and a missing session with 401, checks the machine's grant with the same mapping the MCP path uses, and sends `fs_read` down the same channel and the same tool. The device page has a path box that shows the text, the byte count and how long the round trip took. 3 vitest cases in `test/device-read.test.ts`; the live timing on a real machine has not been measured from the page yet |

@@ -106,6 +106,12 @@ public sealed class SearchTools
                 continue;
             }
 
+            using var pins = _fs.PinDirectory(directory);
+            if (pins is null)
+            {
+                if (depth == 0) return new SearchResult(false, "E_PATH_DENIED", hits, false, started.ElapsedMilliseconds);
+                continue;
+            }
             IEnumerable<FileSystemInfo> children;
             try
             {

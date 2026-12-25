@@ -30,6 +30,9 @@ public sealed class ToolDispatcher
     private readonly string _quarantineDirectory;
     private readonly string? _agentVersion;
 
+    internal bool AutoApproves(string tool, JsonElement args) =>
+        Regency.Agent.Core.Channel.ApprovalPolicy.AutoApproves(tool, args, _fs);
+
     public ToolDispatcher(
         FsTools fs,
         Regency.Agent.Journal.ActionJournal? journal = null,
@@ -101,7 +104,7 @@ public sealed class ToolDispatcher
                 {
                     // The channel asked the person at this machine before calling in; without the
                     // token it produced, nothing here runs. This is the second check, on purpose.
-                    if (approval is null)
+                    if (approval is null || (approval.Automatic && tool != "fs_write"))
                     {
                         return ToolOutcome.Failed("E_APPROVAL_REQUIRED", Describe("E_APPROVAL_REQUIRED"), started.ElapsedMilliseconds);
                     }
@@ -388,7 +391,8 @@ public sealed class ToolDispatcher
 
         // Prove the directory itself through a handle before its names are read. A path that
         // resolved inside the roots a moment ago can be a junction to somewhere else by now.
-        if (!_fs.DirectoryIsInsideRoots(resolved, out var provenDirectory))
+        using var rootPins = _fs.PinDirectory(resolved);
+        if (rootPins is null)
         {
             return ToolOutcome.Failed("E_PATH_DENIED", "That path is outside the allowed roots.", started.ElapsedMilliseconds);
         }
@@ -399,14 +403,15 @@ public sealed class ToolDispatcher
         // Breadth first, so a truncated listing still shows the folder's own contents rather than
         // one deep branch of them.
         var pending = new Queue<(string Path, int Level)>();
-        pending.Enqueue((provenDirectory, 1));
+        pending.Enqueue((resolved, 1));
 
         while (pending.Count > 0 && !truncated)
         {
             var (directory, level) = pending.Dequeue();
 
             // Every directory the walk descends into is proven the same way, not only the first.
-            if (level > 1 && !_fs.DirectoryIsInsideRoots(directory, out _))
+            using var pins = _fs.PinDirectory(directory);
+            if (pins is null)
             {
                 continue;
             }

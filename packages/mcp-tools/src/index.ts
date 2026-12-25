@@ -87,7 +87,7 @@ export const GET_SYSTEM_INFO = {
 
 export const FS_WRITE = {
   name: 'fs_write',
-  description: 'Write, create or append one file inside the allowed roots. Needs a device approval only when the target already exists and would be changed: a write to a path that is not there yet runs without a window, and mode "create" on an existing path is refused with E_EXISTS instead of replacing it.',
+  description: 'Write, create or append one file inside the allowed roots. Requires local approval except for new plain .txt files within the device data workspace quota. Create never replaces an existing file.',
   scope: 'write',
   requiresApproval: true,
   maxPayloadBytes: 1 * MiB,
