@@ -6,8 +6,14 @@ namespace Regency.Agent;
 /// <summary>What this installation remembers between runs. Never a secret: the key is sealed separately.</summary>
 public sealed class AgentSettings
 {
+    /// <summary>
+    /// Where the control plane lives. The default is the product, not a developer's laptop: an
+    /// agent that falls back to localhost starts a sign-in on a host the OAuth callback never
+    /// returns to, and the person sees "sign-in state is invalid" with nothing they can fix.
+    /// Development overrides this through install.ps1's -ServerBase.
+    /// </summary>
     [JsonPropertyName("server_base")]
-    public string ServerBase { get; set; } = "http://localhost:3001";
+    public string ServerBase { get; set; } = "https://mcp.wolfx.store";
 
     [JsonPropertyName("device_id")]
     public string? DeviceId { get; set; }
