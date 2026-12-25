@@ -47,6 +47,7 @@ const OWNERS: Record<string, string> = {
   'GET /api/clients': 'clients-e06.test.ts',
   'POST /api/clients/:clientId/revoke': 'clients-e06.test.ts',
   'PUT /api/clients/:clientId/scopes': 'clients-e06.test.ts',
+  'GET /api/operator/overview': 'operator-e08.test.ts',
 };
 
 /** Routes registered by a loop, so the source names a prefix rather than each path. */

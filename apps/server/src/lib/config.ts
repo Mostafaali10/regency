@@ -11,6 +11,8 @@ const EnvSchema = z.object({
   DATABASE_URL: z.string().min(1),
   /** Set when more than one process serves the beta: pending pairing state lives there. */
   REDIS_URL: z.string().url().optional(),
+  /** Comma-separated addresses that may read the operator overview. Unset means the route is absent. */
+  OPERATOR_EMAILS: z.string().optional(),
   SESSION_SECRET: z.string().min(32),
   /**
    * 32 bytes, base64. Encrypts the account email at rest (AES-256-GCM in lib/field-crypto.ts).
