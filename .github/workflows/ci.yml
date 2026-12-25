@@ -178,7 +178,7 @@ jobs:
           docker compose config --services
 
       - name: The backup target preflight refuses to pass without a remote
-        id: backup-remote
+        id: backup_remote
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq rclone
           # No remote is a failure, not a quiet pass: that is the state in which a nightly job
