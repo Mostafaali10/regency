@@ -114,14 +114,16 @@ export async function buildApp(
   });
 
   await app.register(healthRoutes, { checkDatabase: dependencies.checkDatabase });
-  await app.register(authRoutes, {
-    config,
-    database: dependencies.database,
-    googleOAuth: dependencies.googleOAuth,
-  });
   // One auth instance per app: the routes below hand it to each other rather than each building
   // its own, so a session created by one is the session the other reads.
   const auth = createAuth(config, dependencies.database);
+
+  await app.register(authRoutes, {
+    config,
+    auth,
+    database: dependencies.database,
+    googleOAuth: dependencies.googleOAuth,
+  });
 
   await app.register(deviceRoutes, {
     database: dependencies.database,

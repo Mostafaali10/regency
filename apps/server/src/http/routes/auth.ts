@@ -2,18 +2,22 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { accounts, sessions } from '../../db/schema.js';
+import { accounts, auditEvents, sessions } from '../../db/schema.js';
+import { authSession } from '../../db/auth-schema.js';
 import { resolveAccount } from '../../lib/accounts.js';
 import type { Config } from '../../lib/config.js';
 import { defaultGoogleOAuth, type GoogleOAuth } from '../../lib/google-oauth.js';
 import { handleNativePairCallback } from './pairing.js';
 import { createRateLimiter } from '../../lib/rate-limit.js';
+import { accountForRequest } from '../../lib/session-account.js';
+import type { Auth } from '../../lib/auth.js';
 
 export type { GoogleOAuth };
 
 export type AuthOptions = {
   config: Config;
   database: Database;
+  auth: Auth;
   googleOAuth?: GoogleOAuth;
 };
 
@@ -336,15 +340,48 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
     return reply.code(204).send();
   });
 
+  /**
+   * Sign out everywhere.
+   *
+   * There are two cookie surfaces: the pairing pages still carry this server's own session, and
+   * the dashboard carries better-auth's (D18). "Everywhere" means both, or the person who
+   * clicked it keeps a live dashboard session behind them, which is exactly what B02 found.
+   */
   app.post('/api/auth/revoke-all', async (request, reply) => {
-    const session = await requireSession(database, request.headers.cookie);
-    if (!session) {
+    const legacy = await requireSession(database, request.headers.cookie);
+    const dashboard = legacy
+      ? null
+      : await accountForRequest(options.auth, database, config, request.headers);
+    const accountId = legacy?.accountId ?? dashboard?.id;
+    if (!accountId) {
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
-    await database
-      .update(sessions)
-      .set({ revokedAt: new Date() })
-      .where(and(eq(sessions.accountId, session.accountId), isNull(sessions.revokedAt)));
+
+    await database.transaction(async tx => {
+      await tx
+        .update(sessions)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(sessions.accountId, accountId), isNull(sessions.revokedAt)));
+
+      const [account] = await tx
+        .select({ authUserId: accounts.authUserId })
+        .from(accounts)
+        .where(eq(accounts.id, accountId))
+        .limit(1);
+      if (account?.authUserId) {
+        await tx.delete(authSession).where(eq(authSession.userId, account.authUserId));
+      }
+
+      await tx.insert(auditEvents).values({
+        accountId,
+        actor: 'user',
+        action: 'account.signed_out_everywhere',
+        subjectType: 'account',
+        subjectId: accountId,
+        ip: request.ip,
+      });
+    });
+
     reply.header('set-cookie', clearCookie(sessionCookieName(config), config));
     return reply.code(204).send();
   });
