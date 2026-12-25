@@ -46,6 +46,7 @@ const OWNERS: Record<string, string> = {
   'GET /api/agent/update': 'update-manifest.test.ts',
   'GET /api/clients': 'clients-e06.test.ts',
   'POST /api/clients/:clientId/revoke': 'clients-e06.test.ts',
+  'PUT /api/clients/:clientId/scopes': 'clients-e06.test.ts',
 };
 
 /** Routes registered by a loop, so the source names a prefix rather than each path. */

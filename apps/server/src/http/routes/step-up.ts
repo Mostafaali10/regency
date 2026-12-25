@@ -7,7 +7,7 @@ import { accounts, deviceAccounts, devices, passkeys, stepUps } from '../../db/s
 import type { SessionAccount } from '../../lib/session-account.js';
 
 export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
-export const actions = z.enum(['device.add', 'device.scopes', 'device.revoke', 'audit.export', 'passkey.add', 'passkey.remove', 'account.resume', 'client.revoke']);
+export const actions = z.enum(['device.add', 'device.scopes', 'device.revoke', 'audit.export', 'passkey.add', 'passkey.remove', 'account.resume', 'client.revoke', 'client.scopes']);
 type Action = z.infer<typeof actions>;
 export type Intent = { action: Action; resourceId?: string; scopes?: unknown; name?: unknown };
 
@@ -48,6 +48,10 @@ export async function bindingFor(tx: Transaction, account: SessionAccount, inten
   }
   if (action === 'passkey.add') return bind(account.id, keyName(intent.name));
   // A client id is the client's own identifier, not one of our uuids.
+  if (action === 'client.scopes') {
+    if (!id || !/^[A-Za-z0-9._-]{1,128}$/.test(id)) refuse(404, 'E_NOT_FOUND', 'No such connection.');
+    return bind(id, { scopes: intent.scopes });
+  }
   if (action === 'client.revoke') {
     if (!id || !/^[A-Za-z0-9._-]{1,128}$/.test(id)) refuse(404, 'E_NOT_FOUND', 'No such connection.');
     return bind(id, {});
