@@ -122,3 +122,24 @@ executed).
   never cross origins: better-auth trusted only its own baseURL, so the dashboard origin answered
   "Invalid origin", and the sign-in asked for a relative callbackURL, which resolved against the
   API and landed the person on a 404 after a successful sign-in.
+
+## P6 — hardening (in progress, 2026-12-25)
+
+- **Rate limit on `/mcp`.** 120 JSON-RPC requests a minute per bearer token, falling back to the
+  address for a caller with none, answering 429 `E_RATE_LIMITED` with `retry-after`. Keyed by
+  credential because every caller arrives through one tunnel. `b947cd9`.
+- **Stop switch.** `accounts.paused_at` / `paused_reason` (migration 0006). While set, `/mcp`
+  answers 423 `E_PAUSED` before it even chooses a device, and the dashboard's own read route
+  refuses the same way, so stopping is one decision rather than a hunt through tokens. Stored, not
+  in memory: a restart must not quietly start an account again. `GET`/`POST /api/pause` flips it
+  and writes the audit row in the same request. Verified in production by the owner, both
+  directions. `6a9ddae`.
+- **Activity on the dashboard.** `GET /api/audit` merges tool calls and account events, metadata
+  only, and the panel under the device list shows the switch and the last 25 entries. The
+  duplicate event per tool call is dropped where the list is built. `6a6dda3`, `39985a8`.
+- **Passkeys and step-up.** `passkeys` and `step_ups` (migration 0007, then 0008 for `used_for_at`).
+  Enrolment, `POST /api/step-up/options`, `POST /api/step-up/verify`, and `takeStepUp` gating the
+  four actions in plan 2.3. D22 records the shape. 5 cases in `test/step-up.test.ts`. `86abe0a`.
+  **Not done:** no dashboard UI yet to enrol a passkey or to prompt for one, so the gate is open in
+  practice until that lands; the ceremony itself has not been run against a real authenticator.
+

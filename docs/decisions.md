@@ -49,3 +49,15 @@ Scope: this log covers the Regency **product** only. The personal build is a sep
 - 2026-12-21: added D12. The scaffold had shipped PostgreSQL 17 and Node 22 while the plan specifies PostgreSQL 16, so the image, the CI service and the plan now agree.
 
 - 2026-12-21: added D0c and restated D1, D2, D3 and D7 as product-only decisions. Their earlier wording described a personal build (stdio transport, a configurable model provider with Ollama, a Telegram interface, SQLite) that is no longer part of this repository.
+
+- 2026-12-25: added D22 (owner approved P6 in bulk at 17:07 EET). **The four account actions ask
+  for a passkey once the account has one.** Adding a device, changing a device's scopes, revoking
+  it, and exporting the audit trail each call `takeStepUp`, which looks for a confirmation that
+  was answered by the account's own passkey in the last two minutes and not yet spent. One
+  confirmation pays for one action, enforced by a conditional update rather than by trust. While
+  an account has no passkey the gate opens: refusing every action until a passkey exists would
+  lock a beta user out of the dashboard they already have, and removing the last passkey is
+  itself gated, so the hole closes the moment a key is enrolled. This is what D17 was waiting
+  for. The WebAuthn ceremony needs a real authenticator, so `test/step-up.test.ts` proves the
+  decision the ceremony feeds, not the ceremony.
+
