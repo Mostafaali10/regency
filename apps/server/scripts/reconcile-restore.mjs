@@ -19,25 +19,50 @@ export async function reconcileAfterRestore(connectionString = process.env.DATAB
   }
   const client = new pg.Client({ connectionString });
   await client.connect();
+
+  // A dump does not carry every table, and one of them is deliberately missing: the ledger. A
+  // restore into a fresh database therefore has no ledger to apply, and an older dump has no
+  // session tables. Ask before deleting rather than failing a restore over a table that is
+  // simply not there.
+  const has = async name =>
+    (await client.query('SELECT to_regclass($1) AS oid', ['public.' + name])).rows[0]?.oid != null;
+  const none = { rowCount: 0 };
+
   try {
     await client.query('BEGIN');
-    const legacy = await client.query('UPDATE sessions SET revoked_at = now() WHERE revoked_at IS NULL');
-    const sessions = await client.query('DELETE FROM auth_session');
-    const access = await client.query('DELETE FROM auth_oauth_access_token');
-    const refresh = await client.query('DELETE FROM auth_oauth_refresh_token');
-    const passkeys = await client.query(
-      "DELETE FROM passkeys WHERE id IN (SELECT subject_id::uuid FROM revocations WHERE subject_type = 'passkey')",
-    );
-    const devices = await client.query(
-      "UPDATE devices SET status = 'revoked', revoked_at = COALESCE(revoked_at, now()) " +
-        "WHERE id IN (SELECT subject_id::uuid FROM revocations WHERE subject_type = 'device')",
-    );
-    const grants = await client.query(
-      "DELETE FROM device_accounts WHERE device_id IN " +
-        "(SELECT subject_id::uuid FROM revocations WHERE subject_type IN ('device', 'device_grant'))",
-    );
+    const legacy = (await has('sessions'))
+      ? await client.query('UPDATE sessions SET revoked_at = now() WHERE revoked_at IS NULL')
+      : none;
+    const sessions = (await has('auth_session')) ? await client.query('DELETE FROM auth_session') : none;
+    const access = (await has('auth_oauth_access_token'))
+      ? await client.query('DELETE FROM auth_oauth_access_token')
+      : none;
+    const refresh = (await has('auth_oauth_refresh_token'))
+      ? await client.query('DELETE FROM auth_oauth_refresh_token')
+      : none;
+
+    const ledger = await has('revocations');
+    const passkeys = ledger && (await has('passkeys'))
+      ? await client.query(
+          "DELETE FROM passkeys WHERE id IN (SELECT subject_id::uuid FROM revocations WHERE subject_type = 'passkey')",
+        )
+      : none;
+    const devices = ledger && (await has('devices'))
+      ? await client.query(
+          "UPDATE devices SET status = 'revoked', revoked_at = COALESCE(revoked_at, now()) " +
+            "WHERE id IN (SELECT subject_id::uuid FROM revocations WHERE subject_type = 'device')",
+        )
+      : none;
+    const grants = ledger && (await has('device_accounts'))
+      ? await client.query(
+          "DELETE FROM device_accounts WHERE device_id IN " +
+            "(SELECT subject_id::uuid FROM revocations WHERE subject_type IN ('device', 'device_grant'))",
+        )
+      : none;
+
     await client.query('COMMIT');
     return {
+      ledgerApplied: ledger,
       legacySessions: legacy.rowCount ?? 0,
       sessions: sessions.rowCount ?? 0,
       tokens: (access.rowCount ?? 0) + (refresh.rowCount ?? 0),
