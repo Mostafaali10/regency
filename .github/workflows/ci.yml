@@ -181,6 +181,14 @@ jobs:
         id: server
         run: docker build -f apps/server/Dockerfile -t regency-server:ci .
 
+      - name: The server image carries the deploy layout, not the repository
+        id: layout
+        run: |
+          # The runtime stage used to be a copy of the whole workspace. Assert what replaced it:
+          # the built entry point is there, and the other apps are not.
+          docker run --rm regency-server:ci sh -c 'test -d /app/dist && test ! -d /app/apps && test ! -d /app/tests'
+          docker image inspect regency-server:ci --format '{{.Size}}' | awk '{ printf "server image: %.1f MB\n", $1/1048576 }'
+
       - name: Build the web image
         id: web
         run: docker build -f apps/web/Dockerfile -t regency-web:ci .
