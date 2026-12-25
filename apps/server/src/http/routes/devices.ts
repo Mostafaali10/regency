@@ -1,3 +1,4 @@
+import { sealIp } from '../../lib/ip.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
@@ -137,7 +138,7 @@ export const deviceRoutes: FastifyPluginAsync<{
       accountId: account.id,
       deviceId: device.deviceId,
       tool,
-      ip: request.ip,
+      ip: sealIp(request.ip, options.config.keyRing),
       args,
       idempotencyKey: null,
     });
@@ -148,7 +149,7 @@ export const deviceRoutes: FastifyPluginAsync<{
       accountId: account.id,
       deviceId: device.deviceId,
       tool,
-      ip: request.ip,
+      ip: sealIp(request.ip, options.config.keyRing),
     };
 
     let answer: Awaited<ReturnType<AgentChannel['request']>>;
@@ -272,7 +273,7 @@ export const deviceRoutes: FastifyPluginAsync<{
           }
           await tx.insert(auditEvents).values({
             accountId: account.id, actor: 'user', action: approve ? 'device.approved' : 'device.revoked',
-            subjectType: 'device', subjectId: id, ip: request.ip,
+            subjectType: 'device', subjectId: id, ip: sealIp(request.ip, options.config.keyRing),
           });
           return device;
         });
@@ -299,7 +300,7 @@ export const deviceRoutes: FastifyPluginAsync<{
       if (updated.length !== 1) refuse(404, 'E_NOT_FOUND', 'No such device.');
       await tx.insert(auditEvents).values({
         accountId: account.id, actor: 'user', action: 'device.scopes_changed',
-        subjectType: 'device', subjectId: id, ip: request.ip, meta: { before: before!.scope, after: scopes },
+        subjectType: 'device', subjectId: id, ip: sealIp(request.ip, options.config.keyRing), meta: { before: before!.scope, after: scopes },
       });
       return { id, scopes };
     });

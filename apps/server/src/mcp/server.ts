@@ -1,3 +1,4 @@
+import { sealIp } from '../lib/ip.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { eq } from 'drizzle-orm';
@@ -380,7 +381,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             accountId: caller.accountId,
             deviceId: caller.deviceId,
             tool: name,
-            ip: clientIp(request),
+            ip: sealIp(clientIp(request), options.config.keyRing),
             reason: 'scope',
           });
           return json(rpcError(id, -32602, `This token may not call ${name}.`));
@@ -420,7 +421,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           accountId: caller.accountId,
           deviceId: caller.deviceId,
           tool: name,
-          ip: clientIp(request),
+          ip: sealIp(clientIp(request), options.config.keyRing),
         };
 
         // The claim is committed before the device hears anything, so a crash on the way back

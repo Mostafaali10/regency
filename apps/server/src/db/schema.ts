@@ -3,7 +3,6 @@ import {
   boolean,
   customType,
   index,
-  inet,
   integer,
   jsonb,
   pgTable,
@@ -102,7 +101,8 @@ export const sessions = pgTable(
     /** SHA-256 of the session token. The token itself is never stored. */
     tokenHash: bytea('token_hash').notNull(),
     ua: text('ua'),
-    ip: inet('ip'),
+    /** Sealed address (lib/ip.ts): the plan asks for it encrypted where it is stored. */
+    ip: text('ip'),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
@@ -310,7 +310,8 @@ export const auditEvents = pgTable(
     action: text('action').notNull(),
     subjectType: text('subject_type').notNull(),
     subjectId: uuid('subject_id'),
-    ip: inet('ip'),
+    /** Sealed address (lib/ip.ts), same envelope as everywhere else. */
+    ip: text('ip'),
     meta: jsonb('meta'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

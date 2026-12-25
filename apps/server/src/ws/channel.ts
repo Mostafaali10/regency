@@ -1,3 +1,4 @@
+import { sealIp } from '../lib/ip.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import type { FastifyBaseLogger } from 'fastify';
@@ -15,6 +16,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { accounts, approvals as approvalsTable, auditEvents, devices } from '../db/schema.js';
 import { verifyDeviceSignature } from '../lib/ed25519.js';
+import type { Config } from '../lib/config.js';
 import { activeGrant, scopesFromGrant } from '../policy/device-grant.js';
 import { can, requiresApproval, type Scope } from '../policy/scopes.js';
 
@@ -140,6 +142,8 @@ const MAX_PENDING_PER_DEVICE = 4;
 export interface AgentChannelDeps {
   log: FastifyBaseLogger;
   database: Database;
+  /** The key ring that seals an address before it is written down. */
+  config: Config;
 }
 
 /**
@@ -660,7 +664,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
                 action: 'device.revoked_by_agent',
                 subjectType: 'device',
                 subjectId: revokedDevice,
-                ip: request.socket.remoteAddress ?? null,
+                ip: sealIp(request.socket.remoteAddress ?? null, deps.config.keyRing),
                 meta: {},
               });
             })
