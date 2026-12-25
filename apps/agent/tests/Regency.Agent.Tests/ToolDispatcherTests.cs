@@ -369,6 +369,23 @@ public sealed class ToolDispatcherTests : IDisposable
     }
 
     [Fact]
+    public async Task RefusesAWriteWhoseApprovalWasGivenForAnotherAction()
+    {
+        // The plan's P4 criteria name this refusal, and it is the one an attacker would reach for:
+        // a real approval, fresh and unexpired, obtained for a different call. The token names the
+        // action it was minted for, so it is not consent for this one however fresh it is.
+        var path = Path.Combine(_root, "written-with-another-actions-approval.txt");
+        var forAnotherAction = Approval("action-23-other");
+
+        var outcome = await _dispatcher.ExecuteAsync(
+            "fs_write", Args(new { path, content = "no" }), "action-23", forAnotherAction, CancellationToken.None);
+
+        Assert.False(outcome.Ok);
+        Assert.Equal("E_APPROVAL_MISMATCH", outcome.ErrorCode);
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
     public async Task WritesAFileWithAnApproval()
     {
         var path = Path.Combine(_root, "approved.txt");
