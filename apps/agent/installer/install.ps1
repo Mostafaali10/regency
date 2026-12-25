@@ -54,15 +54,35 @@ $shortcut.Description = 'Regency agent'
 $shortcut.Save()
 Write-Host "Start Menu shortcut created"
 
-# The Startup folder, not a scheduled task: a per-user logon task needs elevation to register, and
-# this does not. Removing the shortcut is also the obvious way to stop it starting.
+# A per-user scheduled task, not a Startup-folder shortcut.
+#
+# The shortcut was tried first and it did not survive a reboot test: the whole Startup folder failed
+# to run at sign-in on this machine, while the stack's own task, which has a logon trigger, came
+# back on its own within a minute of the desktop appearing. Registering a task for the current user
+# needs no elevation, so this stays a per-user install.
 $startup = [Environment]::GetFolderPath('Startup')
-$auto = $shell.CreateShortcut((Join-Path $startup 'Regency Agent.lnk'))
-$auto.TargetPath = $target
-$auto.WorkingDirectory = $InstallDir
-$auto.Description = 'Regency agent'
-$auto.Save()
-Write-Host "Starts when this user signs in"
+$oldShortcut = Join-Path $startup 'Regency Agent.lnk'
+if (Test-Path -LiteralPath $oldShortcut) {
+    Remove-Item -LiteralPath $oldShortcut -Force
+    Write-Host "Removed the old Startup-folder shortcut"
+}
+
+try {
+    $action = New-ScheduledTaskAction -Execute $target -WorkingDirectory $InstallDir
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero)
+    Register-ScheduledTask -TaskName 'RegencyAgent' -Action $action -Trigger $trigger -Settings $settings -Description 'Regency agent: the tray app that holds the channel to the server.' -Force | Out-Null
+    Write-Host "Scheduled task RegencyAgent registered: starts when this user signs in"
+} catch {
+    # If the task cannot be registered, the shortcut is still better than nothing.
+    Write-Warning "Could not register the logon task ($($_.Exception.Message)); falling back to the Startup folder."
+    $auto = $shell.CreateShortcut($oldShortcut)
+    $auto.TargetPath = $target
+    $auto.WorkingDirectory = $InstallDir
+    $auto.Description = 'Regency agent'
+    $auto.Save()
+    Write-Host "Starts when this user signs in (Startup folder)"
+}
 
 if ($NoStart) {
     Write-Host "Not started (-NoStart)."
