@@ -9,6 +9,7 @@ import {
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import type { Database } from '../../db/client.js';
+import { createRateLimiter } from '../../lib/rate-limit.js';
 import { auditEvents, passkeys, stepUps } from '../../db/schema.js';
 import type { Config } from '../../lib/config.js';
 import type { Auth } from '../../lib/auth.js';
@@ -113,6 +114,10 @@ export const passkeyRoutes: FastifyPluginAsync<{
 
   // The relying party: the site a passkey is bound to. A credential enrolled here is useless on
   // any other domain, which is the whole point of binding it.
+  // Both of these check a signature, which is the expensive thing on this server. Keyed by
+  // account rather than address: a person with two browsers is still one person.
+  const stepUpLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 30 });
+
   const rpID = new URL(options.config.PUBLIC_BASE_URL).hostname;
   const expectedOrigin = new URL(options.config.PUBLIC_BASE_URL).origin;
 
@@ -312,6 +317,12 @@ export const passkeyRoutes: FastifyPluginAsync<{
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
 
+    if (!stepUpLimiter.check(account.id)) {
+      return reply.code(429).send({
+        code: 'E_RATE_LIMITED',
+        message: 'Too many confirmations. Try again shortly.',
+      });
+    }
     const body = (request.body ?? {}) as { action?: unknown };
     const action = body.action;
     if (typeof action !== 'string' || !STEP_UP_ACTIONS.includes(action as StepUpAction)) {
@@ -355,6 +366,12 @@ export const passkeyRoutes: FastifyPluginAsync<{
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
 
+    if (!stepUpLimiter.check(account.id)) {
+      return reply.code(429).send({
+        code: 'E_RATE_LIMITED',
+        message: 'Too many confirmations. Try again shortly.',
+      });
+    }
     const body = (request.body ?? {}) as {
       action?: unknown;
       response?: AuthenticationResponseJSON;

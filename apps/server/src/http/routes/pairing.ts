@@ -129,6 +129,10 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
   const { config, database } = options;
   // Sign-in makes Google do work and is unauthenticated. Same budget as the browser flow.
   const startLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 20 });
+  // Peeking at which account a code belongs to is cheap, and a client that asks once a second
+  // is not a person. Confirming is what creates a device, so it gets the tighter budget.
+  const identifyLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 60 });
+  const confirmLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 10 });
 
   app.get('/api/pair/native/start', async (request, reply) => {
     if (!startLimiter.check(request.ip)) {
@@ -191,6 +195,12 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
    * displayed, never typed, so a typo cannot attach a machine to someone else's account.
    */
   app.post('/api/pair/identify', async (request, reply) => {
+    if (!identifyLimiter.check(request.ip)) {
+      return reply.code(429).send({
+        code: 'E_RATE_LIMITED',
+        message: 'Too many pairing attempts. Try again shortly.',
+      });
+    }
     const body = request.body as { pair_code?: string; code_verifier?: string } | undefined;
     if (!body?.pair_code || !body.code_verifier) {
       return reply.code(400).send({ code: 'E_BAD_REQUEST', message: 'pair_code and code_verifier are required.' });
@@ -203,6 +213,12 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
   });
 
   app.post('/api/pair/confirm', async (request, reply) => {
+    if (!confirmLimiter.check(request.ip)) {
+      return reply.code(429).send({
+        code: 'E_RATE_LIMITED',
+        message: 'Too many pairing attempts. Try again shortly.',
+      });
+    }
     const body = request.body as
       | {
           pair_code?: string;
