@@ -6,7 +6,7 @@ const nextConfig = {
   // build emits exactly the files the app needs, and tracing from the monorepo root is what brings
   // the workspace package it imports into that output.
   output: 'standalone',
-  outputFileTracingRoot: path.resolve(process.cwd(), '../../'),
+  outputFileTracingRoot: path.resolve(import.meta.dirname, '../../'),
   reactStrictMode: true,
   // The protocol package is built to dist before the web app builds; transpiling it keeps
   // the app's own type imports working in dev without a second build step.
