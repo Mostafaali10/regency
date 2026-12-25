@@ -7,6 +7,8 @@ import { healthRoutes } from './http/routes/health.js';
 import { deviceRoutes } from './http/routes/devices.js';
 import { safetyRoutes } from './http/routes/safety.js';
 import { clientRoutes } from './http/routes/clients.js';
+import { createPairingStore } from './lib/pairing-store.js';
+import { setPairingStore } from './lib/pairing-codes.js';
 import { passkeyRoutes } from './http/routes/passkeys.js';
 import { updateRoutes } from './http/routes/updates.js';
 import { registerMcpRoute } from './mcp/server.js';
@@ -186,6 +188,13 @@ export async function buildApp(
     database: dependencies.database,
     auth,
     getChannel: dependencies.getChannel ?? (() => null),
+  });
+
+  // Pairing codes live in Redis when the deployment has one, so two processes see the same code.
+  const pairingStore = await createPairingStore(config.REDIS_URL);
+  setPairingStore(pairingStore);
+  app.addHook('onClose', async () => {
+    await pairingStore.close();
   });
 
   return app;

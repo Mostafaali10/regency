@@ -205,7 +205,7 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
     if (!body?.pair_code || !body.code_verifier) {
       return reply.code(400).send({ code: 'E_BAD_REQUEST', message: 'pair_code and code_verifier are required.' });
     }
-    const entry = peekPairCode(body.pair_code, body.code_verifier);
+    const entry = await peekPairCode(body.pair_code, body.code_verifier);
     if (!entry) {
       return reply.code(400).send({ code: 'E_PAIR_CODE_INVALID', message: 'This pairing code is not valid.' });
     }
@@ -254,7 +254,7 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
 
     // Consuming the code here is the whole anti-replay story: one confirm per code, and a
     // second attempt finds nothing.
-    const entry = takePairCode(body.pair_code, body.code_verifier);
+    const entry = await takePairCode(body.pair_code, body.code_verifier);
     if (!entry) {
       return reply.code(400).send({ code: 'E_PAIR_CODE_INVALID', message: 'This pairing code is not valid.' });
     }
@@ -439,7 +439,7 @@ export async function handleNativePairCallback(
     return backToApp(reply, state, { error: resolved.code });
   }
 
-  const pairCode = issuePairCode({
+  const pairCode = await issuePairCode({
     accountId: resolved.account.id,
     email: identity.email.trim().toLowerCase(),
     codeChallenge: state.code_challenge,

@@ -1,0 +1,193 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createClient } from 'redis';
+
+/**
+ * Where a pairing code waits for the app to come back.
+ *
+ * A code lives for ten minutes and proves the same app that started the sign-in is the one asking
+ * for the device. It never leaves the machine (the browser carries it from our callback to the
+ * app's loopback listener), and the human confirmation still happens on the device.
+ *
+ * Two implementations, one contract. Memory is the default and is correct for a single process; the
+ * plan puts this state in Redis (2.3), so a deployment that runs more than one process sets
+ * REDIS_URL and gets the same behaviour shared between them. The contract test runs the same
+ * assertions against both, because "it works in memory" is not evidence about Redis.
+ */
+export type PairEntry = {
+  accountId: string;
+  email: string;
+  codeChallenge: string;
+  expiresAt: number;
+};
+
+export type IssueInput = {
+  accountId: string;
+  email: string;
+  codeChallenge: string;
+  now?: number;
+};
+
+export interface PairingStore {
+  issue(input: IssueInput): Promise<string>;
+  peek(code: string, verifier: string, now?: number): Promise<PairEntry | null>;
+  take(code: string, verifier: string, now?: number): Promise<PairEntry | null>;
+  /** Tests only: forget every code this store holds. */
+  reset(): Promise<void>;
+  close(): Promise<void>;
+}
+
+const TTL_MS = 10 * 60 * 1000;
+/** Bounded so a script cannot grow the store without limit. */
+const MAX_ENTRIES = 1000;
+
+export function verifyCodeChallenge(verifier: string, challenge: string): boolean {
+  const computed = createHash('sha256').update(verifier).digest('base64url');
+  const supplied = Buffer.from(computed);
+  const wanted = Buffer.from(challenge);
+  return supplied.length === wanted.length && timingSafeEqual(supplied, wanted);
+}
+
+export class MemoryPairingStore implements PairingStore {
+  private readonly codes = new Map<string, PairEntry>();
+
+  private sweep(now: number): void {
+    for (const [code, entry] of this.codes) {
+      if (entry.expiresAt <= now) {
+        this.codes.delete(code);
+      }
+    }
+  }
+
+  async issue(input: IssueInput): Promise<string> {
+    const now = input.now ?? Date.now();
+    this.sweep(now);
+    if (this.codes.size >= MAX_ENTRIES) {
+      throw new Error('pairing code store is full');
+    }
+    const code = randomBytes(32).toString('base64url');
+    this.codes.set(code, {
+      accountId: input.accountId,
+      email: input.email,
+      codeChallenge: input.codeChallenge,
+      expiresAt: now + TTL_MS,
+    });
+    return code;
+  }
+
+  async peek(code: string, verifier: string, now = Date.now()): Promise<PairEntry | null> {
+    const entry = this.codes.get(code);
+    if (!entry || entry.expiresAt <= now) {
+      return null;
+    }
+    if (!verifyCodeChallenge(verifier, entry.codeChallenge)) {
+      return null;
+    }
+    return entry;
+  }
+
+  async take(code: string, verifier: string, now = Date.now()): Promise<PairEntry | null> {
+    const entry = await this.peek(code, verifier, now);
+    if (!entry) {
+      return null;
+    }
+    // Whoever deletes it wins: a second confirmation finds nothing.
+    return this.codes.delete(code) ? entry : null;
+  }
+
+  async reset(): Promise<void> {
+    this.codes.clear();
+  }
+
+  async close(): Promise<void> {
+    this.codes.clear();
+  }
+}
+
+/**
+ * The slice of the Redis client this store uses.
+ *
+ * Narrow on purpose: the library's client type is generic over modules and RESP versions, and
+ * pinning it here would tie the store to whichever client version happened to be installed.
+ */
+export type RedisCommands = {
+  set(key: string, value: string, options: { PX: number }): Promise<unknown>;
+  get(key: string): Promise<string | null>;
+  del(keys: string | string[]): Promise<number>;
+  scanIterator(options: { MATCH: string; COUNT: number }): AsyncIterable<string | string[]>;
+  quit(): Promise<unknown>;
+};
+
+export class RedisPairingStore implements PairingStore {
+  constructor(private readonly client: RedisCommands) {}
+
+  private static key(code: string): string {
+    return `regency:pair:${code}`;
+  }
+
+  async issue(input: IssueInput): Promise<string> {
+    const now = input.now ?? Date.now();
+    const code = randomBytes(32).toString('base64url');
+    const entry: PairEntry = {
+      accountId: input.accountId,
+      email: input.email,
+      codeChallenge: input.codeChallenge,
+      expiresAt: now + TTL_MS,
+    };
+    // The expiry lives in Redis as well as in the value: a code that is never looked up still goes.
+    await this.client.set(RedisPairingStore.key(code), JSON.stringify(entry), { PX: TTL_MS });
+    return code;
+  }
+
+  async peek(code: string, verifier: string, now = Date.now()): Promise<PairEntry | null> {
+    const raw = await this.client.get(RedisPairingStore.key(code));
+    if (!raw) {
+      return null;
+    }
+    const entry = JSON.parse(raw) as PairEntry;
+    if (entry.expiresAt <= now) {
+      return null;
+    }
+    if (!verifyCodeChallenge(verifier, entry.codeChallenge)) {
+      return null;
+    }
+    return entry;
+  }
+
+  async take(code: string, verifier: string, now = Date.now()): Promise<PairEntry | null> {
+    const entry = await this.peek(code, verifier, now);
+    if (!entry) {
+      return null;
+    }
+    // DEL returns how many keys it removed. Two confirmations racing means one of them gets 0 and
+    // loses, which is the same single-use rule the memory store enforces.
+    const removed = await this.client.del(RedisPairingStore.key(code));
+    return removed === 1 ? entry : null;
+  }
+
+  async reset(): Promise<void> {
+    for await (const keys of this.client.scanIterator({ MATCH: 'regency:pair:*', COUNT: 100 })) {
+      const list = Array.isArray(keys) ? keys : [keys];
+      if (list.length > 0) {
+        await this.client.del(list);
+      }
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.client.quit();
+  }
+}
+
+/** Redis when the deployment has one, memory otherwise. */
+export async function createPairingStore(redisUrl?: string): Promise<PairingStore> {
+  if (!redisUrl) {
+    return new MemoryPairingStore();
+  }
+  // connect() is not part of RedisCommands: the store only needs commands, the factory connects.
+  const connecting = createClient({ url: redisUrl });
+  // A connection error must not crash the process: pairing is a ten-minute window, and the routes
+  // answer with an invalid-code error rather than a dead server.
+  connecting.on('error', () => undefined);
+  await connecting.connect();
+  return new RedisPairingStore(connecting as unknown as RedisCommands);
+}

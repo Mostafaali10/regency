@@ -178,9 +178,10 @@ executed).
   "invited before addresses were stored" rather than being guessed at.
 - The image still copies the whole workspace. `pnpm deploy --filter @regency/server --prod` in
   the runtime stage is the fix, and it needs a Docker run to verify before it lands.
-- Pair codes live in memory for ten minutes (`lib/pairing-codes.ts`). A restart costs one
-  sign-in, which is acceptable while one process serves the beta; the plan puts pending pairing
-  state in Redis, so this moves there with the rest of P6.
+- Pair codes live in a store chosen by the deployment (`lib/pairing-store.ts`): memory when there is
+  one process, Redis when `REDIS_URL` is set, and both are held to the same contract test. A restart
+  still costs one sign-in in the memory case. CI runs the Redis half against a real server, because
+  a store that only ever ran in memory is not evidence about Redis.
 - ActionJournal records the action id, the state and a tool plus argument fingerprint, but the fingerprint is only stored, not compared: a second call with the same id is refused as a replay, and telling a retry of the same call from a different call reusing the id needs the fingerprint checked rather than recorded.
 - (closed) better-auth used to log `could not seed resources at startup` in the test run. Two
   causes: the plugin's seeding query meeting a pool another test file had closed, and the

@@ -9,6 +9,8 @@ const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   HOST: z.string().min(1).default('0.0.0.0'),
   DATABASE_URL: z.string().min(1),
+  /** Set when more than one process serves the beta: pending pairing state lives there. */
+  REDIS_URL: z.string().url().optional(),
   SESSION_SECRET: z.string().min(32),
   /**
    * 32 bytes, base64. Encrypts the account email at rest (AES-256-GCM in lib/field-crypto.ts).
