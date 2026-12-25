@@ -335,6 +335,18 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
 
+        // One agent per session. Two copies share a device key, both open a channel, and the server
+        // keeps whichever connected last, so a duplicate makes the machine look like it keeps
+        // dropping offline. A second copy says so and exits instead of fighting the first.
+        using var singleInstance = new Mutex(initiallyOwned: true, @"Local\Regency.Agent", out var isFirstInstance);
+
+        if (!isFirstInstance)
+        {
+            // Silent on purpose: the copy that won is already in the notification area, and a
+            // dialog on a launch nobody asked for is one more window to close.
+            return;
+        }
+
         var dataDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Regency");
