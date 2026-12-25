@@ -32,6 +32,16 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
+      # The pairing store has a Redis implementation; it is only evidence if a real server answers.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
         id: checkout
@@ -94,6 +104,8 @@ jobs:
           # compose interpolates the whole file before it does anything, so a missing
           # POSTGRES_PASSWORD in this step's env aborted the drill before it restored anything.
           RESTORE_STOP_SERVER: "0"
+          # Pending pairing state in Redis; the store contract test skips without it.
+          REDIS_URL: redis://localhost:6379
         run: |
           pnpm test
           bash infra/scripts/verify-db.sh
