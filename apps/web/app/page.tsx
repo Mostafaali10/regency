@@ -41,6 +41,9 @@ export default function LandingPage() {
         </a>
       </p>
       <p className="muted">The beta is invite-only while the device path is being proven.</p>
+      <p className="muted">
+        <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
+      </p>
     </main>
   );
 }
