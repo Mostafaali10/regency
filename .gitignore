@@ -29,3 +29,7 @@ Thumbs.db
 # Scratch from reviewing and running the stack by hand.
 review/
 yourhand-tools.txt
+
+# Build output: a 122 MB zip does not belong in the history.
+apps/agent/installer/out/
+apps/agent/installer/*.zip

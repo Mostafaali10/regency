@@ -16,6 +16,7 @@
 param(
     [string] $Source = (Join-Path $PSScriptRoot 'out'),
     [string] $InstallDir = (Join-Path $env:LOCALAPPDATA 'Regency\app'),
+    [string] $ServerBase = 'https://mcp.wolfx.store',
     [switch] $NoStart
 )
 
@@ -43,6 +44,44 @@ Copy-Item -Path (Join-Path $Source '*') -Destination $InstallDir -Recurse -Force
 
 $target = Join-Path $InstallDir $exeName
 Write-Host "Installed to $InstallDir"
+
+# The agent reads its server address from agent.json, and the built-in default is localhost:3001,
+# which is only right on the machine that runs the server. Someone installing this on their own PC
+# needs the address of the server they are linking to, so it is written here, before the first run.
+# An existing file keeps everything it already had, the device id above all: reinstalling must not
+# cost a re-pair.
+$dataDir = Join-Path $env:LOCALAPPDATA 'Regency'
+$settingsPath = Join-Path $dataDir 'agent.json'
+New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+
+$settings = $null
+if (Test-Path -LiteralPath $settingsPath) {
+    try {
+        $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
+    } catch {
+        Write-Warning "agent.json could not be read; it will be rewritten."
+        $settings = $null
+    }
+}
+if ($null -eq $settings) {
+    $settings = [pscustomobject]@{}
+}
+
+foreach ($pair in @(
+    @{ Name = 'server_base'; Value = $ServerBase },
+    @{ Name = 'device_id'; Value = $null },
+    @{ Name = 'account_email'; Value = $null },
+    @{ Name = 'device_name'; Value = $env:COMPUTERNAME },
+    @{ Name = 'heartbeat_seconds'; Value = 25 }
+)) {
+    if (-not $settings.PSObject.Properties[$pair.Name]) {
+        $settings | Add-Member -NotePropertyName $pair.Name -NotePropertyValue $pair.Value
+    }
+}
+
+$settings.server_base = $ServerBase
+$settings | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $settingsPath -Encoding utf8
+Write-Host "Server address: $ServerBase"
 
 $shell = New-Object -ComObject WScript.Shell
 
