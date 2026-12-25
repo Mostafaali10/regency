@@ -27,6 +27,7 @@ const OWNERS: Record<string, string> = {
   'PUT /api/devices/:id/scopes': 'two-accounts-e04.test.ts',
   'GET /health': 'health.test.ts',
   'GET /api/health': 'health.test.ts',
+  'GET /metrics': 'metrics-e11.test.ts',
   'GET /api/health/ready': 'health.test.ts',
   'GET /api/pair/native/start': 'pairing.test.ts',
   'POST /api/pair/identify': 'pairing.test.ts',
