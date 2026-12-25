@@ -85,6 +85,13 @@
       "when": 1798225200000,
       "tag": "0011_revocations",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798230000000,
+      "tag": "0012_invite_addresses",
+      "breakpoints": true
     }
   ]
 }

@@ -117,6 +117,8 @@ export const invitedEmails = pgTable(
   'invited_emails',
   {
     emailHash: text('email_hash').primaryKey(),
+    // The address in clear is never needed: this is for the operator to read the list back.
+    emailEncrypted: text('email_encrypted'),
     invitedAt: timestamp('invited_at', { withTimezone: true }).notNull().defaultNow(),
   },
 );
