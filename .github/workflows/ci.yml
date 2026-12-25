@@ -191,8 +191,10 @@ jobs:
           # rclone's local backend is a real target for the purpose of this check: it takes a
           # write, reads it back and deletes it. The provider-specific part is the remote config.
           BACKUP_REMOTE=":local:$RUNNER_TEMP/backups" ./infra/scripts/check-backup-remote.sh
-          test -z "$(ls -A "$RUNNER_TEMP/backups" 2>/dev/null | grep -c preflight || true)" || {
-            echo "the preflight left its probe behind" >&2; exit 1; }
+          if ls -A "$RUNNER_TEMP/backups" 2>/dev/null | grep -q preflight; then
+            echo "the preflight left its probe behind" >&2
+            exit 1
+          fi
 
       - name: Build the server image
         id: server
