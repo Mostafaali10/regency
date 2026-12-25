@@ -169,7 +169,7 @@ interface ToolCallTrail {
  * still left a trace. A failure here is logged and the call continues: an audit write must never
  * be the reason a person's request fails.
  */
-async function beginToolCall(
+export async function beginToolCall(
   input: ToolCallTrail & { args: Record<string, unknown>; idempotencyKey: string | null },
 ): Promise<string | null> {
   try {
@@ -212,7 +212,7 @@ function decisionFor(tool: string, ok: boolean, errorCode: string | null): strin
   return errorCode === 'E_APPROVAL_REQUIRED' ? 'denied' : undefined;
 }
 
-async function finishToolCall(
+export async function finishToolCall(
   input: ToolCallTrail & {
     toolCallId: string | null;
     outcome: 'ok' | 'failed';

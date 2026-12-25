@@ -4,7 +4,15 @@ namespace Regency.Agent.Core.Tools;
 /// An approval the user produced at this machine, bound to one request and one action id.
 /// It expires; the agent refuses it afterwards.
 /// </summary>
-public sealed record ApprovalToken(string ApprovalId, string RequestId, string ActionId, DateTimeOffset ExpiresAt)
+public sealed record ApprovalToken(
+    string ApprovalId,
+    string RequestId,
+    string ActionId,
+    DateTimeOffset ExpiresAt,
+    // True when the machine answered under its own policy rather than a person clicking. Such a
+    // call was approved because nothing was there to replace, and the write has to hold to that:
+    // a file that appeared since is not something anybody agreed to overwrite.
+    bool Automatic = false)
 {
     public bool IsExpired => DateTimeOffset.UtcNow >= ExpiresAt;
 

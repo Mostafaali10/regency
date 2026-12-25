@@ -1,4 +1,4 @@
-﻿import { z } from 'zod';
+import { z } from 'zod';
 import type { ErrorCode } from '@regency/protocol';
 
 /**
@@ -111,7 +111,7 @@ export const FS_DELETE = {
     path: z.string().min(1),
     recursive: z.boolean().default(false),
   }),
-  failureModes: ['E_NOT_FOUND', 'E_PATH_DENIED', 'E_NOT_EMPTY'],
+  failureModes: ['E_NOT_FOUND', 'E_PATH_DENIED', 'E_NOT_EMPTY', 'E_QUARANTINE_FAILED'],
   postBeta: false,
 } as const satisfies ToolDefinition;
 

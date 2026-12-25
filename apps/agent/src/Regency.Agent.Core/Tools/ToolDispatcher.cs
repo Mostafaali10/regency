@@ -128,7 +128,7 @@ public sealed class ToolDispatcher
 
                     var outcome = tool switch
                     {
-                        "fs_write" => await WriteAsync(args, started, cancellationToken).ConfigureAwait(false),
+                        "fs_write" => await WriteAsync(args, approval, started, cancellationToken).ConfigureAwait(false),
                         "fs_delete" => Delete(args, started, cancellationToken),
                         _ => await RunCommandAsync(args, actionId, approval, started, cancellationToken).ConfigureAwait(false),
                     };
@@ -194,6 +194,7 @@ public sealed class ToolDispatcher
 
     private async Task<ToolOutcome> WriteAsync(
         JsonElement args,
+        ApprovalToken approval,
         System.Diagnostics.Stopwatch started,
         CancellationToken cancellationToken)
     {
@@ -208,8 +209,12 @@ public sealed class ToolDispatcher
         var mode = OptionalString(args, "mode") ?? "create";
         var createDirectories = OptionalBool(args, "create_dirs") ?? false;
 
+        // An automatic approval was given because the target did not exist. If something created it
+        // in the meantime, this call has no consent to replace it: the write refuses with E_EXISTS.
+        var mayReplace = !approval.Automatic;
+
         var written = await _fs
-            .WriteAsync(path, content, mode, createDirectories, cancellationToken)
+            .WriteAsync(path, content, mode, createDirectories, cancellationToken, mayReplace)
             .ConfigureAwait(false);
 
         if (!written.Ok)

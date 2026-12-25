@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Regency.Agent.Core.Tools;
 
 namespace Regency.Agent.Core.Channel;
 
@@ -35,15 +36,15 @@ public static class ApprovalPolicy
             return false;
         }
 
-        var mode = "create";
-        if (args.TryGetProperty("mode", out var modeElement)
-            && modeElement.ValueKind == JsonValueKind.String)
-        {
-            mode = modeElement.GetString() ?? "create";
-        }
+        // One parser for the mode, shared with the write itself. A policy that read "CREATE" as a
+        // create while the write treated it as an overwrite would auto-approve a replacement.
+        var mode = WriteMode.Normalize(
+            args.TryGetProperty("mode", out var modeElement) && modeElement.ValueKind == JsonValueKind.String
+                ? modeElement.GetString()
+                : null);
 
         // A create can never replace anything: WriteAsync returns E_EXISTS and stops.
-        if (string.Equals(mode, "create", StringComparison.OrdinalIgnoreCase))
+        if (mode == WriteMode.Create)
         {
             return true;
         }

@@ -41,7 +41,15 @@ const CHANNEL_PATH = '/agent-ws';
 const HEARTBEAT_INTERVAL_MS = 25_000;
 /** Two missed heartbeats means offline. The server decides the state, not the agent. */
 const HEARTBEAT_MISSES_ALLOWED = 2;
-const REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * How long the server waits for one call.
+ *
+ * A call can legitimately take the device's approval window plus the longest program the catalogue
+ * allows: sixty seconds and a hundred and twenty. A deadline shorter than that turned a command
+ * that ran to completion into `E_TIMEOUT` on the client's side while the program kept going on the
+ * machine, and the result was lost. This is the window, plus the program, plus room to answer.
+ */
+const REQUEST_TIMEOUT_MS = 200_000;
 /**
  * How long a socket may stay unauthenticated. A connection that has not proved a device key in
  * this window is not an agent; holding the socket open costs a file descriptor and a heartbeat

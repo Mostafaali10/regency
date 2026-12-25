@@ -49,11 +49,11 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
     /// <summary>How long the local prompt stays open. The device owns this, not the server.</summary>
     /// <summary>
-    /// How long the person at the machine has to answer, and deliberately shorter than the
-    /// server's 30-second request deadline. A window that outlives its caller is worse than none:
-    /// the person approves, and the action runs for a caller that already gave up.
+    /// How long the person at the machine has to answer. The plan fixes sixty seconds, and the
+    /// server's deadline is built to cover this window plus the longest program the catalogue
+    /// allows, so a window never outlives its caller.
     /// </summary>
-    private const int APPROVAL_WINDOW_SECONDS = 25;
+    private const int APPROVAL_WINDOW_SECONDS = 60;
     /// <summary>
     /// How often a machine waiting for dashboard approval asks again. Slow on purpose: the
     /// approval may come minutes or hours later, and the server does not need the traffic.
@@ -593,7 +593,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
             // The token is what the dispatcher checks, and it is bound to this request and this
             // action id: an approval for one call cannot be replayed onto another.
-            approvalToken = new Tools.ApprovalToken(approvalId, requestId, actionId, expiresAt);
+            approvalToken = new Tools.ApprovalToken(approvalId, requestId, actionId, expiresAt, autoApproved);
 
             await SendAsync(
                 socket,

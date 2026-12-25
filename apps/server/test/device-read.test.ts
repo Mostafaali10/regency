@@ -5,10 +5,11 @@
  * ask, which device the question reaches, and that the machine's answer is what comes back.
  */
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { deviceAccounts, devices, invitedEmails } from '../src/db/schema.js';
+import { deviceAccounts, devices, invitedEmails, toolCalls } from '../src/db/schema.js';
 import { accountForUser } from '../src/lib/session-account.js';
 import { hashEmail } from '../src/lib/accounts.js';
 import { loadConfig } from '../src/lib/config.js';
@@ -29,9 +30,19 @@ const database = createDb(config.DATABASE_URL);
 
 const asked: { deviceId: string; message: { tool: string; args: { path?: string } } }[] = [];
 
+/** When set, the stand-in channel refuses the way the real one does for a device it cannot reach. */
+let failWith: string | null = null;
+
 const channel = {
   async request(deviceId: string, message: { tool: string; args: { path?: string } }) {
     asked.push({ deviceId, message });
+
+    if (failWith) {
+      const refusal = new Error('The device is not connected.') as Error & { code?: string };
+      refusal.code = failWith;
+      throw refusal;
+    }
+
     return {
       ok: true,
       result: { path: message.args.path, text: 'hello from the device', bytes: 20, sha256: 'abc123' },
@@ -115,6 +126,42 @@ describe('reading a file from the dashboard', () => {
     expect(last?.deviceId).toBe(device!.id);
     expect(last?.message.tool).toBe('fs_read');
     expect(last?.message.args.path).toBe('C:\\Users\\aa683\\Desktop\\notes.txt');
+  });
+
+  it('answers 503 rather than 500 when the machine cannot be reached, and records the attempt', async () => {
+    const { cookie, accountId } = await signedIn();
+
+    const [device] = await database.db
+      .insert(devices)
+      .values({ accountId, name: 'Asleep PC', publicKey: Buffer.alloc(32), status: 'active' })
+      .returning();
+
+    await database.db
+      .insert(deviceAccounts)
+      .values({ deviceId: device!.id, accountId, scope: ['fs.read'] });
+
+    failWith = 'E_DEVICE_OFFLINE';
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/devices/' + device!.id + '/read',
+        headers: { cookie },
+        payload: { path: 'C:\\Users\\aa683\\Desktop\\notes.txt' },
+      });
+
+      expect(response.statusCode, response.body).toBe(503);
+      expect((response.json() as { code: string }).code).toBe('E_DEVICE_OFFLINE');
+    } finally {
+      failWith = null;
+    }
+
+    // The dashboard door keeps the same trail the MCP door does: a row opened before the call and
+    // closed with what happened, so a refused read is still visible afterwards.
+    const rows = await database.db.select().from(toolCalls).where(eq(toolCalls.deviceId, device!.id));
+    expect(rows.length).toBe(1);
+    expect(rows[0]?.tool).toBe('fs_read');
+    expect(rows[0]?.outcome).toBe('failed');
+    expect(rows[0]?.errorCode).toBe('E_DEVICE_OFFLINE');
   });
 
   it('refuses without a session', async () => {

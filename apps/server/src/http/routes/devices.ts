@@ -7,7 +7,7 @@ import { disconnectDevice } from '../../ws/channel.js';
 import type { Auth } from '../../lib/auth.js';
 import { accountForRequest } from '../../lib/session-account.js';
 import type { AgentChannel } from '../../ws/channel.js';
-import { scopesFromGrant } from '../../mcp/server.js';
+import { beginToolCall, finishToolCall, scopesFromGrant } from '../../mcp/server.js';
 import { Scope } from '../../policy/scopes.js';
 import { randomUUID } from 'node:crypto';
 
@@ -19,6 +19,28 @@ import { randomUUID } from 'node:crypto';
  * the default, which makes write something a person turns on deliberately.
  */
 export const DEVICE_GRANT_SCOPES = ['fs.read', 'fs.write', 'fs.execute'] as const;
+
+/**
+ * What a refusal from the device means, as an HTTP status.
+ *
+ * These are answers, not server faults: a machine that is asleep, busy, slow or outside the grant
+ * has said something the person can act on. Answering 500 for all of them told the dashboard
+ * "something went wrong on our side" about a laptop that was simply closed.
+ */
+function statusForDeviceError(code: string): number {
+  switch (code) {
+    case 'E_DEVICE_OFFLINE':
+      return 503;
+    case 'E_DEVICE_BUSY':
+      return 429;
+    case 'E_TIMEOUT':
+      return 504;
+    case 'E_SCOPE_DENIED':
+      return 403;
+    default:
+      return 502;
+  }
+}
 
 /**
  * Devices the signed-in account owns.
@@ -117,15 +139,67 @@ export const deviceRoutes: FastifyPluginAsync<{
     }
 
     const startedAt = Date.now();
-    const answer = await channel.request(device.id, {
-      tool: 'fs_read',
-      args: { path, encoding: 'utf8' },
-      actionId: randomUUID(),
-      scopes: granted,
+    const tool = 'fs_read';
+    const args = { path, encoding: 'utf8' };
+
+    // A dashboard read is a tool call like any other, so it opens the same trail row before it
+    // leaves and closes it with its outcome. Without this the one door that does not go through
+    // the MCP endpoint was the one door with no record in tool_calls or audit_events.
+    const toolCallId = await beginToolCall({
+      database: options.database,
+      log: request.log,
       accountId: account.id,
+      deviceId: device.id,
+      tool,
+      ip: request.ip,
+      args,
+      idempotencyKey: null,
     });
 
+    const trail = {
+      database: options.database,
+      log: request.log,
+      accountId: account.id,
+      deviceId: device.id,
+      tool,
+      ip: request.ip,
+    };
+
+    let answer: Awaited<ReturnType<AgentChannel['request']>>;
+
+    try {
+      answer = await channel.request(device.id, {
+        tool,
+        args,
+        actionId: randomUUID(),
+        scopes: granted,
+        toolCallId: toolCallId ?? undefined,
+        accountId: account.id,
+      });
+    } catch (error) {
+      const code = (error as { code?: string }).code ?? 'E_INTERNAL';
+      await finishToolCall({
+        ...trail,
+        toolCallId,
+        outcome: 'failed',
+        errorCode: code,
+        durationMs: Date.now() - startedAt,
+      });
+      return reply.code(statusForDeviceError(code)).send({
+        code,
+        message: (error as Error).message,
+      });
+    }
+
     const elapsed = Date.now() - startedAt;
+
+    await finishToolCall({
+      ...trail,
+      toolCallId,
+      outcome: answer.ok ? 'ok' : 'failed',
+      errorCode: answer.ok ? null : (answer.error?.code ?? null),
+      durationMs: elapsed,
+    });
 
     if (!answer.ok) {
       return reply.code(502).send({

@@ -77,8 +77,11 @@ public sealed class FsTools
         string content,
         string mode,
         bool createDirectories,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool mayReplace = true)
     {
+        mode = WriteMode.Normalize(mode);
+
         if (content.Length > MaxWriteCharacters)
         {
             return (false, "E_TOO_LARGE", null, 0);
@@ -108,7 +111,7 @@ public sealed class FsTools
             return (false, "E_EXISTS", resolved, 0);
         }
 
-        if (mode == "create" && File.Exists(resolved))
+        if (mode == WriteMode.Create && File.Exists(resolved))
         {
             return (false, "E_EXISTS", resolved, 0);
         }
@@ -133,9 +136,9 @@ public sealed class FsTools
 
             var bytes = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(content);
 
-            if (mode == "append")
+            if (mode == WriteMode.Append)
             {
-                return await AppendAsync(resolved, bytes, cancellationToken).ConfigureAwait(false);
+                return await AppendAsync(resolved, bytes, mayReplace, cancellationToken).ConfigureAwait(false);
             }
 
             // Write beside the target, then move it into place. Truncating first meant a write
@@ -168,7 +171,9 @@ public sealed class FsTools
 
                 cancellationToken.ThrowIfCancellationRequested();
 
-                File.Move(temporary, resolved, overwrite: mode != "create");
+                // mayReplace is false when the machine answered this call itself because the path
+                // was empty: a file that appeared since then is not something it agreed to replace.
+                File.Move(temporary, resolved, overwrite: mode != WriteMode.Create && mayReplace);
 
                 return (true, null, resolved, bytes.Length);
             }
@@ -182,7 +187,7 @@ public sealed class FsTools
         {
             return (false, "E_CANCELLED", null, 0);
         }
-        catch (IOException) when (mode == "create" && File.Exists(resolved))
+        catch (IOException) when ((mode == WriteMode.Create || !mayReplace) && File.Exists(resolved))
         {
             return (false, "E_EXISTS", resolved, 0);
         }
@@ -256,6 +261,35 @@ public sealed class FsTools
             }
 
             return (true, null, target);
+        }
+        catch (IOException) when (OnAnotherVolume(resolved, target))
+        {
+            // A move cannot cross a volume, and the quarantine folder sits on the profile drive while
+            // the person's files may sit on another one. Copying and then deleting keeps the same
+            // promise, the bytes are in quarantine and the original is gone, instead of failing.
+            try
+            {
+                if (isFile)
+                {
+                    File.Copy(resolved, target, overwrite: false);
+                    File.Delete(resolved);
+                }
+                else
+                {
+                    CopyDirectory(resolved, target);
+                    Directory.Delete(resolved, recursive: true);
+                }
+
+                return (true, null, target);
+            }
+            catch (IOException)
+            {
+                return (false, "E_QUARANTINE_FAILED", null);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return (false, "E_PATH_DENIED", null);
+            }
         }
         catch (IOException)
         {
@@ -515,6 +549,7 @@ public sealed class FsTools
     private async Task<(bool Ok, string? ErrorCode, string? Path, long BytesWritten)> AppendAsync(
         string resolved,
         byte[] bytes,
+        bool mayReplace,
         CancellationToken cancellationToken)
     {
         var directory = Path.GetDirectoryName(resolved)
@@ -549,13 +584,40 @@ public sealed class FsTools
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            File.Move(temporary, resolved, overwrite: true);
+            File.Move(temporary, resolved, overwrite: mayReplace);
 
             return (true, null, resolved, bytes.Length);
         }
         finally
         {
             TryDelete(temporary);
+        }
+    }
+
+    /// <summary>True when a move between these two paths would have to cross a volume.</summary>
+    private static bool OnAnotherVolume(string from, string to)
+    {
+        var fromRoot = Path.GetPathRoot(Path.GetFullPath(from));
+        var toRoot = Path.GetPathRoot(Path.GetFullPath(to));
+
+        return !string.IsNullOrEmpty(fromRoot)
+            && !string.IsNullOrEmpty(toRoot)
+            && !string.Equals(fromRoot, toRoot, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A tree copy, for a quarantine move that cannot be a move.</summary>
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+
+        foreach (var file in Directory.EnumerateFiles(source))
+        {
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: false);
+        }
+
+        foreach (var directory in Directory.EnumerateDirectories(source))
+        {
+            CopyDirectory(directory, Path.Combine(destination, Path.GetFileName(directory)));
         }
     }
 

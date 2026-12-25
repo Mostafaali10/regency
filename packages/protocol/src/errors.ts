@@ -32,6 +32,8 @@ export const ErrorCode = z.enum([
   'E_NOT_EMPTY',
   'E_EXISTS',
   'E_DISK_FULL',
+  // The quarantine move failed: the bytes are neither where they were nor in quarantine.
+  'E_QUARANTINE_FAILED',
   'E_LIMIT',
   'E_BAD_PATTERN',
   'E_TIMEOUT',
@@ -74,6 +76,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   E_NOT_EMPTY: 'The directory is not empty.',
   E_EXISTS: 'The target already exists.',
   E_DISK_FULL: 'There is not enough free space.',
+  E_QUARANTINE_FAILED: 'The file could not be moved to the quarantine folder.',
   E_LIMIT: 'The result would exceed the limit for this tool.',
   E_BAD_PATTERN: 'The search pattern is not valid.',
   E_TIMEOUT: 'The action took too long and was stopped.',
