@@ -6,7 +6,7 @@ import {
   type AuthenticationResponseJSON, type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import type { Database } from '../../db/client.js';
-import { auditEvents, passkeys, stepUps } from '../../db/schema.js';
+import { auditEvents, passkeys, revocations, stepUps } from '../../db/schema.js';
 import type { Config } from '../../lib/config.js';
 import type { Auth } from '../../lib/auth.js';
 import { createRateLimiter } from '../../lib/rate-limit.js';
@@ -143,6 +143,13 @@ export const passkeyRoutes: FastifyPluginAsync<{
     const { id } = request.params as { id: string };
     return authorized(database, account, request, { action: 'passkey.remove', resourceId: id }, async tx => {
       await tx.delete(passkeys).where(and(eq(passkeys.id, id), eq(passkeys.accountId, account.id)));
+      // The ledger outlives a restore; the passkey row does not.
+      await tx.insert(revocations).values({
+        accountId: account.id,
+        subjectType: 'passkey',
+        subjectId: id,
+        reason: 'passkey.removed',
+      });
       await tx.insert(auditEvents).values({ accountId: account.id, actor: 'user',
         action: 'passkey.removed', subjectType: 'account', subjectId: account.id, ip: request.ip });
       return { ok: true };

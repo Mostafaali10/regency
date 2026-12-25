@@ -46,13 +46,13 @@ fi
 echo "restoring $DUMP_FILE into $DB_NAME"
 pg_restore --dbname="$DATABASE_URL" --clean --if-exists --no-owner "$DUMP_FILE"
 
-# A dump carries the sessions table as it was when it was taken, so a token revoked afterwards
-# comes back alive. Every restored session is revoked before the server is allowed to serve
-# again: a restore that skips this is a way to un-revoke a stolen session.
-echo "revoking every restored session"
-if ! psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q \
-  -c "update sessions set revoked_at = now() where revoked_at is null"; then
-  echo "could not revoke the restored sessions. Do not start the server against this database." >&2
+# A dump carries sessions, OAuth grants, passkeys and devices as they were when it was taken, so
+# anything revoked afterwards comes back alive. The ledger is excluded from the dump (backup.sh)
+# and is applied here before the server is allowed to serve again: a restore that skips this is a
+# way to un-revoke a stolen session or a machine somebody threw out.
+echo "reconciling revocations that happened after this snapshot"
+if ! node "$(dirname "$0")/../../apps/server/scripts/reconcile-restore.mjs"; then
+  echo "could not reconcile the restored credentials. Do not start the server against this database." >&2
   exit 66
 fi
 

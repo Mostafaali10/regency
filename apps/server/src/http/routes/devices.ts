@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { auditEvents, deviceAccounts, devices } from '../../db/schema.js';
+import { auditEvents, deviceAccounts, devices, revocations } from '../../db/schema.js';
 import type { Config } from '../../lib/config.js';
 import { ordered, stopAgents } from '../../ws/channel.js';
 import type { Auth } from '../../lib/auth.js';
@@ -260,6 +260,16 @@ export const deviceRoutes: FastifyPluginAsync<{
             .where(and(eq(devices.id, id), eq(devices.accountId, account.id), isNull(devices.revokedAt)))
             .returning({ id: devices.id, status: devices.status });
           if (!device) refuse(404, 'E_NOT_FOUND', 'No such device.');
+          if (!approve) {
+            // Written with the revocation, not after it: a ledger row that can be lost is a
+            // revocation a restore can undo.
+            await tx.insert(revocations).values({
+              accountId: account.id,
+              subjectType: 'device',
+              subjectId: id,
+              reason: 'device.revoked',
+            });
+          }
           await tx.insert(auditEvents).values({
             accountId: account.id, actor: 'user', action: approve ? 'device.approved' : 'device.revoked',
             subjectType: 'device', subjectId: id, ip: request.ip,

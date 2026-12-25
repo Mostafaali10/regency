@@ -78,6 +78,13 @@
       "when": 1798224691716,
       "tag": "0010_mutation_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798225200000,
+      "tag": "0011_revocations",
+      "breakpoints": true
     }
   ]
 }

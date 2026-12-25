@@ -19,7 +19,9 @@ mkdir -p "$BACKUP_DIR"
 DUMP="$BACKUP_DIR/regency-$STAMP.dump"
 
 echo "dumping to $DUMP"
-pg_dump --dbname="$DATABASE_URL" --format=custom --file="$DUMP"
+# The revocation ledger is never restored: it is the record of what must stay dead, and a
+# backup that carried it would hand a restore the very rows it is supposed to re-apply.
+pg_dump --dbname="$DATABASE_URL" --format=custom --file="$DUMP" --exclude-table=revocations
 
 if [[ -z "$BACKUP_REMOTE" ]]; then
   echo "ERROR: BACKUP_REMOTE is not set." >&2

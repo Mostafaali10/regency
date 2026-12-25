@@ -188,6 +188,23 @@ export const pairingRequests = pgTable(
   ],
 );
 
+/**
+ * Every revocation, kept where a restore cannot reach it.
+ *
+ * A backup is a photograph of a moment, and restoring it puts back credentials that were revoked
+ * after that moment: a stolen passkey, a device somebody threw out, a grant that was narrowed.
+ * The dump excludes this table on purpose, so it survives the restore and is the one record that
+ * still remembers what must stay dead.
+ */
+export const revocations = pgTable('revocations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  accountId: uuid('account_id').notNull(),
+  subjectType: text('subject_type').notNull(),
+  subjectId: text('subject_id').notNull(),
+  reason: text('reason'),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }).notNull().defaultNow(),
+}, table => [index('idx_revocations_subject').on(table.subjectType, table.subjectId)]);
+
 export const oauthClients = pgTable('oauth_clients', {
   clientId: text('client_id').primaryKey(),
   name: text('name').notNull(),
