@@ -37,6 +37,7 @@ const SCOPE_LABELS: { scope: string; label: string; hint: string }[] = [
 ];
 
 import { lastSeenLabel, statusLabel } from "./device-status";
+import { sendWithStepUp } from "./passkey-client";
 
 /**
  * The device list, fetched from the browser rather than rendered on the server.
@@ -81,7 +82,10 @@ export function DevicesPanel() {
     async (id: string, action: "approve" | "revoke") => {
       setBusy(id);
       try {
-        const response = await fetch(`/api/devices/${id}/${action}`, { method: "POST" });
+        const stepUp = action === "approve" ? "device.add" : "device.revoke";
+        const response = await sendWithStepUp(stepUp, () =>
+          fetch(`/api/devices/${id}/${action}`, { method: "POST" }),
+        );
         if (!response.ok) {
           throw new Error(String(response.status));
         }
@@ -100,11 +104,13 @@ export function DevicesPanel() {
     async (id: string, scopes: string[]) => {
       setBusy(id);
       try {
-        const response = await fetch(`/api/devices/${id}/scopes`, {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ scopes }),
-        });
+        const response = await sendWithStepUp("device.scopes", () =>
+          fetch(`/api/devices/${id}/scopes`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ scopes }),
+          }),
+        );
         if (!response.ok) {
           throw new Error(String(response.status));
         }
