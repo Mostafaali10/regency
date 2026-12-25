@@ -59,6 +59,13 @@ export const accounts = pgTable(
     emailHash: text('email_hash').notNull(),
     name: text('name').notNull(),
     status: text('status').notNull().default('active'),
+    /**
+     * Set when the person stopped tool calls on this account. While it is set nothing reaches a
+     * machine, whatever a token carries, and clearing it is the same switch in reverse. It lives
+     * here rather than in memory so a restart cannot silently undo a stop.
+     */
+    pausedAt: timestamp('paused_at', { withTimezone: true }),
+    pausedReason: text('paused_reason'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },

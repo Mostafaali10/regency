@@ -7,7 +7,7 @@ import { disconnectDevice } from '../../ws/channel.js';
 import type { Auth } from '../../lib/auth.js';
 import { accountForRequest } from '../../lib/session-account.js';
 import type { AgentChannel } from '../../ws/channel.js';
-import { beginToolCall, finishToolCall, scopesFromGrant } from '../../mcp/server.js';
+import { accountPaused, beginToolCall, finishToolCall, scopesFromGrant } from '../../mcp/server.js';
 import { Scope } from '../../policy/scopes.js';
 import { randomUUID } from 'node:crypto';
 
@@ -95,6 +95,13 @@ export const deviceRoutes: FastifyPluginAsync<{
     );
     if (!account) {
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
+    }
+
+    // A stop covers this path too. The dashboard is the owner's own way in, but a paused account
+    // is paused for everything that reaches a machine, or it is not a stop.
+    const paused = await accountPaused(options.database, account.id);
+    if (paused !== null) {
+      return reply.code(423).send({ code: 'E_PAUSED', message: paused });
     }
 
     const { id } = request.params as { id: string };

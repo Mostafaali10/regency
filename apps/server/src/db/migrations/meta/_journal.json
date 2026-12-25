@@ -43,6 +43,13 @@
       "when": 1797925003865,
       "tag": "0005_oauth_resource_identifier_fk",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798209629345,
+      "tag": "0006_hard_lake",
+      "breakpoints": true
     }
   ]
 }

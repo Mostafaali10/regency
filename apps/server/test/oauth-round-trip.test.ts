@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { devices, invitedEmails } from '../src/db/schema.js';
+import { accounts, devices, invitedEmails } from '../src/db/schema.js';
 import { accountForUser } from '../src/lib/session-account.js';
 import { hashEmail } from '../src/lib/accounts.js';
 import { loadConfig } from '../src/lib/config.js';
@@ -240,6 +240,51 @@ describe('a client walks the whole OAuth flow and gets a token', () => {
     expect(listed.statusCode, listed.body).toBe(200);
     const body = listed.json() as { result?: { tools?: { name: string }[] } };
     expect(body.result?.tools?.length ?? 0).toBeGreaterThan(0);
+  });
+});
+
+
+/**
+ * The stop switch, end to end: a token that worked a moment ago stops working the moment the
+ * account is stopped, and works again when it is started. Driven through the database rather than
+ * the API because what this proves is that the gate is on the request, not on the credential.
+ */
+describe('the stop switch on an account', () => {
+  it('refuses a working token while the account is stopped, and answers again after', async () => {
+    const [row] = await database.db
+      .select({ accountId: devices.accountId })
+      .from(devices)
+      .where(eq(devices.id, deviceId))
+      .limit(1);
+    expect(row, 'the flow above paired a device').toBeTruthy();
+    const accountId = row!.accountId;
+
+    const call = () =>
+      app.inject({
+        method: 'POST',
+        url: '/mcp',
+        headers: { authorization: 'Bearer ' + accessToken },
+        payload: { jsonrpc: '2.0', id: 9, method: 'tools/list' },
+      });
+
+    await database.db
+      .update(accounts)
+      .set({ pausedAt: new Date(), pausedReason: 'left the room' })
+      .where(eq(accounts.id, accountId));
+
+    const refused = await call();
+    expect(refused.statusCode, refused.body).toBe(423);
+    expect(refused.json()).toMatchObject({
+      error: { code: 'E_PAUSED', message: 'left the room' },
+    });
+
+    await database.db
+      .update(accounts)
+      .set({ pausedAt: null, pausedReason: null })
+      .where(eq(accounts.id, accountId));
+
+    const allowed = await call();
+    expect(allowed.statusCode, allowed.body).toBe(200);
   });
 });
 

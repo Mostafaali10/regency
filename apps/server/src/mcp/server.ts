@@ -722,6 +722,29 @@ async function accountForDevice(
 }
 
 /**
+ * The message to refuse a call with when the person has stopped tool calls, or null when they
+ * have not.
+ *
+ * Read on the request rather than cached: a stop that takes effect after a cache expires is not a
+ * stop. It returns the reason the person typed, which is what the client should be shown.
+ */
+export async function accountPaused(
+  database: Database,
+  accountId: string,
+): Promise<string | null> {
+  const rows = await database
+    .select({ pausedAt: accounts.pausedAt, reason: accounts.pausedReason })
+    .from(accounts)
+    .where(eq(accounts.id, accountId))
+    .limit(1);
+  const row = rows[0];
+  if (!row?.pausedAt) {
+    return null;
+  }
+  return row.reason?.trim() || 'Tool calls are paused on this account.';
+}
+
+/**
  * The endpoint as the product uses it: an OAuth access token, verified before any JSON-RPC runs,
  * then mapped to the person's own device and the scopes the token carries.
  */
@@ -754,6 +777,14 @@ export function createOAuthMcpHandler(
           },
           409,
         );
+      }
+
+      // The person's own stop is checked before a device is even chosen. A valid token is not
+      // permission to reach a machine somebody has told us to leave alone, and answering
+      // E_DEVICE_OFFLINE here would have blamed the network for a decision.
+      const paused = await accountPaused(database, candidates[0]!.accountId);
+      if (paused !== null) {
+        return json({ error: { code: 'E_PAUSED', message: paused } }, 423);
       }
       // A stored device can be switched off, and its row does not say so. Prefer one that holds a
       // socket right now, and fall back to the most recently seen: the call then fails with
