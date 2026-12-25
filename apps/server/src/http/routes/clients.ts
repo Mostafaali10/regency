@@ -6,7 +6,22 @@ import { authOauthAccessToken, authOauthClient, authOauthConsent, authOauthRefre
 import type { Config } from '../../lib/config.js';
 import type { Auth } from '../../lib/auth.js';
 import { accountForRequest } from '../../lib/session-account.js';
+import { z } from 'zod';
 import { authorized, refuse } from './step-up.js';
+
+/**
+ * What a connection may do, in the names the token carries.
+ *
+ * The consent row stores these; the MCP path filters the token's claims through them on every
+ * call, so narrowing this row narrows a connection that is already authorized.
+ */
+export function requestedClientScopes(value: unknown) {
+  const checked = z.array(z.enum(['read', 'write', 'execute'])).safeParse(value);
+  if (!checked.success) refuse(400, 'E_INVALID', 'Invalid permissions.');
+  const scopes = new Set(checked.data);
+  if (scopes.has('write') || scopes.has('execute')) scopes.add('read');
+  return [...scopes].sort();
+}
 
 export type ClientOptions = {
   database: Database;
@@ -44,6 +59,37 @@ export async function revokeClient(
   });
 }
 
+/**
+ * Narrow what one connection may do, and bring its live tokens down with it.
+ *
+ * The consent row is what the MCP path checks on every call, so it is the row that has to change;
+ * the access tokens are rewritten to match so the claim never says more than the consent does.
+ */
+export async function setClientScopes(
+  database: Database,
+  authUserId: string,
+  clientId: string,
+  scopes: string[],
+): Promise<{ before: string[]; after: string[] } | null> {
+  return database.transaction(async tx => {
+    const [existing] = await tx
+      .select({ id: authOauthConsent.id, scopes: authOauthConsent.scopes })
+      .from(authOauthConsent)
+      .where(and(eq(authOauthConsent.userId, authUserId), eq(authOauthConsent.clientId, clientId)))
+      .limit(1);
+    if (!existing) return null;
+    await tx
+      .update(authOauthConsent)
+      .set({ scopes, updatedAt: new Date() })
+      .where(and(eq(authOauthConsent.userId, authUserId), eq(authOauthConsent.clientId, clientId)));
+    await tx
+      .update(authOauthAccessToken)
+      .set({ scopes })
+      .where(and(eq(authOauthAccessToken.userId, authUserId), eq(authOauthAccessToken.clientId, clientId)));
+    return { before: existing.scopes ?? [], after: scopes };
+  });
+}
+
 export const clientRoutes: FastifyPluginAsync<ClientOptions> = async (app, options) => {
   const { database, config, auth } = options;
 
@@ -70,6 +116,30 @@ export const clientRoutes: FastifyPluginAsync<ClientOptions> = async (app, optio
       device_id: row.deviceId,
       consented_at: row.consentedAt?.toISOString() ?? null,
     }));
+  });
+
+  app.put('/api/clients/:clientId/scopes', async request => {
+    const account = await accountForRequest(auth, database, config, request.headers);
+    if (!account) refuse(401, 'E_UNAUTHENTICATED', 'Sign-in required.');
+    const authUserId = account.authUserId;
+    if (!authUserId) refuse(404, 'E_NOT_FOUND', 'No such connection.');
+    const { clientId } = request.params as { clientId: string };
+    const scopes = requestedClientScopes((request.body as { scopes?: unknown } | undefined)?.scopes);
+
+    return authorized(database, account, request, { action: 'client.scopes', resourceId: clientId, scopes }, async tx => {
+      const change = await setClientScopes(database, authUserId, clientId, scopes);
+      if (!change) refuse(404, 'E_NOT_FOUND', 'No such connection.');
+      await tx.insert(auditEvents).values({
+        accountId: account.id,
+        actor: 'user',
+        action: 'client.scopes_changed',
+        subjectType: 'client',
+        subjectId: null,
+        ip: request.ip,
+        meta: { clientId, before: change.before, after: change.after },
+      });
+      return { client_id: clientId, scopes: change.after };
+    });
   });
 
   app.post('/api/clients/:clientId/revoke', async request => {

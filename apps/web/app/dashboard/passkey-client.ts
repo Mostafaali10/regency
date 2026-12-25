@@ -5,6 +5,7 @@ type Intent =
   | { action: "device.scopes"; resourceId: string; scopes: string[] }
   | { action: "passkey.add"; name: string }
   | { action: "client.revoke"; resourceId: string }
+  | { action: "client.scopes"; resourceId: string; scopes: string[] }
   | { action: "audit.export" | "account.resume" };
 
 function post(path: string, payload: object, headers: Record<string, string> = {}) {

@@ -12,7 +12,7 @@ import {
 } from '../src/db/auth-schema.js';
 import { hashEmail } from '../src/lib/accounts.js';
 import { loadConfig } from '../src/lib/config.js';
-import { revokeClient } from '../src/http/routes/clients.js';
+import { revokeClient, setClientScopes } from '../src/http/routes/clients.js';
 
 const config = loadConfig({
   NODE_ENV: 'test',
@@ -151,5 +151,93 @@ describe('E06: a connection can be revoked per client, which is what the consent
       .from(authOauthAccessToken)
       .where(and(eq(authOauthAccessToken.userId, user!.id), eq(authOauthAccessToken.clientId, clientId)));
     expect(tokensLeft).toHaveLength(0);
+  });
+
+  it('narrows what one connection may do, and brings its live token down with it', async () => {
+    const email = 'e06-scopes-' + Date.now() + '@example.test';
+    const password = 'e06-password-123456';
+    const clientId = 'connector-' + randomUUID();
+    await database.db.insert(invitedEmails).values({ emailHash: hashEmail(email) }).onConflictDoNothing();
+    await app.inject({ method: 'POST', url: '/api/auth/sign-up/email', payload: { email, password, name: 'Scopes Owner' } });
+    const signIn = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email, password } });
+    expect(signIn.statusCode, signIn.body).toBe(200);
+    const cookie = cookieHeader(signIn.headers['set-cookie'], 'better-auth.session_token');
+
+    const [user] = await database.db.select({ id: authUser.id }).from(authUser).where(eq(authUser.email, email)).limit(1);
+    await database.db.insert(accounts).values({
+      googleSub: 'google-e06b-' + randomUUID(),
+      email: 'not-read-here',
+      emailHash: hashEmail(email),
+      name: 'Scopes Owner',
+      status: 'active',
+      authUserId: user!.id,
+    });
+    await database.db.insert(authOauthClient).values({
+      id: randomUUID(),
+      clientId,
+      name: 'Scoped Connector',
+      clientSecret: 'secret-' + randomUUID(),
+      redirectUris: ['https://client.example/callback'],
+      grantTypes: ['authorization_code', 'refresh_token'],
+      authMethod: 'client_secret_basic',
+      subjectType: 'public',
+      scopes: ['read', 'write'],
+      disabled: false,
+      skipConsent: false,
+      enableEndSession: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await database.db.insert(authOauthConsent).values({
+      id: randomUUID(),
+      clientId,
+      userId: user!.id,
+      referenceId: randomUUID(),
+      scopes: ['read', 'write'],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await database.db.insert(authOauthAccessToken).values({
+      id: randomUUID(),
+      token: 'access-' + randomUUID(),
+      clientId,
+      userId: user!.id,
+      scopes: ['read', 'write'],
+      expiresAt: new Date(Date.now() + 3_600_000),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    // Nothing changes without the passkey.
+    const refused = await app.inject({
+      method: 'PUT',
+      url: '/api/clients/' + clientId + '/scopes',
+      headers: { cookie, origin: config.PUBLIC_BASE_URL },
+      payload: { scopes: ['read'] },
+    });
+    expect(refused.statusCode, refused.body).toBe(428);
+    const [untouched] = await database.db
+      .select({ scopes: authOauthConsent.scopes })
+      .from(authOauthConsent)
+      .where(and(eq(authOauthConsent.userId, user!.id), eq(authOauthConsent.clientId, clientId)));
+    expect(untouched!.scopes).toEqual(['read', 'write']);
+
+    // The confirmed path: the consent row is what every call is filtered through, so it narrows.
+    const change = await setClientScopes(database.db, user!.id, clientId, ['read']);
+    expect(change).toEqual({ before: ['read', 'write'], after: ['read'] });
+
+    const [consentAfter] = await database.db
+      .select({ scopes: authOauthConsent.scopes })
+      .from(authOauthConsent)
+      .where(and(eq(authOauthConsent.userId, user!.id), eq(authOauthConsent.clientId, clientId)));
+    expect(consentAfter!.scopes).toEqual(['read']);
+    const [tokenAfter] = await database.db
+      .select({ scopes: authOauthAccessToken.scopes })
+      .from(authOauthAccessToken)
+      .where(and(eq(authOauthAccessToken.userId, user!.id), eq(authOauthAccessToken.clientId, clientId)));
+    expect(tokenAfter!.scopes).toEqual(['read']);
+
+    // An unknown connection is a 404, not a silent success.
+    expect(await setClientScopes(database.db, user!.id, 'no-such-client', ['read'])).toBeNull();
   });
 });

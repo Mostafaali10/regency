@@ -194,9 +194,12 @@ executed).
   still the intersection of what it asked for, what the person consented to on a named device, and
   that device's grant, and every mutating call still stops at a local approval. Per-connector
   grants (this client may write, that one may not) were the follow-up; E06 built the per-client
-  question of what the consent screen may promise before they exist.
-- The device grant has an API but no switch on the dashboard page yet: the page still lists
-  machines without the three permissions beside them.
+  question of what the consent screen may promise before they exist. Per-client scopes are now
+  settable: the Connections panel narrows a connection's consent row (`PUT /api/clients/:clientId/scopes`),
+  the row every call is filtered through, and rewrites its live access tokens to match.
+- The device grant has a switch on the dashboard: each machine lists read, change files and run
+  programs, and changing one is a passkey step-up (`PUT /api/devices/:id/scopes`). Read stays shown
+  as on and fixed while either of the others is on, because the server implies it.
 - `InteractiveSession` was measured on a locked machine on 2026-12-24 by running the agent's own code from a probe project: with LogonUI in the session it answered false, and the channel refuses with `E_NO_INTERACTIVE_SESSION`. The same measurement is why the check is what it is: `OpenInputDesktop` kept returning the session's `Default` desktop while the machine was locked, so the input desktop alone would have opened a prompt nobody could see. The lock-screen process is the signal that actually changes.
 - `approvals.session_id` is never filled: the MCP path authenticates with an access token, not a
   dashboard session, so there is no session to point at.
