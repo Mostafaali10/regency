@@ -6,6 +6,7 @@ import type { Config } from './lib/config.js';
 import { healthRoutes } from './http/routes/health.js';
 import { deviceRoutes } from './http/routes/devices.js';
 import { safetyRoutes } from './http/routes/safety.js';
+import { clientRoutes } from './http/routes/clients.js';
 import { passkeyRoutes } from './http/routes/passkeys.js';
 import { updateRoutes } from './http/routes/updates.js';
 import { registerMcpRoute } from './mcp/server.js';
@@ -172,6 +173,8 @@ export async function buildApp(
     config,
     auth,
   });
+  await app.register(clientRoutes, { config, database: dependencies.database, auth });
+
   await app.register(betterAuthRoutes, { config, database: dependencies.database, auth });
   await app.register(pairingRoutes, {
     config,

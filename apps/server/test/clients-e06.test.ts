@@ -1,0 +1,155 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, describe, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
+import { buildApp } from '../src/app.js';
+import { createDb } from '../src/db/client.js';
+import { accounts, invitedEmails } from '../src/db/schema.js';
+import {
+  authOauthAccessToken,
+  authOauthClient,
+  authOauthConsent,
+  authUser,
+} from '../src/db/auth-schema.js';
+import { hashEmail } from '../src/lib/accounts.js';
+import { loadConfig } from '../src/lib/config.js';
+import { revokeClient } from '../src/http/routes/clients.js';
+
+const config = loadConfig({
+  NODE_ENV: 'test',
+  DATABASE_URL: process.env.DATABASE_URL,
+  SESSION_SECRET: 'e06-session-secret-00000000000000',
+  EMAIL_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+  GOOGLE_CLIENT_ID: 'test-client-id',
+  GOOGLE_CLIENT_SECRET: 'test-client-secret',
+  PUBLIC_BASE_URL: 'http://localhost:3000',
+  MCP_BASE_URL: 'http://localhost:3001',
+  LOG_LEVEL: 'error',
+});
+
+const database = createDb(config.DATABASE_URL);
+const app = await buildApp(config, { checkDatabase: () => database.ping(), database: database.db });
+
+afterAll(async () => {
+  await app.close();
+  await database.close();
+});
+
+function cookieHeader(setCookie: string | string[] | undefined, name: string): string {
+  const list = setCookie === undefined ? [] : Array.isArray(setCookie) ? setCookie : [setCookie];
+  for (const raw of list) {
+    const pair = raw.split(';')[0] ?? '';
+    if (pair.startsWith(name + '=')) {
+      return pair;
+    }
+  }
+  return '';
+}
+
+describe('E06: a connection can be revoked per client, which is what the consent screen promised', () => {
+  it('lists the connection, refuses an unconfirmed revoke, and ends the tokens when it is done', async () => {
+    const email = 'e06-' + Date.now() + '@example.test';
+    const password = 'e06-password-123456';
+    const clientId = 'connector-' + randomUUID();
+    await database.db.insert(invitedEmails).values({ emailHash: hashEmail(email) }).onConflictDoNothing();
+    await app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-up/email',
+      payload: { email, password, name: 'Connector Owner' },
+    });
+    const signIn = await app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-in/email',
+      payload: { email, password },
+    });
+    expect(signIn.statusCode, signIn.body).toBe(200);
+    const cookie = cookieHeader(signIn.headers['set-cookie'], 'better-auth.session_token');
+    expect(cookie).not.toBe('');
+
+    const [user] = await database.db
+      .select({ id: authUser.id })
+      .from(authUser)
+      .where(eq(authUser.email, email))
+      .limit(1);
+    expect(user?.id, 'no auth user').toBeTruthy();
+
+    await database.db.insert(accounts).values({
+      googleSub: 'google-e06-' + randomUUID(),
+      email: 'not-read-here',
+      emailHash: hashEmail(email),
+      name: 'Connector Owner',
+      status: 'active',
+      authUserId: user!.id,
+    });
+
+    await database.db.insert(authOauthClient).values({
+      id: randomUUID(),
+      clientId,
+      name: 'Test Connector',
+      clientSecret: 'secret-' + randomUUID(),
+      redirectUris: ['https://client.example/callback'],
+      grantTypes: ['authorization_code', 'refresh_token'],
+      authMethod: 'client_secret_basic',
+      public: false,
+      type: 'web',
+      requirePKCE: true,
+      subjectType: 'public',
+      scopes: ['read', 'write'],
+      disabled: false,
+      skipConsent: false,
+      enableEndSession: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await database.db.insert(authOauthConsent).values({
+      id: randomUUID(),
+      clientId,
+      userId: user!.id,
+      referenceId: randomUUID(),
+      scopes: ['read', 'write'],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await database.db.insert(authOauthAccessToken).values({
+      id: randomUUID(),
+      token: 'access-' + randomUUID(),
+      clientId,
+      userId: user!.id,
+      scopes: ['read', 'write'],
+      expiresAt: new Date(Date.now() + 3_600_000),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const list = await app.inject({ method: 'GET', url: '/api/clients', headers: { cookie } });
+    expect(list.statusCode, list.body).toBe(200);
+    const connections = JSON.parse(list.body) as { client_id: string; scopes: string[] }[];
+    const mine = connections.find(row => row.client_id === clientId);
+    expect(mine, 'the connection is not listed').toBeTruthy();
+    expect(mine!.scopes).toContain('write');
+
+    const refused = await app.inject({
+      method: 'POST',
+      url: '/api/clients/' + clientId + '/revoke',
+      headers: { cookie, origin: config.PUBLIC_BASE_URL },
+    });
+    expect(refused.statusCode, refused.body).toBe(428);
+    const stillThere = await database.db
+      .select({ id: authOauthAccessToken.id })
+      .from(authOauthAccessToken)
+      .where(and(eq(authOauthAccessToken.userId, user!.id), eq(authOauthAccessToken.clientId, clientId)));
+    expect(stillThere).toHaveLength(1);
+
+    const outcome = await revokeClient(database.db, user!.id, clientId);
+    expect(outcome.tokens).toBe(1);
+    expect(outcome.consents).toBe(1);
+
+    const after = await app.inject({ method: 'GET', url: '/api/clients', headers: { cookie } });
+    const remaining = JSON.parse(after.body) as { client_id: string }[];
+    expect(remaining.find(row => row.client_id === clientId)).toBeUndefined();
+    const tokensLeft = await database.db
+      .select({ id: authOauthAccessToken.id })
+      .from(authOauthAccessToken)
+      .where(and(eq(authOauthAccessToken.userId, user!.id), eq(authOauthAccessToken.clientId, clientId)));
+    expect(tokensLeft).toHaveLength(0);
+  });
+});

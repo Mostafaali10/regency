@@ -1,5 +1,6 @@
 import { DevicesPanel } from './devices-panel';
 import { SafetyPanel } from './safety-panel';
+import { ConnectionsPanel } from './connections-panel';
 import { PasskeyPanel } from './passkey-panel';
 
 // The session check lives in this route's layout: see layout.tsx.
@@ -11,6 +12,7 @@ export default function DashboardPage() {
 
       <h2>Stop switch</h2>
       <SafetyPanel />
+      <ConnectionsPanel />
 
       <h2>Passkeys</h2>
       <PasskeyPanel />
