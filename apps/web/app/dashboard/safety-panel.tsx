@@ -101,7 +101,7 @@ export function SafetyPanel() {
     setError(null);
     try {
       const response = await sendWithStepUp({ action: "audit.export" }, headers =>
-        fetch("/api/audit/export", { headers, cache: "no-store" }),
+        fetch("/api/audit/export", { method: "POST", headers, cache: "no-store" }),
       );
       if (!response.ok) throw new Error("Export failed.");
       const link = document.createElement("a");

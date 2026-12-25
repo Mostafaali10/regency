@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
-import { desc, eq } from 'drizzle-orm';
+import { count, desc, eq } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { accounts, auditEvents, toolCalls } from '../../db/schema.js';
 import type { Config } from '../../lib/config.js';
@@ -94,13 +94,16 @@ export const safetyRoutes: FastifyPluginAsync<{
    * actions that ask for a passkey: an audit log is worth stealing precisely because it says what
    * happened and when, and a session cookie is not a person.
    */
-  app.get('/api/audit/export', async (request, reply) => {
+  // A POST, not a GET: it changes state (it writes the export event) and it must pass the CSRF
+  // hook every other write passes. A GET that a browser can be made to issue is a GET that can be
+  // made to hand over an account's whole trail.
+  app.post('/api/audit/export', async (request, reply) => {
     const account = await whoami(request);
     if (!account) {
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
 
-    const { calls, events } = await authorized(options.database, account, request, { action: 'audit.export' }, async tx => {
+    const { calls, events, callTotal, eventTotal } = await authorized(options.database, account, request, { action: 'audit.export' }, async tx => {
       const calls = await tx
         .select({
           tool: toolCalls.tool,
@@ -136,11 +139,25 @@ export const safetyRoutes: FastifyPluginAsync<{
         ip: request.ip,
       });
 
-      return { calls, events };
+      // E03: say whether this is the whole trail. A silent cap is a file that looks complete.
+      const [callTotal] = await tx
+        .select({ total: count() })
+        .from(toolCalls)
+        .where(eq(toolCalls.accountId, account.id));
+      const [eventTotal] = await tx
+        .select({ total: count() })
+        .from(auditEvents)
+        .where(eq(auditEvents.accountId, account.id));
+
+      return { calls, events, callTotal: Number(callTotal?.total ?? 0), eventTotal: Number(eventTotal?.total ?? 0) };
     });
     reply.header('content-disposition', 'attachment; filename="regency-audit.json"');
     return {
       exported_at: new Date().toISOString(),
+      // A file that stops at the cap without saying so is a file somebody trusts and should not.
+      complete: calls.length === callTotal && events.length === eventTotal,
+      limits: { calls: 5000, events: 5000 },
+      counts: { calls: callTotal, events: eventTotal },
       calls: calls.map((row) => ({ ...row, at: row.createdAt.toISOString(), createdAt: undefined })),
       events: events.map((row) => ({ ...row, at: row.createdAt.toISOString(), createdAt: undefined })),
     };

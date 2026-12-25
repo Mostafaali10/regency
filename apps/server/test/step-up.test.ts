@@ -64,7 +64,7 @@ async function locked() {
     await change(active, ['fs.write']),
     await call('/api/devices/' + pending + '/approve'),
     await call('/api/devices/' + active + '/revoke'),
-    await call('/api/audit/export', 'GET'),
+    await call('/api/audit/export', 'POST'),
   ];
   expect(responses.map(r => r.statusCode)).toEqual([428, 428, 428, 428]);
 }
@@ -134,7 +134,7 @@ describe('passkey lifecycle', () => {
   it('D03 refuses expired confirmations and permits a single export', async () => {
     const old = await key.confirm(app, cookie, 'audit.export');
     await db.update(stepUps).set({ consumedAt: new Date(Date.now() - 600_000) }).where(eq(stepUps.id, old));
-    const download = (proof: string) => call('/api/audit/export', 'GET', undefined, proof);
+    const download = (proof: string) => call('/api/audit/export', 'POST', undefined, proof);
     expect((await download(old)).statusCode).toBe(428);
     const proof = await key.confirm(app, cookie, 'audit.export');
     expect((await download(proof)).statusCode).toBe(200);
