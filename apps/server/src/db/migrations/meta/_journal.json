@@ -71,6 +71,13 @@
       "when": 1798221362551,
       "tag": "0009_bound_step_ups",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798224691716,
+      "tag": "0010_mutation_receipts",
+      "breakpoints": true
     }
   ]
 }

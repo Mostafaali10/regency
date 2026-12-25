@@ -191,4 +191,21 @@ describe('the channel refuses what it cannot honestly answer', () => {
       expect((outcome as ProtocolError).code).toBe('E_DEVICE_OFFLINE');
     }
   });
+
+  it.each(['reused', 'stale', 'future'] as const)('D09 rejects a %s inbound nonce or timestamp before relaying a result', async kind => {
+    socket = await connectSilentDevice((server.address() as AddressInfo).port);
+    const ws = socket;
+    const nonce = randomBytes(16).toString('base64url');
+    ws.once('message', raw => {
+      const { id } = JSON.parse(raw.toString());
+      if (kind === 'reused') {
+        ws.send(JSON.stringify({ v: PROTOCOL_VERSION, id: randomUUID(), type: 'heartbeat',
+          nonce, ts: new Date().toISOString(), payload: { seq: 1 } }));
+      }
+      const skew = kind === 'reused' ? 0 : kind === 'future' ? 600_000 : -600_000;
+      ws.send(JSON.stringify({ v: PROTOCOL_VERSION, id, type: 'response', nonce,
+        ts: new Date(Date.now() + skew).toISOString(), payload: { ok: true, result: {}, elapsed_ms: 0 } }));
+    });
+    await expect(ask()).rejects.toMatchObject({ code: 'E_DEVICE_OFFLINE' });
+  });
 });

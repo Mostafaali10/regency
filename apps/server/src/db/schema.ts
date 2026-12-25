@@ -79,6 +79,19 @@ export const accounts = pgTable(
   ],
 );
 
+/** A global action id cannot move between tenants, devices or callers.
+ * Keep the claim even if the device or the corresponding audit row is removed. */
+export const mutationReceipts = pgTable('mutation_receipts', {
+  actionId: text('action_id').primaryKey(),
+  accountId: uuid('account_id').notNull(),
+  clientId: text('client_id').notNull(),
+  deviceId: uuid('device_id').notNull(),
+  tool: text('tool').notNull(),
+  argsHash: bytea('args_hash').notNull(),
+  receipt: jsonb('receipt'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, table => [index('idx_mutation_receipts_created').on(table.createdAt)]);
+
 export const sessions = pgTable(
   'sessions',
   {

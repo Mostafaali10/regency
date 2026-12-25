@@ -345,7 +345,11 @@ describe('the audit trail of a tool call', () => {
         jsonrpc: '2.0',
         id: 3,
         method: 'tools/call',
-        params: { name: 'fs_write', arguments: { path: 'C:/Users/test/a.txt', content: 'hello' } },
+        params: {
+          name: 'fs_write',
+          arguments: { path: 'C:/Users/test/a.txt', content: 'hello' },
+          action_id: randomUUID(),
+        },
       },
       [Scope.Write],
     );
@@ -411,7 +415,11 @@ describe('the audit trail of a tool call', () => {
         jsonrpc: '2.0',
         id: 4,
         method: 'tools/call',
-        params: { name: 'fs_write', arguments: { path: 'C:/Users/test/b.txt', content: 'x' } },
+        params: {
+          name: 'fs_write',
+          arguments: { path: 'C:/Users/test/b.txt', content: 'x' },
+          action_id: randomUUID(),
+        },
       },
       [Scope.Write],
     );
@@ -525,5 +533,151 @@ describe('the audit trail of a tool call', () => {
     );
     expect(row.outcome).toBe('ok');
     expect(row.accountId).toBe(accountId);
+  });
+});
+
+describe('D09 mutation identity', () => {
+  const second = randomUUID();
+  const write = { path: 'notes.txt', mode: 'append', content: 'one line' };
+  // Two tests name a fixed action id on purpose: one for the shape a valid id may have, one for
+  // the concurrent case. They are cleared first so a second run sees a first call, not a replay.
+  const fixedKeys = ['aB_9-'.repeat(3) + 'X', 'a'.repeat(64)];
+  const effects: string[] = [];
+
+  beforeAll(async () => {
+    // Every run starts from a clean slate: two of these tests name a fixed action id, and a
+    // receipt left by an earlier run would answer them with a conflict instead of a first call.
+    const { mutationReceipts } = await import('../src/db/schema.js');
+    await database.db.delete(mutationReceipts).where(eq(mutationReceipts.accountId, accountId));
+    for (const key of fixedKeys) {
+      await database.db.delete(mutationReceipts).where(eq(mutationReceipts.actionId, key));
+    }
+    await database.db.delete(toolCalls).where(eq(toolCalls.accountId, accountId));
+    await database.db.insert(devices).values({
+      id: second, accountId, name: 'Other device', keyAlg: 'ed25519',
+      publicKey: randomBytes(32), status: 'active',
+    });
+  });
+
+  async function call(key: unknown, overrides: {
+    name?: string; args?: object; client?: string; device?: string; account?: string; lose?: boolean;
+  } = {}) {
+    const endpoint = createJsonRpcHandler({
+      config, database: database.db,
+      getChannel: () => ({
+        isConnected: () => true,
+        close: () => {},
+        async request(device, message) {
+          effects.push(device + '/' + message.actionId);
+          if (overrides.lose) throw new Error('agent channel dropped');
+          return { ok: true, result: { path: write.path, bytes_written: 8 }, elapsed_ms: 1 };
+        },
+      }),
+    });
+    return endpoint(new Request('http://localhost/mcp', {
+      method: 'POST',
+      body: JSON.stringify({ jsonrpc: '2.0', id: 42, method: 'tools/call', params: {
+        name: overrides.name ?? 'fs_write', arguments: overrides.args ?? write, action_id: key,
+      } }),
+    }), { accountId: overrides.account ?? accountId, deviceId: overrides.device ?? DEVICE_ID,
+      clientId: overrides.client ?? 'test-client', scopes: [Scope.Write, Scope.Execute] });
+  }
+
+  async function rows() {
+    return database.db.select({ id: toolCalls.id }).from(toolCalls).where(eq(toolCalls.accountId, accountId));
+  }
+
+  it('D09 same id and args twice creates one row and returns the same body', async () => {
+    const key = randomUUID();
+    const before = (await rows()).length;
+    const first = await call(key);
+    expect(first.status).toBe(200);
+    const repeat = await call(key, { args: { content: write.content, mode: 'append', path: write.path, create_dirs: false } });
+    expect(repeat.status).toBe(200);
+    const body = await first.text();
+    const again = await repeat.text();
+    // The first call answers with the tool's own result, so a caller still sees a command's
+    // output. Only the retry is answered from the receipt, and the receipt holds no output.
+    expect(body).toContain(write.path);
+    expect(again).toContain(key);
+    expect(again).not.toContain(write.path);
+    expect(again).not.toContain(write.content);
+    expect(await rows()).toHaveLength(before + 1);
+    expect(effects.filter(v => v.endsWith(key))).toEqual([DEVICE_ID + '/' + key]);
+  });
+
+  it.each([
+    ['device id', { device: second }],
+    ['args', { args: { ...write, content: 'different' } }],
+    ['client', { client: 'another-client' }],
+    ['account', { account: randomUUID() }],
+    ['tool', { name: 'fs_delete', args: { path: write.path } }],
+  ] as const)('D09 same id, different %s returns 409 and still one row', async (_, change) => {
+    const key = randomUUID();
+    const before = (await rows()).length;
+    expect((await call(key)).status).toBe(200);
+    expect((await call(key, change)).status).toBe(409);
+    expect(await rows()).toHaveLength(before + 1);
+    expect(effects.filter(v => v.endsWith(key))).toHaveLength(1);
+  });
+
+  it('D09 missing, oversized or non-ASCII id returns 400 with no row', async () => {
+    const initial = effects.length;
+    const before = await rows();
+    for (const key of [undefined, '', 'a'.repeat(15), 'a'.repeat(65), 'à'.repeat(16), 'a'.repeat(16) + '\n', 'a.b'.repeat(6), 100]) {
+      expect((await call(key)).status).toBe(400);
+    }
+    expect((await call(undefined, { name: 'run_command', args: { program: 'example', cwd: '.' } })).status).toBe(400);
+    expect((await call(undefined, { name: 'fs_delete', args: { path: 'notes.txt' } })).status).toBe(400);
+    expect(await rows()).toHaveLength(before.length);
+    expect(effects).toHaveLength(initial);
+  });
+
+  it('D09 throw after commit then retry still creates one row', async () => {
+    const key = fixedKeys[0]!;
+    const before = (await rows()).length;
+    const lost = async () => {
+      const response = await call(key);
+      expect(response.status).toBe(200);
+      throw new Error('response dropped after commit');
+    };
+    await expect(lost()).rejects.toThrow('response dropped after commit');
+    expect((await call(key)).status).toBe(200);
+    expect(await rows()).toHaveLength(before + 1);
+    expect(effects.filter(v => v.endsWith(key))).toHaveLength(1);
+  });
+
+  it('D09 concurrent retries dispatch at most once', async () => {
+    const key = fixedKeys[1]!;
+    const before = (await rows()).length;
+    await Promise.all([call(key), call(key)]);
+    expect(await rows()).toHaveLength(before + 1);
+    expect(effects.filter(v => v.endsWith(key))).toHaveLength(1);
+  });
+
+  it('D09 cleanup removes only receipts older than 24 hours', async () => {
+    const { mutationReceipts } = await import('../src/db/schema.js');
+    const { pruneReceipts } = await import('../src/mcp/receipts.js');
+    const key = randomUUID();
+    const fresh = randomUUID();
+    await call(key);
+    await call(fresh);
+    await database.db.update(mutationReceipts).set({ createdAt: new Date(Date.now() - 25 * 3600000) })
+      .where(eq(mutationReceipts.actionId, key));
+    await pruneReceipts(database.db);
+    const saved = await database.db.select().from(mutationReceipts);
+    expect(saved.some(row => row.actionId === key)).toBe(false);
+    expect(saved.some(row => row.actionId === fresh)).toBe(true);
+    expect(JSON.stringify(saved)).not.toContain(write.path);
+    expect(JSON.stringify(saved)).not.toContain(write.content);
+  });
+
+  it('D09 an unknown device outcome never triggers another mutation', async () => {
+    const key = randomUUID();
+    await call(key, { lose: true });
+    const retry = await call(key);
+    expect(retry.status).toBe(409);
+    expect(await retry.text()).toContain('E_ACTION_UNKNOWN');
+    expect(effects.filter(v => v.endsWith(key))).toHaveLength(1);
   });
 });

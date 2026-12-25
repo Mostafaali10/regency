@@ -2,6 +2,7 @@ import { buildApp } from './app.js';
 import { createDb } from './db/client.js';
 import { loadConfig } from './lib/config.js';
 import { attachAgentChannel } from './ws/channel.js';
+import { pruneReceipts } from './mcp/receipts.js';
 
 const config = loadConfig();
 
@@ -23,6 +24,15 @@ channel = attachAgentChannel(app.server, { log: app.log, database: database.db }
 
 await app.listen({ port: config.PORT, host: config.HOST });
 
+// A receipt is only useful until the client stops retrying. Sweeping hourly keeps the table at
+// roughly one day of mutating calls without a separate worker to run.
+const receiptSweep = setInterval(() => {
+  void pruneReceipts(database.db).catch((error: unknown) => {
+    app.log.warn({ err: (error as Error).message }, 'could not prune mutation receipts');
+  });
+}, 60 * 60 * 1000);
+receiptSweep.unref();
+
 let shuttingDown = false;
 
 async function shutdown(signal: NodeJS.Signals): Promise<void> {
@@ -34,6 +44,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
 
   // Stop accepting connections, drop agent sockets, then close the pool. A dropped channel
   // fails closed on the device side: results are never replayed.
+  clearInterval(receiptSweep);
   channel?.close();
   await app.close();
   await database.close();

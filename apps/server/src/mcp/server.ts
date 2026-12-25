@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
 import { BETA_TOOLS, getTool } from '@regency/mcp-tools';
+import { receiptFor, reserveMutation, saveReceipt, type MutationClaim } from './receipts.js';
 import { activeGrant, scopesFromGrant } from '../policy/device-grant.js';
 export { scopesFromGrant } from '../policy/device-grant.js';
 import type { Database } from '../db/client.js';
@@ -83,6 +84,14 @@ function idempotencyKey(params: Record<string, unknown>): string | null {
   const meta = params._meta as { idempotencyKey?: unknown } | undefined;
   const key = meta?.idempotencyKey;
   return typeof key === 'string' && key.trim().length > 0 ? key : null;
+}
+
+/** D09: the id a mutating call names, and the only shape one may have. */
+const ACTION_ID = /^[A-Za-z0-9_-]{16,64}$/;
+
+function actionIdOf(params: Record<string, unknown>): string | null {
+  const value = params.action_id;
+  return typeof value === 'string' && ACTION_ID.test(value) ? value : null;
 }
 
 function rpcResult(id: JsonRpcId, result: unknown): Record<string, unknown> {
@@ -378,6 +387,21 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           return json(rpcError(id, -32602, `This token may not call ${name}.`));
         }
 
+        // D09: a mutating call names the action it performs, and names it once. A read may be
+        // repeated freely; a write or a command may not run twice because a response was lost.
+        const mutating = tool.scope !== 'read';
+        const actionId = actionIdOf(params);
+        if (mutating && actionId === null) {
+          return json(
+            rpcError(
+              id,
+              -32602,
+              'A mutating call needs params.action_id: 16 to 64 characters of A-Z, a-z, 0-9, - or _.',
+            ),
+            400,
+          );
+        }
+
         const parsed = tool.input.safeParse(params.arguments ?? {});
         if (!parsed.success) {
           const detail = parsed.error.issues
@@ -400,6 +424,33 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           ip: clientIp(request),
         };
 
+        // The claim is committed before the device hears anything, so a crash on the way back
+        // leaves an unknown outcome rather than permission to run the tool a second time.
+        const claim: MutationClaim | null =
+          mutating && actionId
+            ? {
+                actionId,
+                accountId: caller.accountId,
+                clientId: caller.clientId ?? '',
+                deviceId: caller.deviceId,
+                tool: name,
+                argsHash: argsDigestOf(parsed.data as Record<string, unknown>),
+              }
+            : null;
+
+        if (claim) {
+          const reserved = await reserveMutation(options.database, claim);
+          if (reserved.kind === 'conflict') {
+            return json(rpcError(id, -32602, 'That action id already names a different call.'), 409);
+          }
+          if (reserved.kind === 'unknown') {
+            return json(rpcResult(id, receiptFor(claim.actionId, 'failed', 'E_ACTION_UNKNOWN')), 409);
+          }
+          if (reserved.kind === 'repeat') {
+            return json(rpcResult(id, reserved.receipt));
+          }
+        }
+
         const startedAt = Date.now();
         const toolCallId = await beginToolCall({
           ...trail,
@@ -415,7 +466,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             // A client that retries a call it never heard back on sends the same key, and the
             // device journal refuses a repeated action id, so the retry is refused instead of
             // writing a second time. Without a key there is nothing to deduplicate on.
-            actionId: idempotencyKey(params) ?? randomUUID(),
+            actionId: actionId ?? idempotencyKey(params) ?? randomUUID(),
             // The scopes the credential carried, not the ones the tool would like.
             scopes: [...caller.scopes],
             // So the approval the device raises is stored against this call.
@@ -425,6 +476,13 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           });
 
           const errorCode = answer.ok ? null : (answer.error?.code ?? null);
+          if (claim) {
+            await saveReceipt(
+              options.database,
+              claim,
+              receiptFor(claim.actionId, answer.ok ? 'ok' : 'failed', errorCode),
+            );
+          }
           await finishToolCall({
             ...trail,
             toolCallId,
@@ -449,6 +507,11 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           // The device dropped, timed out, or refused the scope. That is a tool failure the
           // client can act on, not a broken server, so it comes back inside the result.
           const code = (error as { code?: string }).code ?? 'E_INTERNAL';
+          // A refusal the device stated is a known failure. A dropped channel is not: its receipt
+          // stays empty, so the id can never be run a second time.
+          if (claim && (error as { code?: string }).code) {
+            await saveReceipt(options.database, claim, receiptFor(claim.actionId, 'failed', code));
+          }
           await finishToolCall({
             ...trail,
             toolCallId,

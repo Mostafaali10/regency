@@ -196,6 +196,21 @@ function approvalKey(deviceId: string, actionId: string): string {
 export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): AgentChannel {
   const wss = new WebSocketServer({ server, path: CHANNEL_PATH, maxPayload: MAX_MESSAGE_BYTES });
   let unauthenticated = 0;
+  // D09: an inbound nonce is spent once, and its timestamp must be current. Without this a
+  // recorded result could be replayed by anyone who watched the socket.
+  const INBOUND_SKEW_MS = 300_000;
+  const spentNonces = new Map<string, number>();
+  function inboundIsFresh(message: { nonce?: unknown; ts?: unknown }): boolean {
+    const nonce = typeof message.nonce === 'string' ? message.nonce : '';
+    const ts = typeof message.ts === 'string' ? Date.parse(message.ts) : Number.NaN;
+    if (!nonce || !Number.isFinite(ts) || Math.abs(Date.now() - ts) > INBOUND_SKEW_MS) return false;
+    const now = Date.now();
+    for (const [seen, at] of spentNonces) if (now - at > 2 * INBOUND_SKEW_MS) spentNonces.delete(seen);
+    if (spentNonces.has(nonce)) return false;
+    spentNonces.set(nonce, now);
+    return true;
+  }
+
   const pending = new Map<string, PendingRequest>();
   const approvals = new Map<string, RecordedApproval>();
   // The row a prompt is being written to. The device can answer before that write lands, so the
@@ -423,6 +438,11 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             socket.close(4401, 'heartbeat before auth');
             return;
           }
+          if (!inboundIsFresh(message)) {
+            log.warn({ deviceId }, 'heartbeat with a stale or spent nonce, closing');
+            socket.close(4408, 'stale or replayed message');
+            return;
+          }
           missedHeartbeats = 0;
 
           // Revoking closes the socket directly. Suspending the account has no such hook, so the
@@ -526,6 +546,17 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
         case 'response': {
           if (!deviceId) {
             socket.close(4401, 'response before auth');
+            return;
+          }
+
+          if (!inboundIsFresh(message)) {
+            const stale = pending.get(message.id);
+            log.warn({ requestId: message.id }, 'result with a stale or spent nonce, refused');
+            if (stale?.socket === socket) {
+              clearTimeout(stale.timer);
+              pending.delete(message.id);
+              stale.reject(new ProtocolError('E_DEVICE_OFFLINE'));
+            }
             return;
           }
 

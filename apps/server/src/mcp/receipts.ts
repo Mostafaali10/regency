@@ -1,0 +1,115 @@
+import { and, eq, isNull, lt, sql } from 'drizzle-orm';
+import type { Database } from '../db/client.js';
+import { mutationReceipts, toolCalls } from '../db/schema.js';
+
+/** What one mutating call claims: the id it names, and everything it may not be moved between. */
+export type MutationClaim = {
+  actionId: string;
+  accountId: string;
+  clientId: string;
+  deviceId: string;
+  tool: string;
+  argsHash: Buffer;
+};
+
+/**
+ * The answer to a claim.
+ *
+ * `new` is the only one that may run the tool. `repeat` is the receipt the first call earned,
+ * `conflict` is the same id used for a different call, and `unknown` is an id whose first attempt
+ * never reported back: it must never be run again, because the machine may already have acted.
+ */
+export type Reservation =
+  | { kind: 'new' }
+  | { kind: 'repeat'; receipt: unknown }
+  | { kind: 'conflict' }
+  | { kind: 'unknown' };
+
+/** The one line a completed call leaves behind. It holds no tool output, on purpose. */
+export function receiptFor(actionId: string, outcome: 'ok' | 'failed', errorCode?: string | null) {
+  return {
+    content: [
+      {
+        type: 'text',
+        text: JSON.stringify({
+          action_id: actionId,
+          outcome,
+          ...(errorCode ? { error: { code: errorCode } } : {}),
+        }),
+      },
+    ],
+    isError: outcome !== 'ok',
+  };
+}
+
+/** Receipts live for a day: long enough for a retry, short enough to forget. */
+export async function pruneReceipts(db: Database): Promise<void> {
+  await db
+    .delete(mutationReceipts)
+    .where(lt(mutationReceipts.createdAt, sql`now() - interval '24 hours'`));
+}
+
+/**
+ * Claim an action id before anything is dispatched.
+ *
+ * The insert is the lock: two concurrent retries race on the primary key, one wins, and the other
+ * reads the row the winner left. Committing before the socket write is what turns a crash on the
+ * way back into an unknown outcome instead of a second execution.
+ */
+export async function reserveMutation(db: Database, claim: MutationClaim): Promise<Reservation> {
+  return db.transaction(async tx => {
+    const [won] = await tx
+      .insert(mutationReceipts)
+      .values(claim)
+      .onConflictDoNothing()
+      .returning({ actionId: mutationReceipts.actionId });
+
+    if (won) {
+      // A call made before this table existed used the same id as an idempotency key. That row
+      // says nothing about what the machine did, so the id is refused instead of run again.
+      const [legacy] = await tx
+        .select({ id: toolCalls.id })
+        .from(toolCalls)
+        .where(eq(toolCalls.idempotencyKey, claim.actionId))
+        .limit(1);
+      if (legacy) {
+        await tx.delete(mutationReceipts).where(eq(mutationReceipts.actionId, claim.actionId));
+        return { kind: 'conflict' } as const;
+      }
+      return { kind: 'new' } as const;
+    }
+
+    const [row] = await tx
+      .select()
+      .from(mutationReceipts)
+      .where(eq(mutationReceipts.actionId, claim.actionId));
+    if (!row) return { kind: 'conflict' } as const;
+
+    const same =
+      row.accountId === claim.accountId &&
+      row.clientId === claim.clientId &&
+      row.deviceId === claim.deviceId &&
+      row.tool === claim.tool &&
+      Buffer.from(row.argsHash).equals(claim.argsHash);
+    if (!same) return { kind: 'conflict' } as const;
+    if (row.receipt === null) return { kind: 'unknown' } as const;
+    return { kind: 'repeat', receipt: row.receipt } as const;
+  });
+}
+
+/** Record what the call ended as. The first answer wins; a later one changes nothing. */
+export async function saveReceipt(db: Database, claim: MutationClaim, receipt: unknown): Promise<void> {
+  await db
+    .update(mutationReceipts)
+    .set({ receipt })
+    .where(
+      and(
+        eq(mutationReceipts.actionId, claim.actionId),
+        eq(mutationReceipts.accountId, claim.accountId),
+        eq(mutationReceipts.clientId, claim.clientId),
+        eq(mutationReceipts.deviceId, claim.deviceId),
+        eq(mutationReceipts.tool, claim.tool),
+        isNull(mutationReceipts.receipt),
+      ),
+    );
+}
