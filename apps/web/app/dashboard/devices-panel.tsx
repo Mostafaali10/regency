@@ -36,27 +36,7 @@ const SCOPE_LABELS: { scope: string; label: string; hint: string }[] = [
   },
 ];
 
-/**
- * `active` means the person approved this machine. It does not mean the machine is running: only
- * a live WebSocket does, and last_seen is the only evidence of that. Labelling active as
- * "connected" told people a PC was online when it had been shut down for a week.
- */
-function statusLabel(status: string, lastSeen: string | null): string {
-  if (status === "pending") return "waiting for your approval";
-  if (status !== "active") return status;
-  return lastSeen ? "approved" : "approved, never connected";
-}
-
-function lastSeenLabel(value: string | null): string {
-  if (!value) return "never seen";
-  const seen = new Date(value);
-  const minutes = Math.round((Date.now() - seen.getTime()) / 60000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  return seen.toLocaleDateString();
-}
+import { lastSeenLabel, statusLabel } from "./device-status";
 
 /**
  * The device list, fetched from the browser rather than rendered on the server.

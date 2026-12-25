@@ -300,7 +300,22 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
     const id = body.id ?? null;
 
     switch (body.method) {
-      case 'initialize':
+      case 'initialize': {
+        // The spec lets the server answer with the version it speaks and leaves the decision to
+        // the client. What it does not do is tell anyone: a client that asked for another version
+        // and stayed anyway fails on its first tool call, where it reads as a broken tool. This
+        // line is the only place that mismatch is visible for what it is.
+        const requested = (body.params as { protocolVersion?: unknown } | undefined)?.protocolVersion;
+
+        if (typeof requested === 'string' && requested !== SUPPORTED_PROTOCOL_VERSION) {
+          // The handler is given a fetch Request and the Fastify logger separately: the request has
+          // no log of its own here, which the compiler said plainly the first time.
+          options.log?.info(
+            { requested, supported: SUPPORTED_PROTOCOL_VERSION },
+            'client asked for another protocol version',
+          );
+        }
+
         return json(
           rpcResult(id, {
             protocolVersion: SUPPORTED_PROTOCOL_VERSION,
@@ -308,6 +323,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             serverInfo: { name: 'regency', version: '0.1.0' },
           }),
         );
+      }
 
       // A notification: JSON-RPC says no response, and the transport wants 202 with no body.
       case 'notifications/initialized':

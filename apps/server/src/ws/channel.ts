@@ -519,9 +519,58 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
           return;
         }
 
-        case 'cancel':
+        case 'cancel': {
+          // The agent abandoned a call it was running. The caller is told the outcome is unknown
+          // now, instead of waiting out the whole deadline for a result that is never coming.
+          const abandoned = pending.get(message.id);
+
+          if (abandoned && abandoned.deviceId === deviceId) {
+            clearTimeout(abandoned.timer);
+            pending.delete(message.id);
+            abandoned.reject(new ProtocolError('E_CANCELLED'));
+          }
+
+          return;
+        }
+
         case 'revoke': {
-          // TODO(regency): cancel the local call / close the connection and mark the device revoked.
+          // The person unlinked this machine from the agent's own menu. That is a decision, not a
+          // disconnect: the row is marked revoked so the next connection is refused, and the socket
+          // closes now instead of at the next heartbeat.
+          if (!deviceId) {
+            return;
+          }
+
+          const revokedDevice = deviceId;
+
+          void deps.database
+            .update(devices)
+            .set({ status: 'revoked', revokedAt: new Date() })
+            .where(eq(devices.id, revokedDevice))
+            .returning({ accountId: devices.accountId })
+            .then(async (rows) => {
+              const accountId = rows[0]?.accountId;
+
+              if (!accountId) {
+                return;
+              }
+
+              // The person is the one who unlinked it; the agent only carried the message.
+              await deps.database.insert(auditEvents).values({
+                accountId,
+                actor: 'user',
+                action: 'device.revoked_by_agent',
+                subjectType: 'device',
+                subjectId: revokedDevice,
+                ip: request.socket.remoteAddress ?? null,
+                meta: {},
+              });
+            })
+            .catch((error: unknown) => {
+              log.error({ err: error, deviceId: revokedDevice }, 'could not mark the device revoked');
+            });
+
+          socket.close(4403, 'revoked');
           return;
         }
 

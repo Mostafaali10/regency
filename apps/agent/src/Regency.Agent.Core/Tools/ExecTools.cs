@@ -93,7 +93,7 @@ public sealed class ExecTools
     }
 
     /// <summary>How much of each stream is kept. The rest is dropped and reported as truncated.</summary>
-    private const int MaxStreamBytes = 64 * 1024;
+    private const int MaxStreamChars = 64 * 1024;
 
     private static async Task<ExecResult> RunCoreAsync(ExecRequest request, CancellationToken cancellationToken)
     {
@@ -148,8 +148,8 @@ public sealed class ExecTools
             // Already gone; the exit code says what happened.
         }
 
-        var stdout = new CappedBuffer(MaxStreamBytes);
-        var stderr = new CappedBuffer(MaxStreamBytes);
+        var stdout = new CappedBuffer(MaxStreamChars);
+        var stderr = new CappedBuffer(MaxStreamChars);
 
         var readOut = stdout.PumpAsync(process.StandardOutput, cancellationToken);
         var readErr = stderr.PumpAsync(process.StandardError, cancellationToken);
@@ -192,16 +192,21 @@ public sealed class ExecTools
     /// <summary>
     /// Collects a stream up to a cap. A program that prints a gigabyte must not become a gigabyte
     /// on the wire, and must not fill this machine's memory on the way there.
+    ///
+    /// The cap is counted in characters, not bytes, because what is capped is a string: the result
+    /// travels as text, a character costs two bytes in memory, and the transport's own limit is on
+    /// the encoded message rather than on this buffer. Counting UTF-8 bytes here would mean
+    /// measuring every chunk and risking a split character, for a limit nothing downstream needs.
     /// </summary>
     private sealed class CappedBuffer
     {
         private readonly System.Text.StringBuilder _text = new();
-        private readonly int _maxBytes;
+        private readonly int _maxChars;
         private int _written;
 
-        public CappedBuffer(int maxBytes)
+        public CappedBuffer(int maxChars)
         {
-            _maxBytes = maxBytes;
+            _maxChars = maxChars;
         }
 
         public bool Truncated { get; private set; }
@@ -234,7 +239,7 @@ public sealed class ExecTools
                     return;
                 }
 
-                var room = _maxBytes - _written;
+                var room = _maxChars - _written;
 
                 if (room <= 0)
                 {

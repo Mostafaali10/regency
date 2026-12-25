@@ -153,7 +153,9 @@ describe('a client walks the whole OAuth flow and gets a token', () => {
         code_verifier: verifier,
       }).toString(),
     });
-    console.log('TOKEN', token.statusCode, token.body.slice(0, 300));
+    // The body carries an access token. Logging it, even truncated, puts a live credential in a CI
+    // log, and a CI log outlives the run that wrote it.
+    console.log('TOKEN', token.statusCode);
     expect(token.statusCode, token.body.slice(0, 300)).toBe(200);
     const issued = token.json() as { access_token?: string; token_type?: string; refresh_token?: string };
     expect(issued.access_token).toBeTruthy();
