@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { accounts, auditEvents } from '../../db/schema.js';
+import { accounts, auditEvents, toolCalls } from '../../db/schema.js';
 import type { Config } from '../../lib/config.js';
 import type { Auth } from '../../lib/auth.js';
 import { accountForRequest } from '../../lib/session-account.js';
@@ -90,5 +90,74 @@ export const safetyRoutes: FastifyPluginAsync<{
       reason: paused ? reason || null : null,
       since: paused ? now.toISOString() : null,
     };
+  });
+
+  /**
+   * What happened on this account, newest first.
+   *
+   * Two sources, because they answer two different questions: a tool call is "a client asked my
+   * machine for something", and an audit event is "something about the account changed". Merged
+   * into one list and sorted by time so the page reads as a history rather than two tables.
+   *
+   * Both are metadata. A tool call row holds the shape of the arguments, never their values, so
+   * this endpoint cannot become a way to read back what was in a file.
+   */
+  app.get('/api/audit', async (request, reply) => {
+    const account = await whoami(request);
+    if (!account) {
+      return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
+    }
+
+    const asked = Number((request.query as { limit?: string }).limit ?? 50);
+    const limit = Number.isFinite(asked) ? Math.min(Math.max(Math.trunc(asked), 1), 200) : 50;
+
+    const calls = await options.database
+      .select({
+        tool: toolCalls.tool,
+        outcome: toolCalls.outcome,
+        errorCode: toolCalls.errorCode,
+        durationMs: toolCalls.durationMs,
+        decision: toolCalls.decision,
+        createdAt: toolCalls.createdAt,
+      })
+      .from(toolCalls)
+      .where(eq(toolCalls.accountId, account.id))
+      .orderBy(desc(toolCalls.createdAt))
+      .limit(limit);
+
+    const events = await options.database
+      .select({
+        action: auditEvents.action,
+        subjectType: auditEvents.subjectType,
+        meta: auditEvents.meta,
+        createdAt: auditEvents.createdAt,
+      })
+      .from(auditEvents)
+      .where(eq(auditEvents.accountId, account.id))
+      .orderBy(desc(auditEvents.createdAt))
+      .limit(limit);
+
+    const merged = [
+      ...calls.map((call) => ({
+        kind: 'call' as const,
+        at: call.createdAt.toISOString(),
+        tool: call.tool,
+        outcome: call.outcome,
+        errorCode: call.errorCode,
+        durationMs: call.durationMs,
+        decision: call.decision,
+      })),
+      ...events.map((event) => ({
+        kind: 'event' as const,
+        at: event.createdAt.toISOString(),
+        action: event.action,
+        subjectType: event.subjectType,
+        reason: (event.meta as { reason?: string | null } | null)?.reason ?? null,
+      })),
+    ]
+      .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+      .slice(0, limit);
+
+    return { events: merged };
   });
 };

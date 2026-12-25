@@ -1,4 +1,5 @@
 import { DevicesPanel } from './devices-panel';
+import { SafetyPanel } from './safety-panel';
 
 // The session check lives in this route's layout: see layout.tsx.
 export default function DashboardPage() {
@@ -6,6 +7,9 @@ export default function DashboardPage() {
     <main>
       <h1>Your devices</h1>
       <DevicesPanel />
+
+      <h2>Stop switch</h2>
+      <SafetyPanel />
 
       <h2>Get started</h2>
       <ol className="muted">
