@@ -55,7 +55,15 @@ if [[ "$(psql --no-password --tuples-only --no-align --set=ON_ERROR_STOP=1 --dbn
 fi
 
 echo "running infra/scripts/backup.sh"
-BACKUP_DIR="$TMP_DIR/backups" bash infra/scripts/backup.sh
+
+# backup.sh now refuses a local-only dump unless it is asked for, so the drill asks, and proves the
+# refusal first: a default that is only documented is a default nobody has seen work.
+if BACKUP_REMOTE= REQUIRE_OFFBOX=1 BACKUP_DIR="$TMP_DIR/refused" bash infra/scripts/backup.sh >/dev/null 2>&1; then
+  echo "backup.sh passed with REQUIRE_OFFBOX=1 and no remote: it must refuse" >&2
+  exit 67
+fi
+
+REQUIRE_OFFBOX=0 BACKUP_DIR="$TMP_DIR/backups" bash infra/scripts/backup.sh
 
 DUMP_FILE="$(find "$TMP_DIR/backups" -name 'regency-*.dump' -type f | head -n 1)"
 if [[ -z "$DUMP_FILE" || ! -f "$DUMP_FILE" ]]; then
