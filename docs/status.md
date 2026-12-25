@@ -176,8 +176,8 @@ executed).
   the hash, and `pnpm invite --list` prints each address, when it was invited and whether it has
   signed up (`test/invites-e07.test.ts`). Rows invited before the column existed show as
   "invited before addresses were stored" rather than being guessed at.
-- The image still copies the whole workspace. `pnpm deploy --filter @regency/server --prod` in
-  the runtime stage is the fix, and it needs a Docker run to verify before it lands.
+- The server image carries the deploy layout, not the repository: the runtime stage is what `pnpm deploy --filter @regency/server --prod --legacy` produces (46.7 MB measured: dist, production node_modules, no apps, no tests). `pnpm deploy --filter @regency/server --prod` in
+  CI asserts that shape and prints the size, because the development machine has no Docker. The web image still copies the repository; trimming it means Next standalone output, a separate change.
 - Pair codes live in a store chosen by the deployment (`lib/pairing-store.ts`): memory when there is
   one process, Redis when `REDIS_URL` is set, and both are held to the same contract test. A restart
   still costs one sign-in in the memory case. CI runs a redis:7-alpine service and the Redis half of the contract test against it, because
