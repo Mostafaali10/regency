@@ -302,14 +302,8 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
         return { kind: 'limit' as const };
       }
 
-      // The first device is the one the person is sitting at, so it goes live immediately. A
-      // second one waits for approval from the dashboard: passkeys (plan layer 3, P6) are not
-      // built yet, and this is the interim that keeps a stolen session from quietly attaching a
-      // machine of its own.
-      // The rule is no other device on the account, not no active device. Reading it as active
-      // left a hole: with A active and B pending, revoking A made the next device active on the
-      // spot, so the approval step could be skipped by revoking first.
-      const status = existing.length === 0 ? 'active' : 'pending';
+      // A pair code proves possession of the machine, not account approval of its key.
+      const status = 'pending';
       const name = (body.device?.name || body.device?.host || 'Windows PC').slice(0, 100);
 
       const inserted = await tx

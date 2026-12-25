@@ -16,9 +16,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@regency/protocol';
+import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { accounts, devices, invitedEmails } from '../src/db/schema.js';
+import { accounts, auditEvents, devices, invitedEmails } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
 import { resetAllRateLimiters } from '../src/lib/rate-limit.js';
 import { attachAgentChannel } from '../src/ws/channel.js';
@@ -197,6 +198,12 @@ beforeAll(async () => {
   const paired = await pairDevice('a', 'A-Studio-PC');
   deviceA = paired.deviceId;
   keyA = paired.key;
+  const owner = authenticator();
+  await owner.enrol(database.db, accountA);
+  const proof = await owner.confirm(app, cookieA, 'device.add', deviceA);
+  const approval = await app.inject({ method: 'POST', url: '/api/devices/' + deviceA + '/approve',
+    headers: { cookie: cookieA, 'x-regency-step-up': proof } });
+  expect(approval.statusCode, approval.body).toBe(200);
 });
 
 afterAll(async () => {
@@ -207,6 +214,25 @@ afterAll(async () => {
 });
 
 describe('isolation: REST', () => {
+  it('D02 keeps owner notifications and passkeys private across accounts', async () => {
+    await database.db.insert(auditEvents).values({
+      accountId: accountA, actor: 'user', action: 'passkey.added', subjectType: 'account', subjectId: accountA,
+    });
+    const notices = (cookie: string) => app.inject({
+      method: 'GET', url: '/api/passkeys/notifications', headers: { cookie },
+    });
+    expect((await notices(cookieA)).json()).toContainEqual(expect.objectContaining({ action: 'passkey.added' }));
+    expect((await notices(cookieB)).json()).toEqual([]);
+    const keys = await app.inject({ method: 'GET', url: '/api/passkeys', headers: { cookie: cookieA } });
+    const remove = (id: string) => app.inject({
+      method: 'DELETE', url: '/api/passkeys/' + id, headers: { cookie: cookieB },
+    });
+    const foreign = await remove(keys.json()[0].id);
+    const missing = await remove(randomUUID());
+    expect(foreign.statusCode).toBe(404);
+    expect(foreign.body).toBe(missing.body);
+  });
+
   it('never lists another account\'s device', async () => {
     const list = await app.inject({
       method: 'GET',

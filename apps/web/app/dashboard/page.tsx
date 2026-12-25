@@ -17,9 +17,10 @@ export default function DashboardPage() {
 
       <h2>Get started</h2>
       <ol className="muted">
+        <li>Add a passkey here within five minutes of signing in.</li>
         <li>Install the Windows agent on the machine you want to control.</li>
-        <li>Pair it from this account. The confirmation happens on that machine, not here.</li>
-        <li>Connect your AI client once a device is paired.</li>
+        <li>Pair it on the machine, then approve it here with your passkey.</li>
+        <li>Connect your AI client once the device is approved.</li>
       </ol>
 
       <p>

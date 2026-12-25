@@ -5,7 +5,7 @@ import { accounts, auditEvents, toolCalls } from '../../db/schema.js';
 import type { Config } from '../../lib/config.js';
 import type { Auth } from '../../lib/auth.js';
 import { accountForRequest } from '../../lib/session-account.js';
-import { STEP_UP_REQUIRED, takeStepUp } from './passkeys.js';
+import { authorized } from './step-up.js';
 
 /**
  * The stop switch.
@@ -107,45 +107,44 @@ export const safetyRoutes: FastifyPluginAsync<{
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
 
-    if (!(await takeStepUp(options.database, account.id, 'audit.export'))) {
-      return reply.code(428).send(STEP_UP_REQUIRED);
-    }
+    const { calls, events } = await authorized(options.database, account, request, { action: 'audit.export' }, async tx => {
+      const calls = await tx
+        .select({
+          tool: toolCalls.tool,
+          outcome: toolCalls.outcome,
+          errorCode: toolCalls.errorCode,
+          durationMs: toolCalls.durationMs,
+          decision: toolCalls.decision,
+          createdAt: toolCalls.createdAt,
+        })
+        .from(toolCalls)
+        .where(eq(toolCalls.accountId, account.id))
+        .orderBy(desc(toolCalls.createdAt))
+        .limit(5000);
 
-    const calls = await options.database
-      .select({
-        tool: toolCalls.tool,
-        outcome: toolCalls.outcome,
-        errorCode: toolCalls.errorCode,
-        durationMs: toolCalls.durationMs,
-        decision: toolCalls.decision,
-        createdAt: toolCalls.createdAt,
-      })
-      .from(toolCalls)
-      .where(eq(toolCalls.accountId, account.id))
-      .orderBy(desc(toolCalls.createdAt))
-      .limit(5000);
+      const events = await tx
+        .select({
+          action: auditEvents.action,
+          subjectType: auditEvents.subjectType,
+          meta: auditEvents.meta,
+          createdAt: auditEvents.createdAt,
+        })
+        .from(auditEvents)
+        .where(eq(auditEvents.accountId, account.id))
+        .orderBy(desc(auditEvents.createdAt))
+        .limit(5000);
 
-    const events = await options.database
-      .select({
-        action: auditEvents.action,
-        subjectType: auditEvents.subjectType,
-        meta: auditEvents.meta,
-        createdAt: auditEvents.createdAt,
-      })
-      .from(auditEvents)
-      .where(eq(auditEvents.accountId, account.id))
-      .orderBy(desc(auditEvents.createdAt))
-      .limit(5000);
+      await tx.insert(auditEvents).values({
+        accountId: account.id,
+        actor: 'user',
+        action: 'audit.exported',
+        subjectType: 'account',
+        subjectId: account.id,
+        ip: request.ip,
+      });
 
-    await options.database.insert(auditEvents).values({
-      accountId: account.id,
-      actor: 'user',
-      action: 'audit.exported',
-      subjectType: 'account',
-      subjectId: account.id,
-      ip: request.ip,
+      return { calls, events };
     });
-
     reply.header('content-disposition', 'attachment; filename="regency-audit.json"');
     return {
       exported_at: new Date().toISOString(),

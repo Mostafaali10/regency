@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
+import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
 import { accounts, deviceAccounts, devices, invitedEmails, toolCalls } from '../src/db/schema.js';
@@ -93,6 +94,7 @@ async function signedIn(): Promise<{ cookie: string; accountId: string }> {
     email,
   });
 
+  await authenticator().enrol(database.db, account.id);
   return { cookie: cookies, accountId: account.id };
 }
 

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
 import { authOauthConsent } from '../src/db/auth-schema.js';
@@ -74,6 +75,7 @@ let deviceId = '';
 const createdDevices: string[] = [];
 const primaryEmail = 'oauth-flow-' + Date.now() + '@example.test';
 async function addDevice(accountId: string) {
+  await authenticator().enrol(database.db, accountId);
   const [device] = await database.db.insert(devices)
     .values({ accountId, name: 'Test PC', publicKey: randomBytes(32), status: 'active' })
     .returning();

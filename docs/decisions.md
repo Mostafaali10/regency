@@ -31,6 +31,22 @@ Scope: this log covers the Regency **product** only. The personal build is a sep
 | D20 | Chunked transfer (`chunk` / `chunk_ack` in the plan's appendix C) is deferred. A file is read whole or in ranges, and a range is capped at 1 MB. | Build the chunked transport now, before anything needs it | The protocol, the agent, the server and every MCP tool would change for a limit nobody has hit: the largest legitimate call today is a 1 MB read, and the range path already covers bigger files in windows the caller asks for. Deferring is a decision, not an oversight, so it is recorded here and in `docs/status.md`; the trigger to build it is the first real caller who needs more than a 1 MB read in one answer | 2026-12-25 |
 | D21 | The channel authenticates the connection, not each message: the agent signs the server's nonce once, and messages after `auth_ok` are trusted inside that socket. Appendix C asks for a signature on every message. | Sign every message as well | Every call would pay a signature on both sides for one threat: someone who already controls the tunnel or the server process. That party can read the socket's traffic regardless, so per-message signing buys little there and costs latency on the path that has to feel instant. The socket is WSS end to end, the key never leaves the machine, and a replayed `auth` cannot be reused because the nonce is fresh. Recorded rather than left as an unexplained gap between the plan and the code | 2026-12-25 |
 
+## D22 — Mandatory passkeys for beta activation
+
+Owner approved the D01 revision on 2026-12-25. Sign-in allows setup. Beta tool
+access requires an enrolled passkey. Device approval, scope changes, revocation
+and audit export each require a fresh, single-use passkey confirmation even
+when the account has no key. Without a key those actions remain locked.
+Every new pairing starts pending, including the first and any replacement
+after revocation. Approval names the exact pending device and public key.
+
+The first registration requires a verified sign-in within five minutes.
+Additional registrations and removals require their own existing-key confirmation.
+Add a replacement before removing the last key. The dashboard notifies the
+owner of additions and removals. Confirmations expire after two minutes,
+bind the session, action, resource and payload, and are spent in the same
+transaction as the change. This supersedes D17's interim approval mechanism.
+
 ## Change history
 
 - 2026-12-25: added D20 and D21, both deferred on the owner's approval at 14:35 EET: no chunked
@@ -50,7 +66,7 @@ Scope: this log covers the Regency **product** only. The personal build is a sep
 
 - 2026-12-21: added D0c and restated D1, D2, D3 and D7 as product-only decisions. Their earlier wording described a personal build (stdio transport, a configurable model provider with Ollama, a Telegram interface, SQLite) that is no longer part of this repository.
 
-- 2026-12-25: added D22 (owner approved P6 in bulk at 17:07 EET). **The four account actions ask
+- 2026-12-25: original D22, superseded by the owner-approved D01 revision above. **The four account actions ask
   for a passkey once the account has one.** Adding a device, changing a device's scopes, revoking
   it, and exporting the audit trail each call `takeStepUp`, which looks for a confirmation that
   was answered by the account's own passkey in the last two minutes and not yet spent. One

@@ -268,7 +268,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
               return;
             }
 
-            // A second machine waits for approval in the dashboard. It is a real device with a
+            // Every new machine waits for approval in the dashboard. It is a real device with a
             // real key, so it gets its own code: telling it "auth failed" made the agent decide
             // it had been unlinked and stop for good, and the approval that followed never
             // reached a machine that was still listening.

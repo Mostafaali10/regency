@@ -1,8 +1,8 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, exists, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/client.js';
 import { authOauthConsent } from '../db/auth-schema.js';
-import { accounts, deviceAccounts, devices } from '../db/schema.js';
+import { accounts, deviceAccounts, devices, passkeys } from '../db/schema.js';
 import { Scope } from './scopes.js';
 
 export async function activeGrant(database: Database, deviceId: string, clientId?: string) {
@@ -26,6 +26,8 @@ export async function activeGrant(database: Database, deviceId: string, clientId
     .where(and(
       eq(devices.id, deviceId), eq(devices.status, 'active'), isNull(devices.revokedAt),
       eq(accounts.status, 'active'), isNull(accounts.deletedAt),
+      // Pre-D22 devices can already be active. Setup remains available but tools stay locked.
+      exists(database.select({ id: passkeys.id }).from(passkeys).where(eq(passkeys.accountId, accounts.id))),
     )).limit(2);
   // Concurrent consents must not make the choice of permissions depend on row order.
   return rows.length === 1 ? rows[0]! : null;

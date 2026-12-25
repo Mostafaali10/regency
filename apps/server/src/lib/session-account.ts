@@ -118,12 +118,14 @@ export function headersFrom(raw: Record<string, string | string[] | undefined>):
  *
  * One call site, so a route cannot invent its own idea of who is signed in.
  */
+export type SessionAccount = AccountRow & { sessionId: string; signedInAt: Date; verifiedEmail: boolean };
+
 export async function accountForRequest(
   auth: Auth,
   database: Database,
   config: Config,
   rawHeaders: Record<string, string | string[] | undefined>,
-): Promise<AccountRow | null> {
+): Promise<SessionAccount | null> {
   const session = await auth.api.getSession({ headers: headersFrom(rawHeaders) });
 
   if (!session?.user) {
@@ -136,5 +138,6 @@ export async function accountForRequest(
     name: session.user.name,
   });
   return account.status === 'active' && !account.deletedAt && account.authUserId === session.user.id
-    ? account : null;
+    ? { ...account, sessionId: session.session.id, signedInAt: session.session.createdAt,
+        verifiedEmail: session.user.emailVerified } : null;
 }

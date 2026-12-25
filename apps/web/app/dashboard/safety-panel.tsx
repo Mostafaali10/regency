@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { sendWithStepUp } from "./passkey-client";
 import { useRouter } from "next/navigation";
 
 type State = { paused: boolean; reason: string | null; since: string | null };
@@ -25,6 +26,8 @@ type Activity =
 
 /** How a stored action name reads to a person. */
 const ACTION_LABELS: Record<string, string> = {
+  "passkey.added": "A passkey was added",
+  "passkey.removed": "A passkey was removed",
   "account.paused": "You stopped tool calls",
   "account.resumed": "You started tool calls again",
   "device.scopes_changed": "A machine's permissions changed",
@@ -93,6 +96,26 @@ export function SafetyPanel() {
       cancelled = true;
     };
   }, [load]);
+
+  const download = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await sendWithStepUp({ action: "audit.export" }, headers =>
+        fetch("/api/audit/export", { headers, cache: "no-store" }),
+      );
+      if (!response.ok) throw new Error("Export failed.");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = "regency-audit.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch {
+      setError("Could not export activity. Confirm with an enrolled passkey and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const flip = async (paused: boolean) => {
     setBusy(true);
@@ -173,6 +196,10 @@ export function SafetyPanel() {
       {error ? <p className="muted">{error}</p> : null}
 
       <h2>Recent activity</h2>
+      <button type="button" className="button secondary" onClick={() => void download()} disabled={busy}>
+        Export activity
+      </button>
+      <p className="muted">Includes up to 5,000 recent tool calls and 5,000 account events.</p>
       {activity === null ? (
         <p className="muted">Loading…</p>
       ) : activity.length === 0 ? (

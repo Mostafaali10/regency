@@ -64,6 +64,13 @@
       "when": 1798211343087,
       "tag": "0008_amusing_prowler",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798221362551,
+      "tag": "0009_bound_step_ups",
+      "breakpoints": true
     }
   ]
 }

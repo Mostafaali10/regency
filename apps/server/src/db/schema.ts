@@ -339,7 +339,9 @@ export const stepUps = pgTable(
     accountId: uuid('account_id')
       .notNull()
       .references(() => accounts.id, { onDelete: 'cascade' }),
-    /** Which of the four account actions this challenge is for. */
+    /** Old unbound challenges cannot satisfy the new gate. */
+    binding: text('binding'),
+    signerId: uuid('signer_id').references(() => passkeys.id, { onDelete: 'cascade' }),
     action: text('action').notNull(),
     /** base64url challenge handed to the authenticator. */
     challenge: text('challenge').notNull(),

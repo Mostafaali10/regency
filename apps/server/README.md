@@ -20,6 +20,22 @@ Fastify service. Three responsibilities: the REST API the dashboard uses, the lo
 | GET | `/.well-known/oauth-authorization-server` | MCP discovery |
 | POST | `/mcp` | The MCP endpoint itself |
 
+## Beta activation and passkeys
+
+Apply migration `0009_bound_step_ups` before deploying the server and dashboard
+together. After a verified sign-in, add a passkey within five minutes. Pair
+the agent, then approve its pending device in the dashboard. Tool calls on
+existing devices also require the account to have an enrolled passkey.
+Keep a second passkey available before replacing the first.
+
+The dashboard posts the intended action and relevant resource ID, scopes or
+key name to `/api/step-up/options`. It returns the original challenge with the
+assertion to `/api/step-up/verify`, then sends the returned proof in the
+`x-regency-step-up` header on the authorized request. Proofs last two minutes
+and belong to one session. Additional enrolment presents the proof at both
+registration steps and spends it only when the credential is stored.
+The dashboard shows owner notifications from `/api/passkeys/notifications`.
+
 ## Connecting an MCP client
 
 Register and request at least one of `read`, `write` or `execute` during OAuth

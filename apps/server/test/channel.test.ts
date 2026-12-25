@@ -13,13 +13,14 @@ import { eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION, ProtocolError } from '@regency/protocol';
 import { createDb } from '../src/db/client.js';
+import { authenticator } from './authenticator.js';
 import { accounts, deviceAccounts, devices, invitedEmails } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
 import { resetAllRateLimiters } from '../src/lib/rate-limit.js';
 import { attachAgentChannel, type AgentChannel } from '../src/ws/channel.js';
 
 const EMAIL = 'channel@example.test';
-const DEVICE_ID = '99999999-8888-4777-8666-555555555555';
+const DEVICE_ID = randomUUID();
 
 const config = loadConfig({
   NODE_ENV: 'test',
@@ -142,6 +143,7 @@ beforeAll(async () => {
     })
     .onConflictDoNothing();
 
+  await authenticator().enrol(database.db, accountId);
   await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.read'] });
 
   server = createServer();
@@ -152,7 +154,7 @@ beforeAll(async () => {
 afterAll(async () => {
   socket?.close();
   channel?.close();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
   await database.db.delete(accounts).where(eq(accounts.emailHash, emailHash(EMAIL)));
   await database.close();
 });

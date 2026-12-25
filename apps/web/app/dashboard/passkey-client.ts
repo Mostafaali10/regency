@@ -1,71 +1,54 @@
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 
-/** The four actions the server will ask a passkey about. */
-export type StepUpAction = "device.add" | "device.scopes" | "device.revoke" | "audit.export";
+type Intent =
+  | { action: "device.add" | "device.revoke" | "passkey.remove"; resourceId: string }
+  | { action: "device.scopes"; resourceId: string; scopes: string[] }
+  | { action: "passkey.add"; name: string }
+  | { action: "audit.export" };
 
-/**
- * The browser half of a step-up: ask the server for a challenge, let the authenticator sign it,
- * hand the signature back. Nothing here decides anything; the server does, and this only carries
- * the proof that a person was present.
- *
- * Returns false when the account has no passkey yet, which is the server saying the gate is open
- * and there is nothing to confirm with.
- */
-export async function confirmWithPasskey(action: StepUpAction): Promise<boolean> {
-  const options = await fetch("/api/step-up/options", {
+function post(path: string, payload: object, headers: Record<string, string> = {}) {
+  return fetch(path, {
     method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action }),
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(payload),
     cache: "no-store",
   });
+}
 
-  if (options.status === 409) return false;
-  if (!options.ok) throw new Error(String(options.status));
-
+async function confirmation(intent: Intent) {
+  const options = await post("/api/step-up/options", intent);
+  if (options.status === 409) throw new Error("Add a passkey first.");
+  if (!options.ok) throw new Error("Could not start confirmation.");
   const optionsJSON = await options.json();
   const response = await startAuthentication({ optionsJSON });
-
-  const verified = await fetch("/api/step-up/verify", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action, response }),
+  const verified = await post("/api/step-up/verify", {
+    action: intent.action, challenge: optionsJSON.challenge, response,
   });
-
-  return verified.ok;
+  if (!verified.ok) throw new Error("Confirmation failed.");
+  const { proof } = await verified.json();
+  return { "x-regency-step-up": proof as string };
 }
 
-/**
- * Send a request that may come back asking to be confirmed.
- *
- * The caller passes a function rather than a request, because the body has to be built twice: once
- * for the attempt that is refused and once for the retry after the passkey. A 428 is the only
- * status that means "confirm and try again", so anything else is returned as it came.
- */
+// Proofs stay in the initiating request flow. Another tab cannot pick one up.
 export async function sendWithStepUp(
-  action: StepUpAction,
-  send: () => Promise<Response>,
+  intent: Intent,
+  send: (headers: Record<string, string>) => Promise<Response>,
 ): Promise<Response> {
-  const first = await send();
-  if (first.status !== 428) return first;
-
-  const confirmed = await confirmWithPasskey(action);
-  if (!confirmed) return first;
-
-  return send();
+  return send(await confirmation(intent));
 }
 
-/** Enrol this browser's authenticator as a passkey for the account. */
 export async function enrolPasskey(name: string): Promise<void> {
-  const options = await fetch("/api/passkeys/options", { method: "POST", cache: "no-store" });
-  if (!options.ok) throw new Error(String(options.status));
-
+  let headers: Record<string, string> = {};
+  const begin = () => post("/api/passkeys/options", { name }, headers);
+  let options = await begin();
+  if (options.status === 428) {
+    headers = await confirmation({ action: "passkey.add", name });
+    options = await begin();
+  }
+  if (options.status === 403) throw new Error("E_FRESH_SIGN_IN");
+  if (!options.ok) throw new Error("Could not start registration.");
   const optionsJSON = await options.json();
   const response = await startRegistration({ optionsJSON });
-
-  const stored = await fetch("/api/passkeys", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ response, name }),
-  });
-  if (!stored.ok) throw new Error(String(stored.status));
+  const stored = await post("/api/passkeys", { response, name, challenge: optionsJSON.challenge }, headers);
+  if (!stored.ok) throw new Error("Registration failed.");
 }

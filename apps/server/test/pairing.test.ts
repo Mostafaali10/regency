@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@regency/protocol';
+import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
 import { accounts, devices, invitedEmails } from '../src/db/schema.js';
@@ -158,6 +159,7 @@ async function confirmPairing(
   return { deviceId: body.device_id, status: body.status, key };
 }
 
+const passkey = authenticator();
 let sessionCookie = '';
 let accountId = '';
 
@@ -196,6 +198,7 @@ beforeAll(async () => {
     .from(accounts)
     .where(eq(accounts.emailHash, emailHash(ACCOUNT_EMAIL)));
   accountId = rows[0]!.id;
+  await passkey.enrol(database.db, accountId);
 });
 
 afterAll(async () => {
@@ -204,6 +207,16 @@ afterAll(async () => {
   await app.close();
   await database.close();
 });
+
+async function activate(name: string) {
+  const machine = await confirmPairing(name);
+  expect(machine.status).toBe('pending');
+  const proof = await passkey.confirm(app, sessionCookie, 'device.add', machine.deviceId);
+  const approved = await app.inject({ method: 'POST', url: '/api/devices/' + machine.deviceId + '/approve',
+    headers: { cookie: sessionCookie, 'x-regency-step-up': proof } });
+  expect(approved.statusCode, approved.body).toBe(200);
+  return { ...machine, status: approved.json().status };
+}
 
 describe('P2 pairing', () => {
   it('walks the in-app sign-in to a pair code without ever using a session cookie', async () => {
@@ -246,10 +259,12 @@ describe('P2 pairing', () => {
     expect(start.json()).toMatchObject({ code: 'E_BAD_REDIRECT' });
   });
 
-  it('creates an active device for the first machine and lists it for the account', async () => {
+  it('D04 keeps the first device pending, including after the last revocation', async () => {
+    await revokeAllDevices();
+    expect((await confirmPairing('Previous')).status).toBe('pending');
     await revokeAllDevices();
     const first = await confirmPairing('Studio PC');
-    expect(first.status).toBe('active');
+    expect(first.status).toBe('pending');
 
     const list = await app.inject({
       method: 'GET',
@@ -258,17 +273,18 @@ describe('P2 pairing', () => {
     });
     expect(list.statusCode, list.body).toBe(200);
     const rows = list.json() as { id: string; name: string; status: string }[];
-    expect(rows.some((row) => row.id === first.deviceId && row.status === 'active')).toBe(true);
+    expect(rows.some((row) => row.id === first.deviceId && row.status === 'pending')).toBe(true);
   });
 
   it('sets what a machine allows, and refuses a scope it does not know', async () => {
     await revokeAllDevices();
-    const device = await confirmPairing('Scope PC');
+    const device = await activate('Scope PC');
 
     const updated = await app.inject({
       method: 'PUT',
       url: `/api/devices/${device.deviceId}/scopes`,
-      headers: { cookie: sessionCookie },
+      headers: { cookie: sessionCookie,
+        'x-regency-step-up': await passkey.confirm(app, sessionCookie, 'device.scopes', device.deviceId, ['fs.write']) },
       payload: { scopes: ['fs.write'] },
     });
     expect(updated.statusCode, updated.body).toBe(200);
@@ -318,7 +334,7 @@ describe('P2 pairing', () => {
     });
 
     expect(again.statusCode, again.body).toBe(200);
-    expect(again.json()).toMatchObject({ device_id: first.deviceId, status: 'active' });
+    expect(again.json()).toMatchObject({ device_id: first.deviceId, status: 'pending' });
   });
 
   it('cannot confirm the same pair code twice', async () => {
@@ -339,7 +355,7 @@ describe('P2 pairing', () => {
 
   it('holds a second device pending until the dashboard approves it', async () => {
     await revokeAllDevices();
-    const first = await confirmPairing('Studio PC');
+    const first = await activate('Studio PC');
     expect(first.status).toBe('active');
     const second = await confirmPairing('Laptop');
     expect(second.status).toBe('pending');
@@ -347,7 +363,7 @@ describe('P2 pairing', () => {
     const approved = await app.inject({
       method: 'POST',
       url: `/api/devices/${second.deviceId}/approve`,
-      headers: { cookie: sessionCookie },
+      headers: { cookie: sessionCookie, 'x-regency-step-up': await passkey.confirm(app, sessionCookie, 'device.add', second.deviceId) },
     });
     expect(approved.statusCode, approved.body).toBe(200);
     expect(approved.json()).toMatchObject({ status: 'active' });
@@ -385,7 +401,7 @@ describe('P2 pairing', () => {
 describe('P2 approval and suspension rules', () => {
   it('keeps the next device waiting even when the only device left is not active', async () => {
     await revokeAllDevices();
-    const first = await confirmPairing('Desk PC');
+    const first = await activate('Desk PC');
     expect(first.status).toBe('active');
 
     const second = await confirmPairing('Laptop');
@@ -499,7 +515,7 @@ describe('P2 agent channel authentication', () => {
 
   it('closes a socket that talks before it authenticates', async () => {
     await revokeAllDevices();
-    const paired = await confirmPairing('Chatty PC');
+    const paired = await activate('Chatty PC');
 
     const server = createServer();
     const channel = attachAgentChannel(server, { log: app.log, database: database.db });
@@ -521,7 +537,7 @@ describe('P2 agent channel authentication', () => {
 
   it('refuses a device whose account is suspended', async () => {
     await revokeAllDevices();
-    const paired = await confirmPairing('Suspended PC');
+    const paired = await activate('Suspended PC');
 
     const server = createServer();
     const channel = attachAgentChannel(server, { log: app.log, database: database.db });
@@ -544,10 +560,10 @@ describe('P2 agent channel authentication', () => {
   it('tells a device waiting for approval to keep asking, not that it was refused', async () => {
     await revokeAllDevices();
 
-    // The first machine goes live on its own; the second waits for the dashboard. Before this,
+    // The first machine was approved; the second waits for the dashboard. Before this,
     // the waiting machine was closed with 4401, which the agent reads as "you are no longer
     // linked" - so it stopped, and the approval that came later reached nobody.
-    const first = await confirmPairing('First PC');
+    const first = await activate('First PC');
     expect(first.status).toBe('active');
     const second = await confirmPairing('Second PC');
     expect(second.status).toBe('pending');
@@ -565,7 +581,7 @@ describe('P2 agent channel authentication', () => {
       const approved = await app.inject({
         method: 'POST',
         url: `/api/devices/${second.deviceId}/approve`,
-        headers: { cookie: sessionCookie },
+        headers: { cookie: sessionCookie, 'x-regency-step-up': await passkey.confirm(app, sessionCookie, 'device.add', second.deviceId) },
       });
       expect(approved.statusCode, approved.body).toBe(200);
 
@@ -612,7 +628,7 @@ describe('P2 agent channel authentication', () => {
 
   it('replaces an earlier socket for the same device instead of shadowing it', async () => {
     await revokeAllDevices();
-    const paired = await confirmPairing('Two Tabs PC');
+    const paired = await activate('Two Tabs PC');
 
     const server = createServer();
     const channel = attachAgentChannel(server, { log: app.log, database: database.db });
@@ -637,7 +653,7 @@ describe('P2 agent channel authentication', () => {
 
   it('accepts the paired key and refuses a signature from any other key', async () => {
     await revokeAllDevices();
-    const paired = await confirmPairing('Channel PC');
+    const paired = await activate('Channel PC');
     expect(paired.status).toBe('active');
 
     const server = createServer();

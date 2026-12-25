@@ -1,87 +1,153 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { accounts, passkeys, stepUps } from '../src/db/schema.js';
-import { takeStepUp } from '../src/http/routes/passkeys.js';
+import { authSession, authUser } from '../src/db/auth-schema.js';
+import { accounts, devices, deviceAccounts, invitedEmails, stepUps } from '../src/db/schema.js';
 import { hashEmail } from '../src/lib/accounts.js';
+import { loadConfig } from '../src/lib/config.js';
+import { authenticator } from './authenticator.js';
 
-/**
- * The rule behind the four account actions, tested where it lives.
- *
- * The WebAuthn ceremony itself needs a real authenticator and a real browser, so what is proven
- * here is the decision that ceremony feeds: whether this account, right now, has an unused
- * confirmation for this action. That decision is the part a bug would silently open.
- */
-const database = createDb(process.env.DATABASE_URL);
-
-afterAll(async () => {
-  await database.close();
+const config = loadConfig({
+  NODE_ENV: 'test', DATABASE_URL: process.env.DATABASE_URL,
+  SESSION_SECRET: 'step-up-session-secret-0000000000000000',
+  EMAIL_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+  GOOGLE_CLIENT_ID: 'test-client-id', GOOGLE_CLIENT_SECRET: 'test-client-secret',
+  PUBLIC_BASE_URL: 'http://localhost:3000', MCP_BASE_URL: 'http://localhost:3001', LOG_LEVEL: 'silent',
 });
+const database = createDb(config.DATABASE_URL);
+const db = database.db;
+const app = await buildApp(config, { database: db, checkDatabase: database.ping });
+const email = randomUUID() + '@example.test';
+const password = randomUUID();
+const key = authenticator();
+let cookie = '', second = '', accountId = '', active = '', pending = '', userId = '';
 
-async function makeAccount(): Promise<string> {
-  const email =
-    'step-up-' + Date.now() + '-' + Math.random().toString(16).slice(2) + '@example.test';
-  const [row] = await database.db
-    .insert(accounts)
-    .values({ email: 'x', emailHash: hashEmail(email), name: 'Step Up' })
-    .returning({ id: accounts.id });
+async function signIn() {
+  const res = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email, password } });
+  expect(res.statusCode).toBe(200);
+  return res.cookies.map(c => c.name + '=' + c.value).join('; ');
+}
+
+function call(url: string, method: 'GET' | 'PUT' | 'POST' | 'DELETE' = 'POST', payload?: object, proof?: string, session = cookie) {
+  return app.inject({ method, url, payload, headers: { cookie: session, ...(proof ? { 'x-regency-step-up': proof } : {}) } });
+}
+
+async function machine(status: string) {
+  const [row] = await db.insert(devices).values({ accountId, status, name: 'PC', publicKey: randomBytes(32) }).returning();
+  await db.insert(deviceAccounts).values({ accountId, deviceId: row!.id, scope: ['fs.read'] });
   return row!.id;
 }
 
-async function enrol(accountId: string): Promise<void> {
-  await database.db.insert(passkeys).values({
-    accountId,
-    credentialId: 'cred-' + Math.random().toString(16).slice(2),
-    publicKey: 'pk',
-    counter: 0,
-  });
+beforeAll(async () => {
+  await db.insert(invitedEmails).values({ emailHash: hashEmail(email) });
+  const signup = await call('/api/auth/sign-up/email', 'POST', { email, password, name: 'Step Up' });
+  userId = signup.json().user.id;
+  cookie = await signIn();
+  accountId = (await call('/api/me', 'GET')).json().id;
+  active = await machine('active');
+  pending = await machine('pending');
+});
+
+afterAll(async () => {
+  await db.delete(accounts).where(eq(accounts.id, accountId));
+  await app.close();
+  await database.close();
+});
+
+const change = (id: string, scopes: string[], proof?: string, session?: string) =>
+  call('/api/devices/' + id + '/scopes', 'PUT', { scopes }, proof, session);
+
+async function locked() {
+  const responses = [
+    await change(active, ['fs.write']),
+    await call('/api/devices/' + pending + '/approve'),
+    await call('/api/devices/' + active + '/revoke'),
+    await call('/api/audit/export', 'GET'),
+  ];
+  expect(responses.map(r => r.statusCode)).toEqual([428, 428, 428, 428]);
 }
 
-async function confirm(accountId: string, action: string, when: Date): Promise<void> {
-  await database.db.insert(stepUps).values({
-    accountId,
-    action,
-    challenge: 'chal-' + Math.random().toString(16).slice(2),
-    expiresAt: new Date(Date.now() + 60_000),
-    consumedAt: when,
-  });
-}
+describe('passkey lifecycle', () => {
+  it('D01 locks all four actions before enrolment', locked);
 
-describe('the passkey step-up gate', () => {
-  it('opens while the account has no passkey, because there is nothing to confirm with', async () => {
-    const accountId = await makeAccount();
-    expect(await takeStepUp(database.db, accountId, 'device.revoke')).toBe(true);
+  it('D01 keeps older active devices unavailable until enrolment', async () => {
+    const read = await call('/api/devices/' + active + '/read', 'POST', { path: 'notes.txt' });
+    expect(read.statusCode).toBe(404);
   });
 
-  it('closes once a passkey exists and nothing has been confirmed', async () => {
-    const accountId = await makeAccount();
-    await enrol(accountId);
-    expect(await takeStepUp(database.db, accountId, 'device.revoke')).toBe(false);
+  it('D02 rejects an unverified or stale bootstrap, then verifies a real registration', async () => {
+    expect((await call('/api/passkeys/options')).statusCode).toBe(403);
+    await db.update(authUser).set({ emailVerified: true }).where(eq(authUser.id, userId));
+    await db.update(authSession).set({ createdAt: new Date(Date.now() - 600_000) }).where(eq(authSession.userId, userId));
+    expect((await call('/api/passkeys/options')).statusCode).toBe(403);
+    cookie = await signIn();
+    second = await signIn();
+    const { challenge } = (await call('/api/passkeys/options', 'POST', { name: 'first' })).json();
+    const payload = { challenge, response: key.registration(challenge), name: 'first' };
+    expect((await call('/api/passkeys', 'POST', payload, undefined, second)).statusCode).toBe(400);
+    const created = await call('/api/passkeys', 'POST', payload);
+    expect(created.statusCode, created.body).toBe(201);
+    expect((await call('/api/passkeys', 'POST', payload)).statusCode).toBe(400);
   });
 
-  it('opens for a fresh confirmation, and only once', async () => {
-    const accountId = await makeAccount();
-    await enrol(accountId);
-    await confirm(accountId, 'device.revoke', new Date());
+  it('D01 locks all four actions after enrolment without confirmation', locked);
 
-    expect(await takeStepUp(database.db, accountId, 'device.revoke')).toBe(true);
-    // The second call is the point: one fingerprint must not authorise two revocations.
-    expect(await takeStepUp(database.db, accountId, 'device.revoke')).toBe(false);
+  it('D02 requires an existing key, prevents last-key removal and notifies the owner', async () => {
+    const id = (await call('/api/passkeys', 'GET')).json()[0].id;
+    expect((await call('/api/passkeys/' + id, 'DELETE')).statusCode).toBe(409);
+    expect((await call('/api/passkeys/options')).statusCode).toBe(428);
+    const proof = await key.confirm(app, cookie, 'passkey.add', undefined, undefined, 'backup');
+    const options = await call('/api/passkeys/options', 'POST', { name: 'backup' }, proof);
+    expect(options.statusCode, options.body).toBe(200);
+    const { challenge } = options.json();
+    const payload = { name: 'backup', challenge, response: authenticator().registration(challenge) };
+    // Failure after the conditional proof update must roll back that update too.
+    const wrongName = await key.confirm(app, cookie, 'passkey.add', undefined, undefined, 'other');
+    expect((await call('/api/passkeys', 'POST', { ...payload, name: 'other' }, wrongName)).statusCode).toBe(400);
+    const [unused] = await db.select().from(stepUps).where(eq(stepUps.id, wrongName));
+    expect(unused!.usedForAt).toBeNull();
+    expect((await call('/api/passkeys', 'POST', payload, proof)).statusCode).toBe(201);
+    const backup = (await call('/api/passkeys', 'GET')).json().find((k: { id: string }) => k.id !== id);
+    const remove = await key.confirm(app, cookie, 'passkey.remove', backup.id);
+    expect((await call('/api/devices/' + active + '/revoke', 'POST', undefined, remove)).statusCode).toBe(428);
+    expect((await call('/api/passkeys/' + backup.id, 'DELETE', undefined, remove)).statusCode).toBe(200);
+    const notices = await call('/api/passkeys/notifications', 'GET', undefined, undefined, second);
+    expect(notices.json().map((n: { action: string }) => n.action).sort())
+      .toEqual(['passkey.added', 'passkey.added', 'passkey.removed']);
   });
 
-  it('does not let a confirmation for one action pay for another', async () => {
-    const accountId = await makeAccount();
-    await enrol(accountId);
-    await confirm(accountId, 'device.scopes', new Date());
-
-    expect(await takeStepUp(database.db, accountId, 'device.revoke')).toBe(false);
-    expect(await takeStepUp(database.db, accountId, 'device.scopes')).toBe(true);
+  it('D03 binds the session, target, action and payload and spends once under contention', async () => {
+    const other = await machine('active');
+    const proof = await key.confirm(app, cookie, 'device.scopes', active, ['fs.write']);
+    expect(proof).toBeTruthy();
+    expect((await change(other, ['fs.write'], proof)).statusCode).toBe(428);
+    expect((await change(active, ['fs.execute'], proof)).statusCode).toBe(428);
+    expect((await change(active, ['fs.write'], proof, second)).statusCode).toBe(428);
+    expect((await change(randomUUID(), ['fs.write'], proof)).statusCode).toBe(404);
+    const attempts = await Promise.all([change(active, ['fs.write'], proof), change(active, ['fs.write'], proof)]);
+    expect(attempts.map(r => r.statusCode).sort()).toEqual([200, 428]);
+    expect(attempts.find(r => r.statusCode === 200)!.json().scopes).toEqual(['fs.read', 'fs.write']);
   });
 
-  it('refuses a confirmation that is older than the window', async () => {
-    const accountId = await makeAccount();
-    await enrol(accountId);
-    await confirm(accountId, 'audit.export', new Date(Date.now() - 10 * 60 * 1000));
+  it('D03 refuses expired confirmations and permits a single export', async () => {
+    const old = await key.confirm(app, cookie, 'audit.export');
+    await db.update(stepUps).set({ consumedAt: new Date(Date.now() - 600_000) }).where(eq(stepUps.id, old));
+    const download = (proof: string) => call('/api/audit/export', 'GET', undefined, proof);
+    expect((await download(old)).statusCode).toBe(428);
+    const proof = await key.confirm(app, cookie, 'audit.export');
+    expect((await download(proof)).statusCode).toBe(200);
+    expect((await download(proof)).statusCode).toBe(428);
+  });
 
-    expect(await takeStepUp(database.db, accountId, 'audit.export')).toBe(false);
+  it('D04 binds activation to the exact pending device key', async () => {
+    const proof = await key.confirm(app, cookie, 'device.add', pending);
+    await db.update(devices).set({ publicKey: randomBytes(32) }).where(eq(devices.id, pending));
+    const approve = (id: string) => call('/api/devices/' + pending + '/approve', 'POST', undefined, id);
+    expect((await approve(proof)).statusCode).toBe(428);
+    expect((await approve(await key.confirm(app, cookie, 'device.add', pending))).statusCode).toBe(200);
+    const revoke = await key.confirm(app, cookie, 'device.revoke', pending);
+    expect((await call('/api/devices/' + pending + '/revoke', 'POST', undefined, revoke)).statusCode).toBe(200);
   });
 });

@@ -26,8 +26,23 @@ The changes use the existing Better Auth consent and refresh tables.
 | A04 | Dashboard and channel check active accounts and devices. Dispatch rechecks authorization before sending. | `device-read.test.ts`, `dispatch.test.ts` |
 | A05 | Production configuration rejects a test token. Development calls require an active, unpaused account and a read grant. | `mcp.test.ts` |
 
-D01 in batch 2 conflicts with decision D22, and D06 in batch 4 conflicts with D19.
-Both need owner decisions before implementation.
+## Audit batch 2 (local verification only)
+
+The owner approved the D22 change. Migration `0009_bound_step_ups` adds the
+session and intent binding and links a verified proof to its signing passkey.
+Pre-migration challenges and confirmations cannot authorize changes.
+
+| Finding | Behavior | Server acceptance tests |
+|---|---|---|
+| D01 | No tool access or protected actions without enrolment. A replacement must exist before removing the last key. | `step-up.test.ts` |
+| D02 | A verified sign-in within five minutes starts enrolment. Later additions require an existing credential. Owners see persistent dashboard notices for additions and removals. | `step-up.test.ts`, `isolation.test.ts` |
+| D03 | A single-use proof binds the session, action, resource and effective payload. The protected transaction spends it. | `step-up.test.ts` |
+| D04 | All new devices wait for passkey approval of their exact public key. | `pairing.test.ts`, `step-up.test.ts` |
+
+Local tests use a software authenticator and the server's WebAuthn verifier.
+Physical authenticator and browser interaction remain unverified. Notifications
+are in the dashboard only. Recovery without a replacement key is unavailable.
+Batch 4 D06 still needs an owner decision on D19.
 
 ## Components
 
@@ -50,7 +65,7 @@ executed).
 | Account email at rest | implemented | AES-256-GCM with a versioned envelope (`v1:iv:tag:data`), key from `EMAIL_ENCRYPTION_KEY`; a test reads the row back and proves the address is not stored in plain text. Lookups still go through `email_hash`, so encryption cannot break a query. Losing the key makes every stored address unreadable: it belongs with the backups |
 | Invite allowlist CLI | implemented | `pnpm --filter @regency/server invite someone@example.com` inserts the SHA-256 of the normalised address and reports whether it was new. It cannot list who is invited, by design: only hashes are stored |
 | P2 device pairing | implemented | The agent in-app Google sign-in, then a loopback redirect carrying a one-time pair code, then the device public key. No code is ever shown by the site for typing on the machine, and no invitation link exists: the device generates its key and its owner confirms on the device (plan 4.8). The device row, its device_accounts row and its pairing_requests row are written in one transaction that locks the account, so the two-device cap cannot be beaten by two confirmations arriving together. 13 cases in test/pairing.test.ts |
-| P2 device approval and revoke | implemented | The first device goes active; a second waits `pending` until the dashboard approves it, and the account is capped at two. Revoke marks the row and drops the live socket immediately |
+| P2 device approval and revoke | implemented | Each new device stays `pending` until the owner approves it with a passkey. The account is capped at two. Revoke marks the row and drops the live socket immediately |
 | Sign-in rate limit | implemented | 20 sign-in starts per IP per five minutes on the unauthenticated endpoint that makes Google do work. In memory, so it is per process: a shared store is a P6 decision |
 | `TRUST_PROXY` | implemented | Config flag, default false. Behind the compose Caddy it must be true, otherwise every request carries the proxy's address and the rate limit treats the whole internet as one caller |
 | Agent WebSocket channel auth | implemented | A socket has ten seconds to prove a key or it is closed; a heartbeat or any other message before authentication closes it; one live socket per device, with a replacement closing the older one (4409); a response is accepted only from the device the request went to; and a revoke that lands during authentication still ends the socket. Verified with real sockets. |
@@ -80,7 +95,7 @@ executed).
 | `fs_read` ranges | implemented | One call carries at most 1 MiB. A file that fits comes back whole with its sha256 and its total size. A larger one is refused with `E_RANGE_TOO_LARGE` and the total size, so the caller knows to ask for windows; with `offset` it gets up to `max_bytes` from there. Every range carries the whole file's digest and total, not the chunk's, so ranges that reassemble can be proved to be the same file. Two xunit cases: a file over the cap is refused whole and then read back in two ranges that equal the original bytes, and an offset past the end is refused |
 | Dashboard file read | implemented | `POST /api/devices/:id/read` takes the dashboard session, refuses a device the account does not own with 404 and a missing session with 401, checks the machine's grant with the same mapping the MCP path uses, and sends `fs_read` down the same channel and the same tool. The device page has a path box that shows the text, the byte count and how long the round trip took. 3 vitest cases in `test/device-read.test.ts`; the live timing on a real machine has not been measured from the page yet |
 | `get_system_info` | implemented | The fields the catalogue promises: host, OS, architecture, runtime version, agent version, processor count, uptime, free and total disk |
-| Device waiting for approval | implemented | A second machine on the account is closed with 4402 instead of 4401, so the agent keeps asking every 30 seconds and shows "waiting for approval in the dashboard" instead of deciding it was unlinked and stopping. The tray starts the channel after a pending pairing; the test approves the device and then connects it |
+| Device waiting for approval | implemented | A pending machine is closed with 4402 instead of 4401, so the agent keeps asking every 30 seconds and shows "waiting for approval in the dashboard" instead of deciding it was unlinked and stopping. The tray starts the channel after a pending pairing; the test approves the device and then connects it |
 | Agent tool tests | implemented | 70 xunit cases in `apps/agent/tests/Regency.Agent.Tests`, including the approval policy: a write to a path that does not exist is answered by the machine whatever mode it was labelled with, a write that would change an existing file still asks, and a create aimed at an existing path is left to the tool to refuse: the path checks, the journal's concurrency, every approval refusal, a real `cmd.exe` run, the search modes and the listing depth, the cancel paths (a cancelled write leaves the old file exactly as it was, a cancelled delete leaves the file in place, a cancelled run never starts the program), and the journey itself: the real channel client against a real socket, where a write is asked about, approved, run and answered on the request id it arrived on, and a cancel that lands while the window is open closes the window and changes nothing, and a socket that dies mid-approval cancels the call instead of leaving a window standing for it. The same holds for a command that is already running when the socket goes away: the call is cancelled with the channel, and the file the command would have written at the end of its sleep never appears, so no late result can be produced after the caller was told the outcome is unknown |
 | ActionJournal | implemented | Reserve/commit/fail/query with fsync. The reservation creates its file with CreateNew, so a second caller for the same action id is refused instead of overwriting the first. 7 xunit tests, including sixteen concurrent reservations. An action still reserved when the process stopped is marked Unknown on the next start, not Failed: nobody can say whether it ran, and the id is never replayed |
 | `FsTools` path check | implemented | Every path is resolved and checked against the roots before it is opened or created, and a path that leaves them through a link is refused. The check does not stop at the path: reads, writes and the content search re-check the final path of the handle they actually opened (`GetFinalPathNameByHandle`), `fs_list` proves each directory it walks through a handle before reading its names, and a file symlink inside a root is never read through. A write is written beside the target and moved into place, so a cancel cannot leave a truncated file, and a delete moves the file into a quarantine folder instead of destroying it. A call cancelled before it runs changes nothing: the dispatcher checks the token before any changing tool starts |
@@ -113,9 +128,6 @@ executed).
 - Pair codes live in memory for ten minutes (`lib/pairing-codes.ts`). A restart costs one
   sign-in, which is acceptable while one process serves the beta; the plan puts pending pairing
   state in Redis, so this moves there with the rest of P6.
-- A second device is approved from the dashboard rather than by a passkey (D17). Passkeys are
-  layer 3 and land in P6; until then the dashboard approval plus the two-device cap is what
-  stands between a stolen session and an extra machine on the account.
 - ActionJournal records the action id, the state and a tool plus argument fingerprint, but the fingerprint is only stored, not compared: a second call with the same id is refused as a replay, and telling a retry of the same call from a different call reusing the id needs the fingerprint checked rather than recorded.
 - (closed) better-auth used to log `could not seed resources at startup` in the test run. Two
   causes: the plugin's seeding query meeting a pool another test file had closed, and the
@@ -168,9 +180,6 @@ executed).
 - **Activity on the dashboard.** `GET /api/audit` merges tool calls and account events, metadata
   only, and the panel under the device list shows the switch and the last 25 entries. The
   duplicate event per tool call is dropped where the list is built. `6a6dda3`, `39985a8`.
-- **Passkeys and step-up.** `passkeys` and `step_ups` (migration 0007, then 0008 for `used_for_at`).
-  Enrolment, `POST /api/step-up/options`, `POST /api/step-up/verify`, and `takeStepUp` gating the
-  four actions in plan 2.3. D22 records the shape. 5 cases in `test/step-up.test.ts`. `86abe0a`.
-  **Not done:** no dashboard UI yet to enrol a passkey or to prompt for one, so the gate is open in
-  practice until that lands; the ceremony itself has not been run against a real authenticator.
+- **Passkeys and step-up.** The dashboard enrols and removes passkeys and prompts
+  for protected actions. See the Batch 2 verification notes above and decision D22.
 

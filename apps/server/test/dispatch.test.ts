@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@regency/protocol';
+import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
 import { accounts, deviceAccounts, devices, invitedEmails } from '../src/db/schema.js';
@@ -115,6 +116,7 @@ beforeAll(async () => {
     })
     .returning({ id: devices.id });
   deviceId = inserted[0]!.id;
+  await authenticator().enrol(database.db, accountId);
   await database.db.insert(deviceAccounts).values({ accountId, deviceId, scope: ['fs.write'] });
 });
 

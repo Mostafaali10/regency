@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@regency/protocol';
+import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
 import { accounts, approvals, auditEvents, deviceAccounts, devices, invitedEmails, toolCalls } from '../src/db/schema.js';
@@ -246,6 +247,7 @@ beforeAll(async () => {
     })
     .onConflictDoNothing();
 
+  await authenticator().enrol(database.db, accountId);
   await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.write'] });
 
   server = createServer();

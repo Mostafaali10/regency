@@ -27,6 +27,7 @@ function when(iso: string): string {
 export function PasskeyPanel() {
   const router = useRouter();
   const [keys, setKeys] = useState<Passkey[] | null>(null);
+  const [notices, setNotices] = useState<{ id: string; at: string; action: string }[]>([]);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,20 +39,25 @@ export function PasskeyPanel() {
       return null;
     }
     if (!response.ok) throw new Error(String(response.status));
+    const changes = await fetch("/api/passkeys/notifications", { cache: "no-store" });
+    if (changes.ok) setNotices(await changes.json());
     return (await response.json()) as Passkey[];
   }, [router]);
 
   useEffect(() => {
     let cancelled = false;
-    load()
+    const refresh = () => void load()
       .then((list) => {
         if (!cancelled && list) setKeys(list);
       })
       .catch(() => {
         if (!cancelled) setError("Could not load your passkeys. Reload the page to try again.");
       });
+    refresh();
+    window.addEventListener("focus", refresh);
     return () => {
       cancelled = true;
+      window.removeEventListener("focus", refresh);
     };
   }, [load]);
 
@@ -63,8 +69,10 @@ export function PasskeyPanel() {
       setName("");
       const list = await load();
       if (list) setKeys(list);
-    } catch {
-      setError("That passkey was not added. Try again, or use a different device.");
+    } catch (error) {
+      setError(error instanceof Error && error.message === "E_FRESH_SIGN_IN"
+        ? "Sign out and sign in again with your verified account to add your first passkey."
+        : "That passkey was not added. Try again, or use a different device.");
     } finally {
       setBusy(false);
     }
@@ -74,8 +82,8 @@ export function PasskeyPanel() {
     setBusy(true);
     setError(null);
     try {
-      const response = await sendWithStepUp("device.revoke", () =>
-        fetch(`/api/passkeys/${id}`, { method: "DELETE" }),
+      const response = await sendWithStepUp({ action: "passkey.remove", resourceId: id }, headers =>
+        fetch(`/api/passkeys/${id}`, { method: "DELETE", headers }),
       );
       if (!response.ok) throw new Error(String(response.status));
       const list = await load();
@@ -94,9 +102,8 @@ export function PasskeyPanel() {
   return (
     <div className="panel">
       <p>
-        A passkey is what a stolen session cannot fake. Once you add one, these four actions ask
-        for it: adding a machine, changing what a machine allows, revoking one, and exporting the
-        audit trail.
+        Use a passkey to approve devices, change permissions, revoke access and export activity.
+        Add a replacement before removing your last passkey.
       </p>
 
       {keys && keys.length > 0 ? (
@@ -112,7 +119,7 @@ export function PasskeyPanel() {
               <button
                 type="button"
                 className="button secondary"
-                disabled={busy}
+                disabled={busy || keys.length === 1}
                 onClick={() => void remove(key.id)}
               >
                 Remove
@@ -122,7 +129,7 @@ export function PasskeyPanel() {
         </ul>
       ) : (
         <p className="muted">
-          No passkey yet. Until you add one, the four actions need only a sign-in.
+          Tool access is locked. Add your first passkey within five minutes of a verified sign-in.
         </p>
       )}
 
@@ -142,6 +149,20 @@ export function PasskeyPanel() {
         </button>
       </p>
 
+      {notices.length > 0 && (
+        <section aria-live="polite">
+          <h3>Passkey notifications</h3>
+          <p>If you don’t recognize a change, stop tool calls and contact the administrator.</p>
+          <ul className="activity">
+            {notices.map(notice => (
+              <li key={notice.id}>
+                {notice.action === "passkey.added" ? "Passkey added" : "Passkey removed"}
+                {" · "}{new Date(notice.at).toLocaleString()}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {error ? <p className="muted">{error}</p> : null}
     </div>
   );

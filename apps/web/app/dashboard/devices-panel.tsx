@@ -83,8 +83,8 @@ export function DevicesPanel() {
       setBusy(id);
       try {
         const stepUp = action === "approve" ? "device.add" : "device.revoke";
-        const response = await sendWithStepUp(stepUp, () =>
-          fetch(`/api/devices/${id}/${action}`, { method: "POST" }),
+        const response = await sendWithStepUp({ action: stepUp, resourceId: id }, headers =>
+          fetch(`/api/devices/${id}/${action}`, { method: "POST", headers }),
         );
         if (!response.ok) {
           throw new Error(String(response.status));
@@ -104,10 +104,10 @@ export function DevicesPanel() {
     async (id: string, scopes: string[]) => {
       setBusy(id);
       try {
-        const response = await sendWithStepUp("device.scopes", () =>
+        const response = await sendWithStepUp({ action: "device.scopes", resourceId: id, scopes }, headers =>
           fetch(`/api/devices/${id}/scopes`, {
             method: "PUT",
-            headers: { "content-type": "application/json" },
+            headers: { ...headers, "content-type": "application/json" },
             body: JSON.stringify({ scopes }),
           }),
         );
@@ -139,7 +139,7 @@ export function DevicesPanel() {
         </p>
         <p className="muted">
           Install the Windows agent on the machine you want to control, sign in there, and confirm
-          the pairing on that machine. It appears here once it pairs.
+          the pairing on that machine. Then approve it here with your passkey.
         </p>
       </div>
     );
@@ -171,7 +171,7 @@ export function DevicesPanel() {
                   <input
                     type="checkbox"
                     checked={on || implied}
-                    disabled={busy === device.id || implied}
+                    disabled={device.status !== "active" || busy === device.id || implied}
                     onChange={() => {
                       const next = on
                         ? device.scopes.filter((entry) => entry !== scope)
