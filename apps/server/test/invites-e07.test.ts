@@ -4,10 +4,13 @@ import { eq } from 'drizzle-orm';
 import { createDb } from '../src/db/client.js';
 import { accounts, invitedEmails } from '../src/db/schema.js';
 import { hashEmail } from '../src/lib/accounts.js';
+import type { KeyRing } from '../src/lib/field-crypto.js';
 import { inviteEmail, listInvites } from '../src/lib/invites.js';
 import { loadConfig } from '../src/lib/config.js';
 
 const KEY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+const OTHER = 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=';
+const RING: KeyRing = { current: { id: 'k1', key: KEY }, previous: [{ id: 'k2', key: OTHER }] };
 const config = loadConfig({
   NODE_ENV: 'test',
   DATABASE_URL: process.env.DATABASE_URL,
@@ -29,10 +32,10 @@ describe('E07: the invite list can be read back', () => {
   it('stores the address encrypted, answers the list, and says who has signed up', async () => {
     const email = 'invite-' + Date.now() + '@example.test';
 
-    expect(await inviteEmail(database.db, email, KEY)).toBe('invited');
-    expect(await inviteEmail(database.db, email.toUpperCase(), KEY)).toBe('already');
+    expect(await inviteEmail(database.db, email, RING)).toBe('invited');
+    expect(await inviteEmail(database.db, email.toUpperCase(), RING)).toBe('already');
 
-    const before = await listInvites(database.db, KEY);
+    const before = await listInvites(database.db, RING);
     const row = before.find(entry => entry.email === email);
     expect(row, 'the invited address is not listed').toBeTruthy();
     expect(row!.signedUp).toBe(false);
@@ -51,12 +54,12 @@ describe('E07: the invite list can be read back', () => {
       name: 'Invited Person',
       status: 'active',
     });
-    const after = await listInvites(database.db, KEY);
+    const after = await listInvites(database.db, RING);
     expect(after.find(entry => entry.email === email)!.signedUp).toBe(true);
 
     const legacy = 'legacy-' + Date.now() + '@example.test';
     await database.db.insert(invitedEmails).values({ emailHash: hashEmail(legacy) }).onConflictDoNothing();
-    const withLegacy = await listInvites(database.db, KEY);
+    const withLegacy = await listInvites(database.db, RING);
     expect(withLegacy.some(entry => entry.email === null)).toBe(true);
   });
 });

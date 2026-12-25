@@ -1,7 +1,7 @@
 import { desc, eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { accounts, invitedEmails } from '../db/schema.js';
-import { decryptField, encryptField } from './field-crypto.js';
+import { decryptField, encryptField, type KeyRing } from './field-crypto.js';
 import { hashEmail } from './accounts.js';
 
 /**
@@ -20,21 +20,21 @@ export type InviteRow = {
 export async function inviteEmail(
   database: Database,
   email: string,
-  keyBase64: string,
+  ring: KeyRing,
 ): Promise<'invited' | 'already'> {
   const normalised = email.trim().toLowerCase();
   const inserted = await database
     .insert(invitedEmails)
     .values({
       emailHash: hashEmail(normalised),
-      emailEncrypted: encryptField(normalised, keyBase64),
+      emailEncrypted: encryptField(normalised, ring),
     })
     .onConflictDoNothing()
     .returning({ emailHash: invitedEmails.emailHash });
   return inserted.length === 1 ? 'invited' : 'already';
 }
 
-export async function listInvites(database: Database, keyBase64: string): Promise<InviteRow[]> {
+export async function listInvites(database: Database, ring: KeyRing): Promise<InviteRow[]> {
   const rows = await database
     .select({
       emailEncrypted: invitedEmails.emailEncrypted,
@@ -47,7 +47,7 @@ export async function listInvites(database: Database, keyBase64: string): Promis
   return rows.map(row => ({
     // A row invited before addresses were stored has no address to show, and guessing is worse
     // than saying so.
-    email: row.emailEncrypted ? decryptField(row.emailEncrypted, keyBase64) : null,
+    email: row.emailEncrypted ? decryptField(row.emailEncrypted, ring) : null,
     invitedAt: row.invitedAt.toISOString(),
     signedUp: row.accountId !== null,
   }));

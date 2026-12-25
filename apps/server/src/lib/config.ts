@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { FieldKey, KeyRing } from './field-crypto.js';
 
 /** Version reported by /api/health. Bumped with the package. */
 export const SERVER_VERSION = '0.1.0';
@@ -19,6 +20,13 @@ const EnvSchema = z.object({
     .refine((value) => Buffer.from(value, 'base64').length === 32, {
       message: 'EMAIL_ENCRYPTION_KEY must be 32 bytes, base64 encoded',
     }),
+  /**
+   * Which key seals new writes. Changing it starts a rotation: the old key stays in
+   * EMAIL_ENCRYPTION_KEYS so stored rows still open, and the sweep re-seals them.
+   */
+  EMAIL_ENCRYPTION_KEY_ID: z.string().min(1).max(32).default('k1'),
+  /** Previous keys that may still open a stored value, as comma-separated id:base64 pairs. */
+  EMAIL_ENCRYPTION_KEYS: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().min(1),
   GOOGLE_CLIENT_SECRET: z.string().min(1),
   PUBLIC_BASE_URL: z.string().url(),
@@ -61,7 +69,7 @@ const EnvSchema = z.object({
     ),
 });
 
-export type Config = z.infer<typeof EnvSchema> & { version: string };
+export type Config = z.infer<typeof EnvSchema> & { version: string; keyRing: KeyRing };
 
 let envFileLoaded = false;
 
@@ -103,5 +111,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (parsed.data.NODE_ENV === 'production' && parsed.data.MCP_TEST_TOKEN) {
     throw new Error('invalid environment: MCP_TEST_TOKEN is forbidden in production');
   }
-  return { ...parsed.data, version: SERVER_VERSION };
+  const previous: FieldKey[] = (parsed.data.EMAIL_ENCRYPTION_KEYS ?? '')
+    .split(',')
+    .map((pair) => pair.trim())
+    .filter((pair) => pair.length > 0)
+    .map((pair) => {
+      const at = pair.indexOf(':');
+      if (at <= 0) {
+        throw new Error('invalid environment: EMAIL_ENCRYPTION_KEYS must be id:base64 pairs');
+      }
+      const key = pair.slice(at + 1);
+      if (Buffer.from(key, 'base64').length !== 32) {
+        throw new Error('invalid environment: every EMAIL_ENCRYPTION_KEYS entry must be 32 bytes, base64');
+      }
+      return { id: pair.slice(0, at), key };
+    });
+  const keyRing: KeyRing = {
+    current: { id: parsed.data.EMAIL_ENCRYPTION_KEY_ID, key: parsed.data.EMAIL_ENCRYPTION_KEY },
+    previous,
+  };
+  return { ...parsed.data, version: SERVER_VERSION, keyRing };
 }

@@ -106,7 +106,7 @@ export async function resolveAccount(
           // status is deliberately not here: signing in must never lift a suspension or a
           // disablement. The check below refuses instead.
           googleSub: identity.sub,
-          email: encryptField(normalizedEmail, config.EMAIL_ENCRYPTION_KEY),
+          email: encryptField(normalizedEmail, config.keyRing),
           name: identity.name,
         })
         .where(eq(accounts.id, existing.id))
@@ -116,7 +116,7 @@ export async function resolveAccount(
         .insert(accounts)
         .values({
           googleSub: identity.sub,
-          email: encryptField(normalizedEmail, config.EMAIL_ENCRYPTION_KEY),
+          email: encryptField(normalizedEmail, config.keyRing),
           emailHash,
           name: identity.name,
           status: 'active',

@@ -1,64 +1,98 @@
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { accounts } from '../db/schema.js';
-import { decryptField, encryptField } from './field-crypto.js';
+import { accounts, invitedEmails } from '../db/schema.js';
+import { decryptField, encryptField, envelopeKeyId, type KeyRing } from './field-crypto.js';
 
-export type RotationResult = { rotated: number; verified: number };
+export type SweepResult = { scanned: number; rotated: number; remaining: number; skipped: number };
+
+/** A stored value that is actually an envelope. A plain row is reported, never guessed at. */
+const isSealed = (value: string) => value.startsWith('v1:') || value.startsWith('v2:');
 
 /**
- * Re-encrypts every stored account email from one key to another, in one transaction.
+ * Re-seals stored addresses under the current key, a batch at a time.
  *
- * This exists because EMAIL_ENCRYPTION_KEY cannot simply be swapped: `accounts.email` is
- * ciphertext under the old key, and a new key without this pass makes every stored address
- * unreadable with no way back. Lookups still work (they go through email_hash), which is exactly
- * what makes the damage quiet: sign-in keeps working while every address reads as garbage.
+ * Rotation is gradual on purpose. Adding a key to the ring and making it current changes what new
+ * writes use while every old row still decrypts, so this sweep can run at any pace and be stopped
+ * and restarted. The alternative, one transaction over every row, is a single failure away from
+ * leaving addresses sealed under a key nobody kept.
  *
- * The verification pass is inside the same transaction on purpose. A row that does not decrypt
- * with the new key rolls the whole thing back, and the old key is still the right one.
+ * Each row is read back after it is rewritten, so a row that does not open with the new key stops
+ * the sweep with the batch intact rather than being counted as done.
  */
-export async function rotateEmailKey(
+export async function sweepFieldKeys(
   database: Database,
-  oldKey: string,
-  newKey: string,
-): Promise<RotationResult> {
-  if (oldKey === newKey) {
-    throw new Error('the new key is the key that is already in use');
+  ring: KeyRing,
+  options: { batchSize?: number; maxBatches?: number } = {},
+): Promise<SweepResult> {
+  const batchSize = options.batchSize ?? 200;
+  const maxBatches = options.maxBatches ?? Number.POSITIVE_INFINITY;
+  let scanned = 0;
+  let rotated = 0;
+  let skipped = 0;
+  let batches = 0;
+
+  for (;;) {
+    if (batches >= maxBatches) break;
+    batches += 1;
+    let touchedThisBatch = 0;
+
+    const accountRows = await database
+      .select({ id: accounts.id, email: accounts.email })
+      .from(accounts)
+      .limit(batchSize);
+    for (const row of accountRows) {
+      scanned += 1;
+      if (!isSealed(row.email)) {
+        skipped += 1;
+        continue;
+      }
+      if (envelopeKeyId(row.email) === ring.current.id) continue;
+      const plaintext = decryptField(row.email, ring);
+      const resealed = encryptField(plaintext, ring);
+      if (decryptField(resealed, ring) !== plaintext) {
+        throw new Error(`account ${row.id} did not read back after re-sealing; sweep stopped`);
+      }
+      await database.update(accounts).set({ email: resealed }).where(eq(accounts.id, row.id));
+      rotated += 1;
+      touchedThisBatch += 1;
+    }
+
+    const inviteRows = await database
+      .select({ emailHash: invitedEmails.emailHash, emailEncrypted: invitedEmails.emailEncrypted })
+      .from(invitedEmails)
+      .limit(batchSize);
+    for (const row of inviteRows) {
+      if (!row.emailEncrypted) continue;
+      scanned += 1;
+      if (!isSealed(row.emailEncrypted)) {
+        skipped += 1;
+        continue;
+      }
+      if (envelopeKeyId(row.emailEncrypted) === ring.current.id) continue;
+      const plaintext = decryptField(row.emailEncrypted, ring);
+      const resealed = encryptField(plaintext, ring);
+      if (decryptField(resealed, ring) !== plaintext) {
+        throw new Error(`invite ${row.emailHash} did not read back after re-sealing; sweep stopped`);
+      }
+      await database
+        .update(invitedEmails)
+        .set({ emailEncrypted: resealed })
+        .where(eq(invitedEmails.emailHash, row.emailHash));
+      rotated += 1;
+      touchedThisBatch += 1;
+    }
+
+    if (touchedThisBatch === 0) break;
   }
 
-  return database.transaction(async (tx) => {
-    const rows = await tx.select({ id: accounts.id, email: accounts.email }).from(accounts);
+  const stale = (value: string) => isSealed(value) && envelopeKeyId(value) !== ring.current.id;
+  const remainingAccounts = await database.select({ email: accounts.email }).from(accounts);
+  const remainingInvites = await database
+    .select({ emailEncrypted: invitedEmails.emailEncrypted })
+    .from(invitedEmails);
+  const remaining =
+    remainingAccounts.filter(row => stale(row.email)).length +
+    remainingInvites.filter(row => row.emailEncrypted !== null && stale(row.emailEncrypted)).length;
 
-    for (const row of rows) {
-      let plaintext: string;
-      try {
-        plaintext = decryptField(row.email, oldKey);
-      } catch {
-        // Better to stop with the transaction intact than to re-encrypt half a table.
-        throw new Error(`account ${row.id} does not decrypt with the old key; nothing was changed`);
-      }
-
-      await tx
-        .update(accounts)
-        .set({ email: encryptField(plaintext, newKey) })
-        .where(eq(accounts.id, row.id));
-    }
-
-    // Read every row back with the new key before this commits.
-    const after = await tx.select({ id: accounts.id, email: accounts.email }).from(accounts);
-
-    for (const row of after) {
-      let plaintext: string;
-      try {
-        plaintext = decryptField(row.email, newKey);
-      } catch {
-        throw new Error(`account ${row.id} does not read back with the new key; nothing was changed`);
-      }
-
-      if (plaintext.length === 0) {
-        throw new Error(`account ${row.id} read back empty; nothing was changed`);
-      }
-    }
-
-    return { rotated: rows.length, verified: after.length };
-  });
+  return { scanned, rotated, remaining, skipped };
 }

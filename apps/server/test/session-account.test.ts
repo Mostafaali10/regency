@@ -40,7 +40,7 @@ describe('the account behind a better-auth user', () => {
     expect(created.emailHash).toBe(hashEmail(email));
     // The address is stored as ciphertext, never as the address itself.
     expect(created.email).not.toContain(email);
-    expect(created.email.startsWith('v1:')).toBe(true);
+    expect(created.email.startsWith('v2:k1:')).toBe(true);
 
     const again = await accountForUser(database.db, config, { id: authUserId, email, name: 'Someone' });
     expect(again.id).toBe(created.id);
