@@ -188,10 +188,13 @@ executed).
   succeeded, `denied` on `E_APPROVAL_REQUIRED`. The `approvals` row is the record of what the
   person actually answered. A call that times out while a prompt is open leaves `decision` at
   `requested` and its approval row unconsumed.
-- A token that names no tool scope gets the machine's grant, because every OAuth client registers
-  with `openid profile email` and nothing else, so a read floor made writing impossible for any
-  connector. What stands between a client and a change is the local approval on the machine, not
-  the token. Per-connector grants (this client may write, that one may not) are the follow-up.
+- A client that registers without naming scopes now registers with `read write execute` as
+  well, because a connector that asked for the defaults got a token with no tool scope and was
+  refused at every call (A01, `oauth-default-scopes.test.ts`). What a token may actually do is
+  still the intersection of what it asked for, what the person consented to on a named device, and
+  that device's grant, and every mutating call still stops at a local approval. Per-connector
+  grants (this client may write, that one may not) are still the follow-up, and E06 is the
+  question of what the consent screen may promise before they exist.
 - The device grant has an API but no switch on the dashboard page yet: the page still lists
   machines without the three permissions beside them.
 - `InteractiveSession` was measured on a locked machine on 2026-12-24 by running the agent's own code from a probe project: with LogonUI in the session it answered false, and the channel refuses with `E_NO_INTERACTIVE_SESSION`. The same measurement is why the check is what it is: `OpenInputDesktop` kept returning the session's `Default` desktop while the machine was locked, so the input desktop alone would have opened a prompt nobody could see. The lock-screen process is the signal that actually changes.
@@ -232,3 +235,35 @@ executed).
 - **Passkeys and step-up.** The dashboard enrols and removes passkeys and prompts
   for protected actions. See the Batch 2 verification notes above and decision D22.
 
+
+
+## The audit findings, and where each one closed (2026-12-25)
+
+Every row names the commit and the test that holds it. A row with no test is not closed.
+
+| Finding | Commit | Test |
+| --- | --- | --- |
+| E01, E04 (CI) | b44130e | `tests/ci/audit.test.mjs` |
+| A01-A05 | 204276d | `test/oauth-round-trip.test.ts` |
+| A01 (registration default) | 4d63431 | `test/oauth-default-scopes.test.ts` |
+| D01-D04 | 5f88d3c | `test/step-up.test.ts` |
+| D05, D10 | 4c55105 | `test/channel.test.ts` |
+| D06-D08 | 3f1dfc8 | `Regency.Agent.Tests/FilesystemBoundaryTests.cs` |
+| D09 | acc6009 | `test/audit.test.ts` (D09), `test/channel.test.ts` (inbound nonce) |
+| B02 | f3d9280 | `test/revoke-all-b02.test.ts` |
+| C04 | c03b8ed | `test/restore-c04.test.ts` |
+| C02 | 47e5907 | `test/logs-c02.test.ts` |
+| E02 | 57eb2f8 | `test/audit-precondition-e02.test.ts` |
+| E03 | a18dab0 | `test/audit-export-e03.test.ts` |
+| E04 (two accounts, route gate) | 9f104fb | `test/two-accounts-e04.test.ts`, `test/route-inventory-e04.test.ts` |
+| E06 | open | the consent screen still promises per-client revocation; the owner decides whether to build it or change the promise |
+
+Still deferred, with the reason each one is deferred:
+
+- **The Windows VM drill for D06-D08.** The acceptance tests for reparse points, junctions and
+  concurrent renames need a disposable Windows machine. There is none on the development machine:
+  Windows Sandbox is not enabled (no hypervisor) and VMware has no guest registered. The local
+  checks pass; the VM verification is recorded as pending, not as passed.
+- **Code signing.** The installer and the agent are unsigned. That is a certificate the owner has
+  to buy, and until it exists every other machine shows an unknown publisher.
+- **The privileged broker and the install half of auto-update.** Both are P7.
