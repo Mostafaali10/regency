@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import type { Database } from './db/client.js';
@@ -35,6 +36,8 @@ export type AppDependencies = {
    * itself because the channel needs app.server, which only exists after buildApp returns.
    */
   getChannel?: () => AgentChannel | null;
+  /** Where log lines go. Tests pass a stream so they can read what was written. */
+  logStream?: NodeJS.WritableStream;
 };
 
 export async function buildApp(
@@ -42,9 +45,16 @@ export async function buildApp(
   dependencies: AppDependencies,
 ): Promise<FastifyInstance> {
   const app = Fastify({
-    // Logs carry method, path, status and timing. Never a request body: bodies can carry
-    // file content, and nothing from a user's machine belongs in a log.
-    logger: { level: config.LOG_LEVEL },
+    // Logs carry method, route, status and timing. Never a request body, and never a URL: an
+    // OAuth callback carries its code in the query string, and a query string is not ours to keep.
+    logger: {
+      level: config.LOG_LEVEL,
+      ...(dependencies.logStream === undefined ? {} : { stream: dependencies.logStream }),
+    },
+    // Fastify's own request logging writes req.url, query string and all. One line of our own
+    // says the same thing without it.
+    disableRequestLogging: true,
+    genReqId: () => randomUUID(),
     // Behind Caddy every connection comes from the proxy. Without this, request.ip is the
     // proxy's address and the rate limit would treat the whole internet as one caller.
     trustProxy: config.TRUST_PROXY,
@@ -101,7 +111,9 @@ export async function buildApp(
   app.setErrorHandler((error: FastifyError, request, reply) => {
     const status = error.statusCode ?? 500;
     if (status >= 500) {
-      request.log.error({ err: error }, 'unhandled error');
+      // C02: the message of an unexpected error can carry SQL parameters. The code and the
+      // name are ours; the rest stays out of the log.
+      request.log.error({ reqId: request.id, code: error.code, name: error.name }, 'unhandled error');
       return reply.code(500).send({
         code: 'E_INTERNAL',
         message: 'Something went wrong on our side.',
@@ -111,6 +123,21 @@ export async function buildApp(
       code: error.code ?? 'E_BAD_REQUEST',
       message: error.message,
     });
+  });
+
+  // One line per request, built from fields we chose: the route template rather than the URL,
+  // our own request id rather than the caller's query, a status rather than a message.
+  app.addHook('onResponse', (request, reply) => {
+    request.log.info(
+      {
+        reqId: request.id,
+        method: request.method,
+        route: request.routeOptions.url ?? 'unmatched',
+        status: reply.statusCode,
+        ms: Math.round(reply.elapsedTime),
+      },
+      'request',
+    );
   });
 
   await app.register(healthRoutes, { checkDatabase: dependencies.checkDatabase });
