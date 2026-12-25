@@ -137,6 +137,9 @@ export const safetyRoutes: FastifyPluginAsync<{
       .orderBy(desc(auditEvents.createdAt))
       .limit(limit);
 
+    // A tool call appears twice in these tables: once as the call itself and once as the audit
+    // event that recorded it. The call row carries more, so the duplicate event is dropped here
+    // rather than left for the reader to notice.
     const merged = [
       ...calls.map((call) => ({
         kind: 'call' as const,
@@ -147,7 +150,7 @@ export const safetyRoutes: FastifyPluginAsync<{
         durationMs: call.durationMs,
         decision: call.decision,
       })),
-      ...events.map((event) => ({
+      ...events.filter((event) => !event.action.startsWith('tool.')).map((event) => ({
         kind: 'event' as const,
         at: event.createdAt.toISOString(),
         action: event.action,

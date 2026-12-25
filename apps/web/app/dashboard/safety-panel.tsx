@@ -27,11 +27,14 @@ type Activity =
 const ACTION_LABELS: Record<string, string> = {
   "account.paused": "You stopped tool calls",
   "account.resumed": "You started tool calls again",
+  "device.scopes_changed": "A machine's permissions changed",
+  "approval.requested": "A machine asked for approval",
+  "approval.approved": "You approved it",
+  "approval.denied": "You refused it",
 };
 
 function when(iso: string): string {
-  const at = new Date(iso);
-  return at.toLocaleString(undefined, {
+  return new Date(iso).toLocaleString(undefined, {
     day: "numeric",
     month: "short",
     hour: "2-digit",
@@ -43,8 +46,8 @@ function when(iso: string): string {
  * The stop switch and the history behind it.
  *
  * The switch is the one control on this page that a person reaches for in a hurry, so it is a
- * single button with a reason field, and the state it is in is stated in words rather than shown
- * as a toggle that has to be read twice. Stopping takes effect on the next request, not on a
+ * single button with an optional reason, and the state it is in is stated in words rather than
+ * shown as a toggle that has to be read twice. Stopping takes effect on the next request, not on a
  * schedule, which is what the copy promises.
  */
 export function SafetyPanel() {
@@ -127,12 +130,13 @@ export function SafetyPanel() {
   }
 
   return (
-    <section>
+    <div className="panel">
       {state.paused ? (
         <p>
           <strong>Stopped.</strong> Nothing reaches your machines right now, whatever a client
-          asks for. {state.reason ? <>You said: {state.reason}. </> : null}
-          {state.since ? <>Since {when(state.since)}.</> : null}
+          asks for.
+          {state.reason ? <> You said: {state.reason}.</> : null}
+          {state.since ? <> Since {when(state.since)}.</> : null}
         </p>
       ) : (
         <p>
@@ -141,22 +145,28 @@ export function SafetyPanel() {
       )}
 
       {state.paused ? (
-        <button type="button" onClick={() => flip(false)} disabled={busy}>
-          {busy ? "Starting…" : "Start again"}
-        </button>
+        <p className="actions">
+          <button type="button" className="button" onClick={() => flip(false)} disabled={busy}>
+            {busy ? "Starting…" : "Start again"}
+          </button>
+        </p>
       ) : (
         <>
-          <label htmlFor="pause-reason">Why (optional, only you see it)</label>
-          <input
-            id="pause-reason"
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder="Going into a meeting"
-            maxLength={200}
-          />
-          <button type="button" onClick={() => flip(true)} disabled={busy}>
-            {busy ? "Stopping…" : "Stop everything"}
-          </button>
+          <label className="field" htmlFor="pause-reason">
+            Why (optional, only you see it)
+            <input
+              id="pause-reason"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Going into a meeting"
+              maxLength={200}
+            />
+          </label>
+          <p className="actions">
+            <button type="button" className="button" onClick={() => flip(true)} disabled={busy}>
+              {busy ? "Stopping…" : "Stop everything"}
+            </button>
+          </p>
         </>
       )}
 
@@ -168,27 +178,27 @@ export function SafetyPanel() {
       ) : activity.length === 0 ? (
         <p className="muted">Nothing has happened on this account yet.</p>
       ) : (
-        <ul>
+        <ul className="activity">
           {activity.map((item) => (
             <li key={item.kind + item.at}>
-              <span className="muted">{when(item.at)}</span>{" "}
+              <span className="muted">{when(item.at)}</span>
               {item.kind === "event" ? (
-                <>
+                <span>
                   {ACTION_LABELS[item.action] ?? item.action}
-                  {item.reason ? <> ({item.reason})</> : null}
-                </>
+                  {item.reason ? ` (${item.reason})` : ""}
+                </span>
               ) : (
-                <>
+                <span>
                   <code>{item.tool}</code>{" "}
                   {item.outcome === "ok" ? "ran" : "failed"}
-                  {item.errorCode ? <> with {item.errorCode}</> : null}
-                  {typeof item.durationMs === "number" ? <> in {item.durationMs} ms</> : null}
-                </>
+                  {item.errorCode ? ` with ${item.errorCode}` : ""}
+                  {typeof item.durationMs === "number" ? ` in ${item.durationMs} ms` : ""}
+                </span>
               )}
             </li>
           ))}
         </ul>
       )}
-    </section>
+    </div>
   );
 }
