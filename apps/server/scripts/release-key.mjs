@@ -8,6 +8,7 @@
  *
  *   node scripts/release-key.mjs --out ../secrets/release-key.pem
  */
+import { Buffer } from 'node:buffer';
 import { generateKeyPairSync } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';

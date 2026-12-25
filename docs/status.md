@@ -1,5 +1,21 @@
 # Component status
 
+## Audit batch 0 (local verification only)
+
+- **E01** passed a clean offline frozen install on Windows with pnpm 12.30.1.
+  Only esbuild ran build scripts. Prisma Client and better-sqlite3 are explicitly
+  denied. The E01 test in `tests/ci/audit.test.mjs` checks the workspace policy.
+- **E04** has a local regression test in the same file for missing, skipped,
+  failed and cancelled jobs and skipped steps. The new `required` job checks
+  Node, .NET and infrastructure results. The hosted workflow, image builds
+  and backup drill remain unverified on this branch. The separate route
+  coverage work in batch 7 is still pending.
+
+Batch 1 awaits a green hosted run. D01 in batch 2 conflicts with decision D22,
+and D06 in batch 4 conflicts with D19. Both need owner decisions before implementation.
+
+## Components
+
 What actually works today, and what only looks like it does. `AGENTS.md` forbids claiming a
 feature works without running it; this table is where that rule is applied to the repository as
 a whole. Update it in the same commit that changes a row.

@@ -13,9 +13,10 @@
  *     --key ../secrets/release-key.pem \
  *     --out ../updates
  */
+import { Buffer } from 'node:buffer';
 import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 function argument(name, fallback) {
   const index = process.argv.indexOf('--' + name);
