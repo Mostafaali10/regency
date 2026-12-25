@@ -38,3 +38,4 @@ apps/agent/installer/*.zip
 secrets/
 *.pem
 
+.vscode/
