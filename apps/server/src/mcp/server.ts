@@ -205,11 +205,10 @@ export async function beginToolCall(
       .returning({ id: toolCalls.id });
     return inserted[0]?.id ?? null;
   } catch (error) {
-    input.log?.warn(
-      { err: (error as Error).message, tool: input.tool },
-      'could not open a tool call row',
-    );
-    return null;
+    // E02: the audit row is a precondition, not a courtesy. A call that cannot be recorded is
+    // not dispatched at all, and the caller is told why.
+    input.log?.warn({ tool: input.tool }, 'could not open a tool call row');
+    throw error;
   }
 }
 
@@ -452,11 +451,19 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
         }
 
         const startedAt = Date.now();
-        const toolCallId = await beginToolCall({
-          ...trail,
-          args: parsed.data as Record<string, unknown>,
-          idempotencyKey: idempotencyKey(params),
-        });
+        let toolCallId: string | null = null;
+        try {
+          toolCallId = await beginToolCall({
+            ...trail,
+            args: parsed.data as Record<string, unknown>,
+            idempotencyKey: idempotencyKey(params),
+          });
+        } catch {
+          return json(
+            rpcError(id, -32603, 'This call could not be recorded, so it was not sent to the device.'),
+            503,
+          );
+        }
 
         try {
           const answer = await channel.request(caller.deviceId, {
