@@ -15,6 +15,8 @@ export type InviteRow = {
   email: string | null;
   invitedAt: string;
   signedUp: boolean;
+  /** True when the stored value cannot be opened with the configured key ring. */
+  unreadable: boolean;
 };
 
 export async function inviteEmail(
@@ -34,6 +36,23 @@ export async function inviteEmail(
   return inserted.length === 1 ? 'invited' : 'already';
 }
 
+/**
+ * Read a stored address, or say that it cannot be read.
+ *
+ * A listing must not die because one row was sealed with a key that has left the ring: the row is
+ * reported as unreadable instead. The sweep is where a missing key has to be loud.
+ */
+function openStored(value: string | null, ring: KeyRing): { email: string | null; unreadable: boolean } {
+  if (!value) {
+    return { email: null, unreadable: false };
+  }
+  try {
+    return { email: decryptField(value, ring), unreadable: false };
+  } catch {
+    return { email: null, unreadable: true };
+  }
+}
+
 export async function listInvites(database: Database, ring: KeyRing): Promise<InviteRow[]> {
   const rows = await database
     .select({
@@ -47,7 +66,7 @@ export async function listInvites(database: Database, ring: KeyRing): Promise<In
   return rows.map(row => ({
     // A row invited before addresses were stored has no address to show, and guessing is worse
     // than saying so.
-    email: row.emailEncrypted ? decryptField(row.emailEncrypted, ring) : null,
+    ...openStored(row.emailEncrypted, ring),
     invitedAt: row.invitedAt.toISOString(),
     signedUp: row.accountId !== null,
   }));

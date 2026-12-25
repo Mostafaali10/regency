@@ -206,10 +206,10 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
 
   // Starting a sign-in makes Google do work and is unauthenticated. Twenty attempts per IP per
   // five minutes is far above a person signing in and far below a script.
-  const startLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 20 });
+  const startLimiter = createRateLimiter({ name: 'auth-start', windowMs: 5 * 60 * 1000, max: 20 });
 
   app.get('/api/auth/google', async (request, reply) => {
-    if (!startLimiter.check(request.ip)) {
+    if (!(await startLimiter.check(request.ip))) {
       return reply.code(429).send({
         code: 'E_RATE_LIMITED',
         message: 'Too many sign-in attempts. Try again shortly.',

@@ -113,6 +113,8 @@ export type RedisCommands = {
   set(key: string, value: string, options: { PX: number }): Promise<unknown>;
   get(key: string): Promise<string | null>;
   del(keys: string | string[]): Promise<number>;
+  incr(key: string): Promise<number>;
+  pExpire(key: string, milliseconds: number): Promise<unknown>;
   scanIterator(options: { MATCH: string; COUNT: number }): AsyncIterable<string | string[]>;
   quit(): Promise<unknown>;
 };

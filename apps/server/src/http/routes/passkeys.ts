@@ -40,13 +40,13 @@ export const passkeyRoutes: FastifyPluginAsync<{
   auth: Auth;
 }> = async (app, options) => {
   const { database, config, auth } = options;
-  const limiter = createRateLimiter({ windowMs: FIVE_MINUTES, max: 30 });
+  const limiter = createRateLimiter({ name: 'passkeys', windowMs: FIVE_MINUTES, max: 30 });
   const rpID = new URL(config.PUBLIC_BASE_URL).hostname;
   const expectedOrigin = new URL(config.PUBLIC_BASE_URL).origin;
   async function whoami(request: FastifyRequest) {
     const account = await accountForRequest(auth, database, config, request.headers);
     if (!account) refuse(401, 'E_UNAUTHENTICATED', 'Sign-in required.');
-    if (request.method === 'POST' && !limiter.check(account.id)) {
+    if (request.method === 'POST' && !(await limiter.check(account.id))) {
       refuse(429, 'E_RATE_LIMITED', 'Too many confirmations. Try again shortly.');
     }
     return account;
