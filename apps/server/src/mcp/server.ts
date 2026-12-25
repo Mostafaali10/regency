@@ -810,10 +810,10 @@ export async function registerMcpRoute(
   // so an address-keyed limit would be one budget shared by the whole internet. A caller with no
   // credential falls back to the address, which is what stops an unauthenticated flood from
   // spending the process on signature checks.
-  const limiter = createRateLimiter({ windowMs: 60_000, max: MCP_REQUESTS_PER_MINUTE });
+  const limiter = createRateLimiter({ name: 'mcp', windowMs: 60_000, max: MCP_REQUESTS_PER_MINUTE });
 
   app.post(MCP_PATH, async (request, reply) => {
-    if (!limiter.check(parseBearer(request.headers.authorization) ?? request.ip)) {
+    if (!(await limiter.check(parseBearer(request.headers.authorization) ?? request.ip))) {
       reply.header('retry-after', '60');
       return reply.code(429).send({
         code: 'E_RATE_LIMITED',

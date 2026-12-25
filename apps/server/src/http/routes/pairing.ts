@@ -128,14 +128,14 @@ function backToApp(reply: FastifyReply, state: PairState, params: Record<string,
 export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, options) => {
   const { config, database } = options;
   // Sign-in makes Google do work and is unauthenticated. Same budget as the browser flow.
-  const startLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 20 });
+  const startLimiter = createRateLimiter({ name: 'pair-start', windowMs: 5 * 60 * 1000, max: 20 });
   // Peeking at which account a code belongs to is cheap, and a client that asks once a second
   // is not a person. Confirming is what creates a device, so it gets the tighter budget.
-  const identifyLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 60 });
-  const confirmLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 10 });
+  const identifyLimiter = createRateLimiter({ name: 'pair-identify', windowMs: 5 * 60 * 1000, max: 60 });
+  const confirmLimiter = createRateLimiter({ name: 'pair-confirm', windowMs: 5 * 60 * 1000, max: 10 });
 
   app.get('/api/pair/native/start', async (request, reply) => {
-    if (!startLimiter.check(request.ip)) {
+    if (!(await startLimiter.check(request.ip))) {
       return reply.code(429).send({
         code: 'E_RATE_LIMITED',
         message: 'Too many sign-in attempts. Try again shortly.',
@@ -195,7 +195,7 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
    * displayed, never typed, so a typo cannot attach a machine to someone else's account.
    */
   app.post('/api/pair/identify', async (request, reply) => {
-    if (!identifyLimiter.check(request.ip)) {
+    if (!(await identifyLimiter.check(request.ip))) {
       return reply.code(429).send({
         code: 'E_RATE_LIMITED',
         message: 'Too many pairing attempts. Try again shortly.',
@@ -213,7 +213,7 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
   });
 
   app.post('/api/pair/confirm', async (request, reply) => {
-    if (!confirmLimiter.check(request.ip)) {
+    if (!(await confirmLimiter.check(request.ip))) {
       return reply.code(429).send({
         code: 'E_RATE_LIMITED',
         message: 'Too many pairing attempts. Try again shortly.',

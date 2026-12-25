@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq, like, or } from 'drizzle-orm';
 import { createDb } from '../src/db/client.js';
 import { accounts } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
@@ -27,7 +27,18 @@ const newRing: KeyRing = { current: { id: 'k2', key: NEW_KEY }, previous: [{ id:
 
 const database = createDb(config.DATABASE_URL);
 
+async function clearOwnRows(): Promise<void> {
+  await database.db
+    .delete(accounts)
+    .where(or(like(accounts.emailHash, 'rotate-%'), like(accounts.emailHash, 'unopenable-%')));
+}
+
+beforeAll(async () => {
+  await clearOwnRows();
+});
+
 afterAll(async () => {
+  await clearOwnRows();
   await database.close();
 });
 

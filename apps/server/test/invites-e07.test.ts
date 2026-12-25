@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq, like } from 'drizzle-orm';
 import { createDb } from '../src/db/client.js';
 import { accounts, invitedEmails } from '../src/db/schema.js';
 import { hashEmail } from '../src/lib/accounts.js';
@@ -24,7 +24,18 @@ const config = loadConfig({
 });
 const database = createDb(config.DATABASE_URL);
 
+async function clearOwnRows(): Promise<void> {
+  await database.db.delete(invitedEmails).where(like(invitedEmails.emailHash, '%invite-%'));
+  await database.db.delete(invitedEmails).where(like(invitedEmails.emailHash, 'legacy-%'));
+  await database.db.delete(accounts).where(like(accounts.emailHash, 'invite-%'));
+}
+
+beforeAll(async () => {
+  await clearOwnRows();
+});
+
 afterAll(async () => {
+  await clearOwnRows();
   await database.close();
 });
 

@@ -7,7 +7,9 @@ import { healthRoutes } from './http/routes/health.js';
 import { deviceRoutes } from './http/routes/devices.js';
 import { safetyRoutes } from './http/routes/safety.js';
 import { clientRoutes } from './http/routes/clients.js';
-import { createPairingStore } from './lib/pairing-store.js';
+import { createPairingStore, type RedisCommands } from './lib/pairing-store.js';
+import { RedisRateLimitStore, setRateLimitStore } from './lib/rate-limit.js';
+import { createClient } from 'redis';
 import { setPairingStore } from './lib/pairing-codes.js';
 import { passkeyRoutes } from './http/routes/passkeys.js';
 import { updateRoutes } from './http/routes/updates.js';
@@ -190,10 +192,22 @@ export async function buildApp(
     getChannel: dependencies.getChannel ?? (() => null),
   });
 
-  // Pairing codes live in Redis when the deployment has one, so two processes see the same code.
+  // Pairing codes and the rate-limit counters live in Redis when the deployment has one, so two
+  // processes see the same code and share one budget instead of one budget each.
   const pairingStore = await createPairingStore(config.REDIS_URL);
   setPairingStore(pairingStore);
+  let limiterClient: ReturnType<typeof createClient> | null = null;
+  if (config.REDIS_URL) {
+    limiterClient = createClient({ url: config.REDIS_URL });
+    limiterClient.on('error', () => undefined);
+    await limiterClient.connect();
+    setRateLimitStore(new RedisRateLimitStore(limiterClient as unknown as RedisCommands));
+  }
   app.addHook('onClose', async () => {
+    setRateLimitStore(null);
+    if (limiterClient) {
+      await limiterClient.quit();
+    }
     await pairingStore.close();
   });
 

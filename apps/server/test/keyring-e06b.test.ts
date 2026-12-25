@@ -1,6 +1,6 @@
 import { createCipheriv, randomBytes } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 import { createDb } from '../src/db/client.js';
 import { accounts } from '../src/db/schema.js';
 import { decryptField, encryptField, envelopeKeyId, type KeyRing } from '../src/lib/field-crypto.js';
@@ -27,7 +27,12 @@ const config = loadConfig({
 });
 const database = createDb(config.DATABASE_URL);
 
+async function clearOwnRows(): Promise<void> {
+  await database.db.delete(accounts).where(like(accounts.emailHash, 'ring-%'));
+}
+
 afterAll(async () => {
+  await clearOwnRows();
   await database.close();
 });
 
