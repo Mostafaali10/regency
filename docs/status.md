@@ -193,7 +193,7 @@ executed).
   refused at every call (A01, `oauth-default-scopes.test.ts`). What a token may actually do is
   still the intersection of what it asked for, what the person consented to on a named device, and
   that device's grant, and every mutating call still stops at a local approval. Per-connector
-  grants (this client may write, that one may not) are still the follow-up, and E06 is the
+  grants (this client may write, that one may not) were the follow-up; E06 built the per-client
   question of what the consent screen may promise before they exist.
 - The device grant has an API but no switch on the dashboard page yet: the page still lists
   machines without the three permissions beside them.
@@ -256,7 +256,7 @@ Every row names the commit and the test that holds it. A row with no test is not
 | E02 | 57eb2f8 | `test/audit-precondition-e02.test.ts` |
 | E03 | a18dab0 | `test/audit-export-e03.test.ts` |
 | E04 (two accounts, route gate) | 9f104fb | `test/two-accounts-e04.test.ts`, `test/route-inventory-e04.test.ts` |
-| E06 | open | the consent screen still promises per-client revocation; the owner decides whether to build it or change the promise |
+| E06 | 42d2506 | `test/clients-e06.test.ts` |
 
 Still deferred, with the reason each one is deferred:
 
