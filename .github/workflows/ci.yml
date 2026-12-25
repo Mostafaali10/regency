@@ -177,6 +177,25 @@ jobs:
           docker compose config --quiet
           docker compose config --services
 
+      - name: The backup target preflight refuses to pass without a remote
+        id: backup_remote
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq rclone
+          # No remote is a failure, not a quiet pass: that is the state in which a nightly job
+          # exits 0 while nothing has left the box.
+          set +e
+          ./infra/scripts/check-backup-remote.sh
+          code=$?
+          set -e
+          test "$code" -eq 64
+          # rclone's local backend is a real target for the purpose of this check: it takes a
+          # write, reads it back and deletes it. The provider-specific part is the remote config.
+          BACKUP_REMOTE=":local:$RUNNER_TEMP/backups" ./infra/scripts/check-backup-remote.sh
+          if ls -A "$RUNNER_TEMP/backups" 2>/dev/null | grep -q preflight; then
+            echo "the preflight left its probe behind" >&2
+            exit 1
+          fi
+
       - name: Build the server image
         id: server
         run: docker build -f apps/server/Dockerfile -t regency-server:ci .
