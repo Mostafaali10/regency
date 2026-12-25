@@ -1,4 +1,5 @@
 import type { RedisCommands } from './pairing-store.js';
+import { increment } from './metrics.js';
 
 /**
  * A small fixed-window rate limiter for the endpoints that start an outbound flow.
@@ -91,7 +92,11 @@ export function createRateLimiter(options: {
   const limiter: RateLimiter = {
     async check(key: string, now = Date.now()): Promise<boolean> {
       const store = shared ?? local;
-      return store.hit(namespace, key, options.windowMs, options.max, now);
+      const allowed = await store.hit(namespace, key, options.windowMs, options.max, now);
+      if (!allowed) {
+        increment('regency_rate_limit_refusals_total', { namespace });
+      }
+      return allowed;
     },
     reset(): void {
       local.clear();

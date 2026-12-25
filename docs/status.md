@@ -279,3 +279,14 @@ Still deferred, with the reason each one is deferred:
 - **Code signing.** The installer and the agent are unsigned. That is a certificate the owner has
   to buy, and until it exists every other machine shows an unknown publisher.
 - **The privileged broker and the install half of auto-update.** Both are P7.
+
+## Monitoring and alerts (2026-12-26)
+
+- `GET /metrics` serves the Prometheus text format: requests by route and status, a latency
+  summary, rate-limit refusals, and the agent connections open (`lib/metrics.ts`,
+  `test/metrics-e11.test.ts`). It answers the machine it runs on until `METRICS_TOKEN` is set,
+  and then it wants the bearer; the scrape never counts itself.
+- `infra/alerts/regency.rules.yml` holds six rules, each with the action its annotation asks for,
+  and `infra/scripts/check-metrics.sh` fails a deploy whose scrape is missing a series a rule uses.
+- What is left is deployment, not code: running Prometheus and the blackbox exporter that probes
+  `/api/health/ready`. `docs/monitoring.md` has the scrape config for both.

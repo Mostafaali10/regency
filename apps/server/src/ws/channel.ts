@@ -1,4 +1,5 @@
 import { sealIp } from '../lib/ip.js';
+import { increment, setGauge } from '../lib/metrics.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import type { FastifyBaseLogger } from 'fastify';
@@ -383,6 +384,8 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
               unauthenticated -= 1;
             }
             deviceSockets.set(row.id, socket);
+            increment('regency_agent_connections_total');
+            setGauge('regency_agent_connections_open', deviceSockets.size);
             controls.set(socket, { deviceId: row.id, accountId: row.accountId, stop });
             clearTimeout(authDeadline);
             send(socket, 'auth_ok', { session_id: randomUUID() });
@@ -698,6 +701,8 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
         // Only drop the entry if it is still this socket: a replacement connection may already
         // own it, and deleting on the old socket's close would make the device look offline.
         deviceSockets.delete(deviceId);
+        increment('regency_agent_disconnects_total');
+        setGauge('regency_agent_connections_open', deviceSockets.size);
       }
       log.info({ deviceId, code }, 'agent disconnected');
 

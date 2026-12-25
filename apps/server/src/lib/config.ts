@@ -13,6 +13,11 @@ const EnvSchema = z.object({
   REDIS_URL: z.string().url().optional(),
   /** Comma-separated addresses that may read the operator overview. Unset means the route is absent. */
   OPERATOR_EMAILS: z.string().optional(),
+  /**
+   * What a scraper presents to read /metrics. Unset keeps the numbers on the machine that serves
+   * them; set it as soon as anything scrapes from another host.
+   */
+  METRICS_TOKEN: z.string().min(16).optional(),
   SESSION_SECRET: z.string().min(32),
   /**
    * 32 bytes, base64. Encrypts the account email at rest (AES-256-GCM in lib/field-crypto.ts).
