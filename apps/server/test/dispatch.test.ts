@@ -12,7 +12,7 @@ import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@regency/protocol';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { accounts, devices, invitedEmails } from '../src/db/schema.js';
+import { accounts, deviceAccounts, devices, invitedEmails } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
 import { resetAllRateLimiters } from '../src/lib/rate-limit.js';
 import { attachAgentChannel, type AgentChannel } from '../src/ws/channel.js';
@@ -115,6 +115,7 @@ beforeAll(async () => {
     })
     .returning({ id: devices.id });
   deviceId = inserted[0]!.id;
+  await database.db.insert(deviceAccounts).values({ accountId, deviceId, scope: ['fs.write'] });
 });
 
 afterAll(async () => {
@@ -188,6 +189,32 @@ function connectDevice(
 }
 
 describe('P3 dispatch: server to device and back', () => {
+  it('A04 rechecks the account before sending on an already authenticated socket', async () => {
+    const server = createServer();
+    const channel = attachAgentChannel(server, { log: app.log, database: database.db });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    let sent = false;
+    try {
+      await connectDevice((server.address() as AddressInfo).port, () => {
+        sent = true;
+        return { payload: { ok: true, result: {}, elapsed_ms: 1 } };
+      });
+      await expect(channel.request(deviceId, {
+        accountId, clientId: 'no-longer-consented', tool: 'fs_read',
+        args: { path: 'notes.txt' }, actionId: randomUUID(), scopes: ['read'],
+      })).rejects.toMatchObject({ code: 'E_SCOPE_DENIED' });
+      await database.db.update(accounts).set({ deletedAt: new Date() }).where(eq(accounts.id, accountId));
+      await expect(channel.request(deviceId, {
+        accountId, tool: 'fs_read', args: { path: 'notes.txt' }, actionId: randomUUID(), scopes: ['read'],
+      })).rejects.toMatchObject({ code: 'E_DEVICE_OFFLINE' });
+      expect(sent).toBe(false);
+    } finally {
+      await database.db.update(accounts).set({ deletedAt: null }).where(eq(accounts.id, accountId));
+      channel.close();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
+
   it('returns the device result for a read-only tool', async () => {
     const server = createServer();
     const channel = attachAgentChannel(server, { log: app.log, database: database.db });
@@ -204,6 +231,7 @@ describe('P3 dispatch: server to device and back', () => {
       }));
 
       const answer = await channel.request(deviceId, {
+        accountId,
         tool: 'fs_read',
         args: { path: 'C:/Users/test/notes.txt' },
         actionId: randomUUID(),
@@ -234,6 +262,7 @@ describe('P3 dispatch: server to device and back', () => {
       }));
 
       const answer = await channel.request(deviceId, {
+        accountId,
         tool: 'fs_read',
         args: { path: 'C:/Windows/System32/config/SAM' },
         actionId: randomUUID(),
@@ -262,6 +291,7 @@ describe('P3 dispatch: server to device and back', () => {
 
       await expect(
         channel.request(deviceId, {
+          accountId,
           tool: 'fs_write',
           args: { path: 'C:/Users/test/notes.txt', content: 'x' },
           actionId: randomUUID(),
@@ -282,6 +312,7 @@ describe('P3 dispatch: server to device and back', () => {
     try {
       await expect(
         channel.request(randomUUID(), {
+          accountId,
           tool: 'fs_read',
           args: { path: 'C:/Users/test/notes.txt' },
           actionId: randomUUID(),

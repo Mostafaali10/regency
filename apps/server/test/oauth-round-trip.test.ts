@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { accounts, devices, invitedEmails } from '../src/db/schema.js';
+import { authOauthConsent } from '../src/db/auth-schema.js';
+import { accounts, deviceAccounts, devices, invitedEmails } from '../src/db/schema.js';
 import { accountForUser } from '../src/lib/session-account.js';
 import { hashEmail } from '../src/lib/accounts.js';
 import { loadConfig } from '../src/lib/config.js';
@@ -21,10 +22,23 @@ const config = loadConfig({
 });
 
 const database = createDb(config.DATABASE_URL);
-const app = await buildApp(config, { checkDatabase: () => database.ping(), database: database.db });
+const targets: string[] = [];
+const app = await buildApp(config, {
+  checkDatabase: () => database.ping(), database: database.db,
+  getChannel: () => ({
+    isConnected: id => id !== deviceId,
+    request: async id => {
+      targets.push(id);
+      throw new Error('offline');
+    },
+    close() {},
+  }),
+});
 
 afterAll(async () => {
-  if (deviceId) await database.db.delete(devices).where(eq(devices.id, deviceId));
+  for (const id of createdDevices) {
+    await database.db.delete(devices).where(eq(devices.id, id));
+  }
   await app.close();
   await database.close();
 });
@@ -57,114 +71,143 @@ let refreshToken = '';
 let clientId = '';
 let deviceId = '';
 
-describe('a client walks the whole OAuth flow and gets a token', () => {
-  it('registers, authorizes with PKCE, consents, and exchanges the code', async () => {
-    const email = 'oauth-flow-' + Date.now() + '@example.test';
-    await database.db.insert(invitedEmails).values({ emailHash: hashEmail(email) });
-    const password = 'oauth-flow-password-123456';
+const createdDevices: string[] = [];
+const primaryEmail = 'oauth-flow-' + Date.now() + '@example.test';
+async function addDevice(accountId: string) {
+  const [device] = await database.db.insert(devices)
+    .values({ accountId, name: 'Test PC', publicKey: randomBytes(32), status: 'active' })
+    .returning();
+  await database.db.insert(deviceAccounts).values({ accountId, deviceId: device!.id, scope: ['fs.write'] });
+  createdDevices.push(device!.id);
+  return device!.id;
+}
 
-    const signUp = await app.inject({
-      method: 'POST',
-      url: '/api/auth/sign-up/email',
-      payload: { email, password, name: 'OAuth Flow' },
-    });
-    expect([200, 422], signUp.body).toContain(signUp.statusCode);
+async function issue(toolScopes: string, address = primaryEmail) {
+  const email = address;
+  const scope = ('openid profile email offline_access ' + toolScopes).trim();
+  await database.db.insert(invitedEmails).values({ emailHash: hashEmail(email) }).onConflictDoNothing();
+  const password = 'oauth-flow-password-123456';
 
-    const signedIn = await app.inject({
-      method: 'POST',
-      url: '/api/auth/sign-in/email',
-      payload: { email, password },
-    });
-    expect(signedIn.statusCode, signedIn.body).toBe(200);
-
-    const cookies = jar();
-    cookies.absorb(signedIn.headers['set-cookie']);
-
-    const redirectUri = 'http://127.0.0.1:8765/cb';
-    const reg = await app.inject({
-      method: 'POST',
-      url: '/api/auth/oauth2/register',
-      payload: {
-        client_name: 'round trip',
-        redirect_uris: [redirectUri],
-        token_endpoint_auth_method: 'none',
-        grant_types: ['authorization_code', 'refresh_token'],
-        response_types: ['code'],
-        scope: 'openid profile email offline_access',
-      },
-    });
-    expect(reg.statusCode, reg.body.slice(0, 300)).toBe(201);
-    clientId = (reg.json() as { client_id: string }).client_id;
-
-    const verifier = base64url(randomBytes(32));
-    const challenge = base64url(createHash('sha256').update(verifier).digest());
-
-    const authorizeUrl =
-      '/api/auth/oauth2/authorize?' +
-      new URLSearchParams({
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        response_type: 'code',
-        scope: 'openid profile email offline_access',
-        state: 'state-123',
-        code_challenge: challenge,
-        code_challenge_method: 'S256',
-        resource: mcpResource,
-      }).toString();
-
-    const authorize = await app.inject({
-      method: 'GET',
-      url: authorizeUrl,
-      headers: { cookie: cookies.header() },
-    });
-    cookies.absorb(authorize.headers['set-cookie']);
-    console.log('AUTHORIZE', authorize.statusCode, String(authorize.headers.location ?? '').slice(0, 200));
-
-    // The authorize step carries the OAuth query forward in the consent page's URL, so the
-    // consent call has to arrive with the same query or it has no request to consent to.
-    const consentPath = String(authorize.headers.location ?? '');
-    const consentQuery = consentPath.includes('?') ? consentPath.slice(consentPath.indexOf('?')) : '';
-    const consent = await app.inject({
-      method: 'POST',
-      url: '/api/auth/oauth2/consent' + consentQuery,
-      headers: { cookie: cookies.header(), 'content-type': 'application/json' },
-      payload: { accept: true, oauth_query: consentQuery.replace(/^\?/, '') },
-    });
-    cookies.absorb(consent.headers['set-cookie']);
-    // The consent endpoint answers with JSON: the redirect it would have sent, code included.
-    const consentBody = consent.json() as { redirect?: boolean; url?: string };
-    const consentLocation = String(consentBody.url ?? consent.headers.location ?? '');
-    console.log('CONSENT', consent.statusCode, consentLocation.slice(0, 200), consent.body.slice(0, 200));
-
-    expect(consent.statusCode, consent.body.slice(0, 300)).toBeLessThan(400);
-    const location = new URL(consentLocation || 'http://127.0.0.1:8765/cb');
-    const code = location.searchParams.get('code');
-    expect(code, 'no authorization code in ' + consentLocation).toBeTruthy();
-
-    const token = await app.inject({
-      method: 'POST',
-      url: '/api/auth/oauth2/token',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      payload: new URLSearchParams({
-        grant_type: 'authorization_code',
-        code: code as string,
-        redirect_uri: redirectUri,
-        client_id: clientId,
-        code_verifier: verifier,
-      }).toString(),
-    });
-    // The body carries an access token. Logging it, even truncated, puts a live credential in a CI
-    // log, and a CI log outlives the run that wrote it.
-    console.log('TOKEN', token.statusCode);
-    expect(token.statusCode, token.body.slice(0, 300)).toBe(200);
-    const issued = token.json() as { access_token?: string; token_type?: string; refresh_token?: string };
-    expect(issued.access_token).toBeTruthy();
-    expect(issued.token_type).toBe('Bearer');
-    accessToken = issued.access_token as string;
-    refreshToken = issued.refresh_token ?? '';
+  const signUp = await app.inject({
+    method: 'POST',
+    url: '/api/auth/sign-up/email',
+    payload: { email, password, name: 'OAuth Flow' },
   });
+  expect([200, 422], signUp.body).toContain(signUp.statusCode);
 
-  it('reaches the MCP endpoint only with a token, and needs a device to run on', async () => {
+  const signedIn = await app.inject({
+    method: 'POST',
+    url: '/api/auth/sign-in/email',
+    payload: { email, password },
+  });
+  expect(signedIn.statusCode, signedIn.body).toBe(200);
+
+  const account = await accountForUser(database.db, config, signedIn.json().user);
+  const selected = address !== primaryEmail ? await addDevice(account.id) : (deviceId ||= await addDevice(account.id));
+  const cookies = jar();
+  cookies.absorb(signedIn.headers['set-cookie']);
+
+  const redirectUri = 'http://127.0.0.1:8765/cb';
+  const reg = await app.inject({
+    method: 'POST',
+    url: '/api/auth/oauth2/register',
+    payload: {
+      client_name: 'round trip',
+      redirect_uris: [redirectUri],
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      scope,
+    },
+  });
+  expect(reg.statusCode, reg.body.slice(0, 300)).toBe(201);
+  const clientId = (reg.json() as { client_id: string }).client_id;
+
+  const verifier = base64url(randomBytes(32));
+  const challenge = base64url(createHash('sha256').update(verifier).digest());
+
+  const authorizeUrl =
+    '/api/auth/oauth2/authorize?' +
+    new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope,
+      state: 'state-123',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      resource: mcpResource,
+    }).toString();
+
+  const authorize = await app.inject({
+    method: 'GET',
+    url: authorizeUrl,
+    headers: { cookie: cookies.header() },
+  });
+  cookies.absorb(authorize.headers['set-cookie']);
+
+  // The authorize step carries the OAuth query forward in the consent page's URL, so the
+  // consent call has to arrive with the same query or it has no request to consent to.
+  const consentPath = String(authorize.headers.location ?? '');
+  const consentQuery = consentPath.includes('?') ? consentPath.slice(consentPath.indexOf('?')) : '';
+  if (address !== primaryEmail) {
+    const foreign = await app.inject({
+      method: 'POST', url: '/api/auth/oauth2/consent',
+      headers: { cookie: cookies.header(), 'content-type': 'application/json' },
+      payload: { accept: true, device_id: deviceId, scope, oauth_query: consentQuery.slice(1) },
+    });
+    expect(foreign.statusCode).toBe(400);
+  }
+  const consent = await app.inject({
+    method: 'POST',
+    url: '/api/auth/oauth2/consent',
+    headers: { cookie: cookies.header(), 'content-type': 'application/json' },
+    payload: { accept: true, device_id: selected, scope: scope.replace(' execute', ''), oauth_query: consentQuery.replace(/^\?/, '') },
+  });
+  cookies.absorb(consent.headers['set-cookie']);
+  // The consent endpoint answers with JSON: the redirect it would have sent, code included.
+  const consentBody = consent.json() as { redirect?: boolean; url?: string };
+  const consentLocation = String(consentBody.url ?? consent.headers.location ?? '');
+
+  expect(consent.statusCode).toBeLessThan(400);
+  const location = new URL(consentLocation || 'http://127.0.0.1:8765/cb');
+  const code = location.searchParams.get('code');
+  expect(code).toBeTruthy();
+
+  const token = await app.inject({
+    method: 'POST',
+    url: '/api/auth/oauth2/token',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    payload: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: code as string,
+      redirect_uri: redirectUri,
+      client_id: clientId,
+      code_verifier: verifier,
+    }).toString(),
+  });
+  // The body carries an access token. Logging it, even truncated, puts a live credential in a CI
+  // log, and a CI log outlives the run that wrote it.
+  expect(token.statusCode).toBe(200);
+  const issued = token.json() as { access_token?: string; token_type?: string; refresh_token?: string };
+  expect(issued.access_token).toBeTruthy();
+  expect(issued.token_type).toBe('Bearer');
+  return { device: selected, accessToken: issued.access_token!, refreshToken: issued.refresh_token ?? '', clientId };
+}
+
+function list(token: string) {
+  return app.inject({
+    method: 'POST', url: '/mcp', headers: { authorization: 'Bearer ' + token },
+    payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+  });
+}
+
+beforeAll(async () => {
+  ({ accessToken, refreshToken, clientId } = await issue('read write execute'));
+});
+
+describe('a client walks the whole OAuth flow and gets a token', () => {
+  it('A01 refuses an identity-only token even on a writable device', async () => {
     const anonymous = await app.inject({
       method: 'POST',
       url: '/mcp',
@@ -173,46 +216,71 @@ describe('a client walks the whole OAuth flow and gets a token', () => {
     expect(anonymous.statusCode).toBe(401);
     expect(String(anonymous.headers['www-authenticate'] ?? '')).toContain('oauth-protected-resource');
 
-    const noDevice = await app.inject({
-      method: 'POST',
-      url: '/mcp',
-      headers: { authorization: 'Bearer ' + accessToken },
-      payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
-    });
-    expect(noDevice.statusCode, noDevice.body).toBe(409);
-    expect(noDevice.json()).toMatchObject({ error: { code: 'E_NO_DEVICE' } });
-
-    const claims = JSON.parse(
-      Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
-    ) as { sub: string };
-    const account = await accountForUser(database.db, config, {
-      id: claims.sub,
-      email: 'oauth-flow-device@example.test',
-    });
-    const [device] = await database.db
-      .insert(devices)
-      .values({ accountId: account.id, name: 'Test PC', publicKey: Buffer.alloc(32), status: 'active' })
-      .returning();
-
-    const listed = await app.inject({
-      method: 'POST',
-      url: '/mcp',
-      headers: { authorization: 'Bearer ' + accessToken },
-      payload: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
-    });
-    expect(listed.statusCode, listed.body).toBe(200);
-    const body = listed.json() as { result?: { tools?: { name: string }[] } };
-    expect(body.result?.tools?.length ?? 0).toBeGreaterThan(0);
-
-    deviceId = device!.id;
+    const identity = await issue('');
+    const accessToken = identity.accessToken;
+    expect((await list(accessToken)).statusCode).toBe(403);
   });
+
+  it('A01 intersects signed scopes, live client consent and device permissions', async () => {
+    const permissions = async () => {
+      const response = await list(accessToken);
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json().result.tools.map((tool: { name: string }) => tool.name);
+    };
+    expect(await permissions()).toContain('fs_write');
+    expect(await permissions()).not.toContain('run_command');
+    await database.db.update(deviceAccounts).set({ scope: ['fs.read'] }).where(eq(deviceAccounts.deviceId, deviceId));
+    expect(await permissions()).not.toContain('fs_write');
+    await database.db.update(deviceAccounts).set({ scope: ['fs.write'] }).where(eq(deviceAccounts.deviceId, deviceId));
+    await database.db.update(authOauthConsent).set({ scopes: ['read'] })
+      .where(eq(authOauthConsent.clientId, clientId));
+    expect(await permissions()).not.toContain('fs_write');
+    expect(await permissions()).toContain('fs_read');
+    const other = await issue('read');
+    await database.db.update(authOauthConsent).set({ scopes: ['read', 'write'] })
+      .where(eq(authOauthConsent.clientId, other.clientId));
+    expect((await list(other.accessToken)).json().result.tools).not.toContainEqual(expect.objectContaining({ name: 'fs_write' }));
+    await database.db.delete(authOauthConsent).where(eq(authOauthConsent.clientId, other.clientId));
+    expect((await list(other.accessToken)).statusCode).toBe(403);
+  });
+
+  it('A03 refuses an existing OAuth token after its device grant disappears', async () => {
+    const [grant] = await database.db.delete(deviceAccounts).where(eq(deviceAccounts.deviceId, deviceId)).returning();
+    try {
+      expect((await list(accessToken)).statusCode).toBe(409);
+    } finally {
+      await database.db.insert(deviceAccounts).values(grant!);
+    }
+  });
+  it('A02 never switches to another connected device or crosses accounts', async () => {
+    const other = await issue('read', 'other-' + primaryEmail);
+    const [owner] = await database.db.select().from(devices).where(eq(devices.id, deviceId));
+    const alternate = await addDevice(owner!.accountId);
+    const read = (token: string, target: string) => app.inject({
+      method: 'POST', url: '/mcp', headers: { authorization: 'Bearer ' + token },
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+        name: 'fs_read', device_id: target, arguments: { path: 'file.txt' },
+      } },
+    });
+    await read(accessToken, other.device);
+    await read(other.accessToken, deviceId);
+    expect(targets).toEqual([deviceId, other.device]);
+    await database.db.update(devices).set({ status: 'revoked', revokedAt: new Date() }).where(eq(devices.id, deviceId));
+    try {
+      expect((await read(accessToken, alternate)).statusCode).toBe(409);
+      expect(targets).toHaveLength(2);
+    } finally {
+      await database.db.update(devices).set({ status: 'active', revokedAt: null }).where(eq(devices.id, deviceId));
+    }
+  });
+
   /**
    * P3's own acceptance line: the connection still works an hour later without registering again.
    * An access token lives an hour; what has to carry the client past that is the refresh grant, on
    * the same registration. Nothing in this test waits an hour: it proves the grant works and that
    * the token it mints is accepted where the first one was.
    */
-  it('refreshes the access token without registering again', async () => {
+  it('A02 refreshes the device-bound access token without registering again', async () => {
     expect(refreshToken, 'no refresh token was issued').toBeTruthy();
 
     const refreshed = await app.inject({
@@ -230,6 +298,7 @@ describe('a client walks the whole OAuth flow and gets a token', () => {
     const next = refreshed.json() as { access_token?: string; refresh_token?: string };
     expect(next.access_token).toBeTruthy();
     expect(next.access_token).not.toBe(accessToken);
+    expect(JSON.parse(Buffer.from(next.access_token!.split('.')[1]!, 'base64url').toString()).device_id).toBe(deviceId);
 
     const listed = await app.inject({
       method: 'POST',

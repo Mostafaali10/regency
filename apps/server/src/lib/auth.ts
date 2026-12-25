@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { activeGrant, scopesFromGrant } from '../policy/device-grant.js';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { jwt } from 'better-auth/plugins';
@@ -23,7 +25,11 @@ import type { Config } from './config.js';
 /** How long a session may sit unused before it is gone (D14). */
 export const SESSION_IDLE_SECONDS = 60 * 60 * 24;
 
-export function authOptions(config: Config) {
+// Keep simultaneous consent tabs independent. The provider persists this choice
+// on the consent, authorization code and refresh grant.
+export const consentDevice = new AsyncLocalStorage<string>();
+
+export function authOptions(config: Config, database?: Database) {
   return {
     baseURL: config.PUBLIC_BASE_URL,
     /**
@@ -89,6 +95,27 @@ export function authOptions(config: Config) {
     plugins: [
       jwt({ disableSettingJwtHeader: true }),
       mcp({
+        scopes: ['openid', 'profile', 'email', 'offline_access', 'read', 'write', 'execute'],
+        clientRegistrationDefaultScopes: ['openid', 'profile', 'email', 'offline_access'],
+        clientRegistrationAllowedScopes: ['read', 'write', 'execute'],
+        postLogin: {
+          page: '/consent',
+          shouldRedirect: () => false,
+          consentReferenceId: async ({ user, scopes }) => {
+            const selected = consentDevice.getStore();
+            // No earlier consent may silently choose a device for a new authorization.
+            if (selected === undefined) return 'select-device';
+            const device = database && await activeGrant(database, selected);
+            const permitted: readonly string[] = device ? scopesFromGrant(device.grant) : [];
+            if (!device || device.authUserId !== user.id || scopes.some(scope =>
+              (scope === 'read' || scope === 'write' || scope === 'execute') && !permitted.includes(scope)
+            )) {
+              throw new APIError('BAD_REQUEST', { message: 'Choose an active device and allowed scopes.' });
+            }
+            return device.deviceId;
+          },
+        },
+        customAccessTokenClaims: ({ referenceId }) => ({ device_id: referenceId }),
         loginPage: '/signin',
         consentPage: '/consent',
         resource: `${config.MCP_BASE_URL}/mcp`,
@@ -112,7 +139,7 @@ export function authOptions(config: Config) {
 /** The instance the server uses. One per process. */
 export function createAuth(config: Config, database: Database) {
   return betterAuth({
-    ...authOptions(config),
+    ...authOptions(config, database),
     // The schema map is not optional: the pool was built with this product's tables, and
     // without the map the adapter looks for `user`, `session` and the rest there and finds
     // nothing. authSchema is the generated map from better-auth's own definitions.

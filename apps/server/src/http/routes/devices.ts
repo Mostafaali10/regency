@@ -7,8 +7,9 @@ import { disconnectDevice } from '../../ws/channel.js';
 import type { Auth } from '../../lib/auth.js';
 import { accountForRequest } from '../../lib/session-account.js';
 import type { AgentChannel } from '../../ws/channel.js';
-import { accountPaused, beginToolCall, finishToolCall, scopesFromGrant } from '../../mcp/server.js';
+import { accountPaused, beginToolCall, finishToolCall } from '../../mcp/server.js';
 import { STEP_UP_REQUIRED, takeStepUp } from './passkeys.js';
+import { activeGrant, scopesFromGrant } from '../../policy/device-grant.js';
 import { Scope } from '../../policy/scopes.js';
 import { randomUUID } from 'node:crypto';
 
@@ -114,25 +115,11 @@ export const deviceRoutes: FastifyPluginAsync<{
     }
 
     // A device this account does not own is a 404, never a 403: a 403 would confirm it exists.
-    const [device] = await options.database
-      .select({ id: devices.id })
-      .from(devices)
-      .where(and(eq(devices.id, id), eq(devices.accountId, account.id)))
-      .limit(1);
-
-    if (!device) {
+    const device = await activeGrant(options.database, id);
+    if (!device || device.accountId !== account.id) {
       return reply.code(404).send({ code: 'E_NOT_FOUND', message: 'No such device.' });
     }
-
-    // The machine's own grant is the ceiling here too, exactly as it is for a token.
-    const [grant] = await options.database
-      .select({ scope: deviceAccounts.scope })
-      .from(deviceAccounts)
-      .where(and(eq(deviceAccounts.deviceId, device.id), eq(deviceAccounts.accountId, account.id)))
-      .limit(1);
-
-    // The same mapping the MCP path uses, so a grant means the same thing on both doors.
-    const granted = scopesFromGrant(grant?.scope ?? ['fs.read']);
+    const granted = scopesFromGrant(device.grant);
     if (!granted.includes(Scope.Read)) {
       return reply
         .code(403)
@@ -157,7 +144,7 @@ export const deviceRoutes: FastifyPluginAsync<{
       database: options.database,
       log: request.log,
       accountId: account.id,
-      deviceId: device.id,
+      deviceId: device.deviceId,
       tool,
       ip: request.ip,
       args,
@@ -168,7 +155,7 @@ export const deviceRoutes: FastifyPluginAsync<{
       database: options.database,
       log: request.log,
       accountId: account.id,
-      deviceId: device.id,
+      deviceId: device.deviceId,
       tool,
       ip: request.ip,
     };
@@ -176,7 +163,7 @@ export const deviceRoutes: FastifyPluginAsync<{
     let answer: Awaited<ReturnType<AgentChannel['request']>>;
 
     try {
-      answer = await channel.request(device.id, {
+      answer = await channel.request(device.deviceId, {
         tool,
         args,
         actionId: randomUUID(),
@@ -264,7 +251,7 @@ export const deviceRoutes: FastifyPluginAsync<{
       status: row.status,
       last_seen: row.lastSeen?.toISOString() ?? null,
       agent_version: row.agentVersion,
-      scopes: row.scopes ?? ['fs.read'],
+      scopes: row.scopes ?? [],
     }));
   });
 
@@ -365,7 +352,7 @@ export const deviceRoutes: FastifyPluginAsync<{
         .select({ id: devices.id })
         .from(devices)
         .where(
-          and(eq(devices.id, id), eq(devices.accountId, account.id), isNull(devices.revokedAt)),
+          and(eq(devices.id, id), eq(devices.accountId, account.id), eq(devices.status, 'active'), isNull(devices.revokedAt)),
         )
         .limit(1)
     )[0];
@@ -382,10 +369,14 @@ export const deviceRoutes: FastifyPluginAsync<{
           .limit(1)
       )[0]?.scope ?? [];
 
-    await options.database
+    const updated = await options.database
       .update(deviceAccounts)
       .set({ scope: scopes })
-      .where(and(eq(deviceAccounts.deviceId, id), eq(deviceAccounts.accountId, account.id)));
+      .where(and(eq(deviceAccounts.deviceId, id), eq(deviceAccounts.accountId, account.id)))
+      .returning({ id: deviceAccounts.deviceId });
+    if (updated.length !== 1) {
+      return reply.code(404).send({ code: 'E_NOT_FOUND', message: 'No such device.' });
+    }
 
     await options.database.insert(auditEvents).values({
       accountId: account.id,

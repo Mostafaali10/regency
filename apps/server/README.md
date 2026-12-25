@@ -20,6 +20,21 @@ Fastify service. Three responsibilities: the REST API the dashboard uses, the lo
 | GET | `/.well-known/oauth-authorization-server` | MCP discovery |
 | POST | `/mcp` | The MCP endpoint itself |
 
+## Connecting an MCP client
+
+Register and request at least one of `read`, `write` or `execute` during OAuth
+authorization. Identity scopes and `offline_access` alone grant no tools.
+The consent page shows the permissions available on the selected device.
+Write and execute each include read access under the existing tool policy.
+
+The provider stores the selected device UUID in the consent reference and
+signs it into the access token as `device_id`. Refresh preserves that reference.
+Reconnect clients authorized before device binding was introduced. If the
+selected device goes offline, reconnect it or authorize a different device.
+The server never picks another machine automatically.
+
+`MCP_TEST_TOKEN` is read-only and invalid in production configuration.
+
 ## Agent channel rules
 - The agent dials out. No inbound port is ever opened on a user machine.
 - Server sends a nonce challenge; the agent signs it with its Ed25519 key.

@@ -134,7 +134,7 @@ export async function resolveAccount(
   if (!account) {
     throw new Error('account upsert returned no row');
   }
-  if (account.status !== 'active') {
+  if (account.status !== 'active' || account.deletedAt) {
     return { ok: false, code: 'E_ACCOUNT_INACTIVE' };
   }
   return { ok: true, account };

@@ -15,6 +15,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { accounts, approvals as approvalsTable, auditEvents, devices } from '../db/schema.js';
 import { verifyDeviceSignature } from '../lib/ed25519.js';
+import { activeGrant, scopesFromGrant } from '../policy/device-grant.js';
 import { can, requiresApproval, type Scope } from '../policy/scopes.js';
 
 /**
@@ -72,20 +73,17 @@ const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 const MAX_UNAUTHENTICATED_SOCKETS = 64;
 
 export interface ChannelRequest {
+  /** Only OAuth calls have a client consent to recheck. Never sent over the wire. */
+  clientId?: string;
   tool: string;
   args: Record<string, unknown>;
   /** Client-supplied idempotency key; the device journals it before any side effect. */
   actionId: string;
   /** Scopes the calling token carries. Checked here, before anything leaves the server. */
   scopes: readonly Scope[];
-  /**
-   * The `tool_calls` row this request is logged under, and the account it belongs to.
-   *
-   * Optional: a caller that keeps no trail (a test, or a request that never got an account)
-   * still works, and the approval simply goes unrecorded rather than failing the call.
-   */
+  /** The audit row is optional. The owning account is always checked before sending. */
   toolCallId?: string;
-  accountId?: string;
+  accountId: string;
 }
 
 export interface AgentChannel {
@@ -260,7 +258,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
               })
               .from(devices)
               .innerJoin(accounts, eq(accounts.id, devices.accountId))
-              .where(and(eq(devices.id, claimedId), isNull(devices.revokedAt)))
+              .where(and(eq(devices.id, claimedId), isNull(devices.revokedAt), isNull(accounts.deletedAt)))
               .limit(1);
 
             const row = rows[0];
@@ -324,7 +322,9 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             const after = await deps.database
               .select({ status: devices.status })
               .from(devices)
-              .where(and(eq(devices.id, row.id), isNull(devices.revokedAt)))
+              .innerJoin(accounts, eq(accounts.id, devices.accountId))
+              .where(and(eq(devices.id, row.id), isNull(devices.revokedAt),
+                eq(accounts.status, 'active'), isNull(accounts.deletedAt)))
               .limit(1);
             if (after[0]?.status !== 'active') {
               log.warn({ deviceId: row.id }, 'device stopped being active during auth, closing');
@@ -378,7 +378,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
               .select({ device: devices.status, account: accounts.status })
               .from(devices)
               .innerJoin(accounts, eq(accounts.id, devices.accountId))
-              .where(and(eq(devices.id, checkedId), isNull(devices.revokedAt)))
+              .where(and(eq(devices.id, checkedId), isNull(devices.revokedAt), isNull(accounts.deletedAt)))
               .limit(1);
 
             const state = live[0];
@@ -635,7 +635,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
       return deviceSockets.get(deviceId)?.readyState === WebSocket.OPEN;
     },
 
-    request(deviceId, message) {
+    async request(deviceId, message) {
       const socket = deviceSockets.get(deviceId);
 
       if (!socket || socket.readyState !== WebSocket.OPEN) {
@@ -646,6 +646,20 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
       // reaches a machine, whatever the tool would have done with it.
       if (!can(message.scopes, message.tool)) {
         return Promise.reject(new ProtocolError('E_SCOPE_DENIED'));
+      }
+
+      // The route may have waited for audit I/O. Recheck access and socket identity
+      // after that wait, leaving no further await before transmission.
+      const current = await activeGrant(deps.database, deviceId, message.clientId);
+      if (!current || current.accountId !== message.accountId || current.pausedAt ||
+          deviceSockets.get(deviceId) !== socket || socket.readyState !== WebSocket.OPEN) {
+        throw new ProtocolError('E_DEVICE_OFFLINE');
+      }
+      const allowed = scopesFromGrant(current.grant);
+      const scopes = message.scopes.filter(scope => allowed.includes(scope) &&
+        (message.clientId === undefined || current.consent?.includes(scope)));
+      if (!can(scopes, message.tool)) {
+        throw new ProtocolError('E_SCOPE_DENIED');
       }
 
       let outstanding = 0;

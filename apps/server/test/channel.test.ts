@@ -13,7 +13,7 @@ import { eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION, ProtocolError } from '@regency/protocol';
 import { createDb } from '../src/db/client.js';
-import { accounts, devices, invitedEmails } from '../src/db/schema.js';
+import { accounts, deviceAccounts, devices, invitedEmails } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
 import { resetAllRateLimiters } from '../src/lib/rate-limit.js';
 import { attachAgentChannel, type AgentChannel } from '../src/ws/channel.js';
@@ -94,6 +94,7 @@ function connectSilentDevice(port: number): Promise<WebSocket> {
 
 function ask(tool = 'fs_read') {
   return channel.request(DEVICE_ID, {
+    accountId,
     tool,
     args: { path: 'C:\\notes.txt' },
     actionId: randomUUID(),
@@ -140,6 +141,8 @@ beforeAll(async () => {
       status: 'active',
     })
     .onConflictDoNothing();
+
+  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.read'] });
 
   server = createServer();
   channel = attachAgentChannel(server, { log, database: database.db });

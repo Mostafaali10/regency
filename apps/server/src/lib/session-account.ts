@@ -130,9 +130,11 @@ export async function accountForRequest(
     return null;
   }
 
-  return accountForUser(database, config, {
+  const account = await accountForUser(database, config, {
     id: session.user.id,
     email: session.user.email,
     name: session.user.name,
   });
+  return account.status === 'active' && !account.deletedAt && account.authUserId === session.user.id
+    ? account : null;
 }

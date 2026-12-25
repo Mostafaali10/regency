@@ -9,7 +9,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { deviceAccounts, devices, invitedEmails, toolCalls } from '../src/db/schema.js';
+import { accounts, deviceAccounts, devices, invitedEmails, toolCalls } from '../src/db/schema.js';
 import { accountForUser } from '../src/lib/session-account.js';
 import { hashEmail } from '../src/lib/accounts.js';
 import { loadConfig } from '../src/lib/config.js';
@@ -97,6 +97,34 @@ async function signedIn(): Promise<{ cookie: string; accountId: string }> {
 }
 
 describe('reading a file from the dashboard', () => {
+  it('A03 a missing device grant cannot authorize a read or report a successful update', async () => {
+    const { cookie, accountId } = await signedIn();
+    const [device] = await database.db.insert(devices)
+      .values({ accountId, name: 'Unlinked', publicKey: Buffer.alloc(32), status: 'active' }).returning();
+    const url = '/api/devices/' + device!.id;
+    const headers = { cookie };
+    const read = await app.inject({ method: 'POST', url: url + '/read', headers, payload: { path: 'notes.txt' } });
+    const update = await app.inject({ method: 'PUT', url: url + '/scopes', headers, payload: { scopes: ['fs.read'] } });
+    expect([read.statusCode, update.statusCode]).toEqual([404, 404]);
+    expect(asked.some(call => call.deviceId === device!.id)).toBe(false);
+  });
+
+  it('A04 rejects pending machines and disabled accounts behind a valid cookie', async () => {
+    const { cookie, accountId } = await signedIn();
+    const [device] = await database.db.insert(devices)
+      .values({ accountId, name: 'Pending', publicKey: Buffer.alloc(32), status: 'pending' }).returning();
+    await database.db.insert(deviceAccounts).values({ accountId, deviceId: device!.id, scope: ['fs.read'] });
+    const read = () => app.inject({ method: 'POST', url: '/api/devices/' + device!.id + '/read',
+      headers: { cookie }, payload: { path: 'notes.txt' } });
+    expect.soft((await read()).statusCode).toBe(404);
+    await database.db.update(devices).set({ status: 'active' }).where(eq(devices.id, device!.id));
+    for (const state of [{ status: 'suspended' }, { status: 'active', deletedAt: new Date() }]) {
+      await database.db.update(accounts).set(state).where(eq(accounts.id, accountId));
+      expect.soft((await read()).statusCode).toBe(401);
+    }
+    expect(asked.some(call => call.deviceId === device!.id)).toBe(false);
+  });
+
   it('asks the machine the account owns and returns what it answered', async () => {
     const { cookie, accountId } = await signedIn();
 

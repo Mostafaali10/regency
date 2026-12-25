@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Database } from '../../db/client.js';
-import type { Auth } from '../../lib/auth.js';
+import { consentDevice, type Auth } from '../../lib/auth.js';
 import type { Config } from '../../lib/config.js';
 
 /**
@@ -57,7 +57,11 @@ export async function betterAuthRoutes(
       }
     }
 
-    const response = await auth.handler(new Request(url, { method, headers, body }));
+    const handle = () => auth.handler(new Request(url, { method, headers, body }));
+    const selected = (request.body as { device_id?: unknown } | undefined)?.device_id;
+    const response = method === 'POST' && url.pathname === '/api/auth/oauth2/consent'
+      ? await consentDevice.run(typeof selected === 'string' ? selected : '', handle)
+      : await handle();
 
     reply.code(response.status);
     response.headers.forEach((value, name) => {

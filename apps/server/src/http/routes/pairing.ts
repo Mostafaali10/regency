@@ -267,7 +267,7 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
       const locked = await tx
         .select({ id: accounts.id, status: accounts.status })
         .from(accounts)
-        .where(eq(accounts.id, entry.accountId))
+        .where(and(eq(accounts.id, entry.accountId), isNull(accounts.deletedAt)))
         .for('update');
 
       // A suspension has to bite here too. Sign-in already refuses an inactive account, but a

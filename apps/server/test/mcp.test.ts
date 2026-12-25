@@ -14,7 +14,7 @@ import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@regency/protocol';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { accounts, devices, invitedEmails } from '../src/db/schema.js';
+import { accounts, deviceAccounts, devices, invitedEmails } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
 import { resetAllRateLimiters } from '../src/lib/rate-limit.js';
 import { attachAgentChannel, type AgentChannel } from '../src/ws/channel.js';
@@ -165,6 +165,8 @@ beforeAll(async () => {
     status: 'active',
   });
 
+  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.read'] });
+
   server = createServer();
   channel = attachAgentChannel(server, { log: app.log, database: database.db });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -181,6 +183,44 @@ afterAll(async () => {
 });
 
 describe('P3 MCP endpoint', () => {
+  it('A05 rejects production startup with a development token', () => {
+    expect(() => loadConfig({
+      NODE_ENV: 'production', DATABASE_URL: config.DATABASE_URL, SESSION_SECRET: config.SESSION_SECRET,
+      EMAIL_ENCRYPTION_KEY: config.EMAIL_ENCRYPTION_KEY, GOOGLE_CLIENT_ID: config.GOOGLE_CLIENT_ID,
+      GOOGLE_CLIENT_SECRET: config.GOOGLE_CLIENT_SECRET, PUBLIC_BASE_URL: config.PUBLIC_BASE_URL,
+      MCP_BASE_URL: config.MCP_BASE_URL, MCP_TEST_TOKEN: TEST_TOKEN,
+    })).toThrow(/MCP_TEST_TOKEN/);
+  });
+
+  it('A05 checks pause, account status and device status on each development request', async () => {
+    const list = () => call({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    try {
+      await database.db.update(accounts).set({ pausedAt: new Date() }).where(eq(accounts.id, accountId));
+      expect.soft((await list()).statusCode).toBe(423);
+      await database.db.update(accounts).set({ pausedAt: null, status: 'suspended' }).where(eq(accounts.id, accountId));
+      expect.soft((await list()).statusCode).toBe(409);
+      await database.db.update(accounts).set({ status: 'active' }).where(eq(accounts.id, accountId));
+      await database.db.update(devices).set({ status: 'pending' }).where(eq(devices.id, DEVICE_ID));
+      expect.soft((await list()).statusCode).toBe(409);
+    } finally {
+      await database.db.update(accounts).set({ status: 'active', pausedAt: null }).where(eq(accounts.id, accountId));
+      await database.db.update(devices).set({ status: 'active' }).where(eq(devices.id, DEVICE_ID));
+    }
+  });
+
+  it('A03 A05 refuses a missing or empty development grant', async () => {
+    const list = () => call({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    try {
+      await database.db.update(deviceAccounts).set({ scope: [] }).where(eq(deviceAccounts.deviceId, DEVICE_ID));
+      expect((await list()).statusCode).toBe(403);
+      await database.db.delete(deviceAccounts).where(eq(deviceAccounts.deviceId, DEVICE_ID));
+      expect((await list()).statusCode).toBe(409);
+    } finally {
+      await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.read'] })
+        .onConflictDoUpdate({ target: [deviceAccounts.deviceId, deviceAccounts.accountId], set: { scope: ['fs.read'] } });
+    }
+  });
+
   it('refuses a call with no token, and says where to get one', async () => {
     const response = await call({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, null);
     expect(response.statusCode).toBe(401);

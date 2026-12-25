@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
 import { BETA_TOOLS, getTool } from '@regency/mcp-tools';
+import { activeGrant, scopesFromGrant } from '../policy/device-grant.js';
+export { scopesFromGrant } from '../policy/device-grant.js';
 import type { Database } from '../db/client.js';
-import { accounts, auditEvents, deviceAccounts, devices, toolCalls } from '../db/schema.js';
+import { accounts, auditEvents, toolCalls } from '../db/schema.js';
 import type { createAuth } from '../lib/auth.js';
 import type { Config } from '../lib/config.js';
 import { createRateLimiter } from '../lib/rate-limit.js';
@@ -109,6 +111,7 @@ function bearerToken(request: Request): string | null {
  */
 /** Who is calling, and what that caller may do. Filled by the credential, never by the body. */
 export interface McpCaller {
+  clientId?: string;
   /** The device this caller's tools run on. */
   deviceId: string;
   /** The account that device belongs to: what every audit row is keyed by. */
@@ -418,6 +421,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             // So the approval the device raises is stored against this call.
             toolCallId: toolCallId ?? undefined,
             accountId: caller.accountId,
+            clientId: caller.clientId,
           });
 
           const errorCode = answer.ok ? null : (answer.error?.code ?? null);
@@ -589,7 +593,7 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       );
     }
 
-    const device = await accountForDevice(options.database, config.MCP_TEST_DEVICE_ID);
+    const device = await activeGrant(options.database, config.MCP_TEST_DEVICE_ID);
     if (!device) {
       return json(
         {
@@ -602,83 +606,26 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
       );
     }
 
-    return handler(request, {
-      deviceId: device.deviceId,
-      accountId: device.accountId,
-      // The development token asks for everything; the machine decides what that means.
-      scopes: effectiveScopes(TOKEN_SCOPES, device.grant),
-    });
+    if (device.pausedAt) {
+      return json({ error: { code: 'E_PAUSED', message: device.reason?.trim() || 'Tool calls are paused.' } }, 423);
+    }
+    const scopes = effectiveScopes(TOKEN_SCOPES, device.grant);
+    if (!scopes.length) {
+      return json({ error: { code: 'E_SCOPE_DENIED', message: 'No authorized tool scopes.' } }, 403);
+    }
+    return handler(request, { deviceId: device.deviceId, accountId: device.accountId, scopes });
   };
 }
 
 /** The claims of a verified access token that this endpoint reads. */
-type AccessTokenClaims = { sub?: string; scope?: string; client_id?: string };
+type AccessTokenClaims = { sub?: string; scope?: string; client_id?: string; device_id?: string };
 
 /** Our tool scopes, as they would appear in a token's `scope` claim. */
 const TOOL_SCOPES: readonly Scope[] = [Scope.Read, Scope.Write, Scope.Execute];
 
-/**
- * The scopes a token actually carries.
- *
- * A token that never asked for a tool scope still has to work: an MCP client's default request is
- * `openid profile email`, and refusing that would make every client fail at the last step. Read is
- * the floor; `write` is only ever what the token asked for.
- */
 function scopesFromClaims(claims: AccessTokenClaims): readonly Scope[] {
   const granted = (claims.scope ?? '').split(/\s+/).filter(Boolean);
   return granted.filter((scope): scope is Scope => TOOL_SCOPES.some((known) => known === scope));
-}
-
-/** The active device this person's tools should run on: the one seen most recently. */
-export async function devicesForAuthUser(
-  database: Database,
-  authUserId: string,
-): Promise<{ deviceId: string; accountId: string; grant: readonly string[] }[]> {
-  const rows = await database
-    .select({ id: devices.id, accountId: devices.accountId, grant: deviceAccounts.scope })
-    .from(devices)
-    .innerJoin(accounts, eq(devices.accountId, accounts.id))
-    .leftJoin(
-      deviceAccounts,
-      and(
-        eq(deviceAccounts.deviceId, devices.id),
-        eq(deviceAccounts.accountId, devices.accountId),
-      ),
-    )
-    .where(
-      and(
-        eq(accounts.authUserId, authUserId),
-        // A suspended account keeps its rows but stops working: the device is only reachable
-        // while the account behind it is active.
-        eq(accounts.status, 'active'),
-        eq(devices.status, 'active'),
-        isNull(devices.revokedAt),
-      ),
-    )
-    .orderBy(desc(devices.lastSeen))
-    .limit(5);
-  return rows.map((row) => ({
-    deviceId: row.id,
-    accountId: row.accountId,
-    grant: row.grant ?? ['fs.read'],
-  }));
-}
-
-/** What a stored device grant permits, as tool scopes. */
-const GRANT_SCOPES: Record<string, readonly Scope[]> = {
-  'fs.read': [Scope.Read],
-  'fs.write': [Scope.Read, Scope.Write],
-  'fs.execute': [Scope.Read, Scope.Execute],
-};
-
-export function scopesFromGrant(grant: readonly string[]): readonly Scope[] {
-  const allowed = new Set<Scope>();
-  for (const entry of grant) {
-    for (const scope of GRANT_SCOPES[entry] ?? []) {
-      allowed.add(scope);
-    }
-  }
-  return [...allowed];
 }
 
 /**
@@ -694,31 +641,6 @@ export function effectiveScopes(
 ): readonly Scope[] {
   const allowed = scopesFromGrant(grant);
   return tokenScopes.filter((scope) => allowed.includes(scope));
-}
-
-/**
- * The account and the grant behind a device, for the development token, which names a device and
- * no user. The grant is read here too: a shortcut for developers must not be a way around the
- * permission the person set on their own machine.
- */
-async function accountForDevice(
-  database: Database,
-  deviceId: string,
-): Promise<{ deviceId: string; accountId: string; grant: readonly string[] } | null> {
-  const rows = await database
-    .select({ accountId: devices.accountId, grant: deviceAccounts.scope })
-    .from(devices)
-    .leftJoin(
-      deviceAccounts,
-      and(
-        eq(deviceAccounts.deviceId, devices.id),
-        eq(deviceAccounts.accountId, devices.accountId),
-      ),
-    )
-    .where(eq(devices.id, deviceId))
-    .limit(1);
-  const row = rows[0];
-  return row ? { deviceId, accountId: row.accountId, grant: row.grant ?? ['fs.read'] } : null;
 }
 
 /**
@@ -763,49 +685,24 @@ export function createOAuthMcpHandler(
     auth as unknown as Parameters<typeof requireMcpAuth>[0],
     async (request: Request, claims: AccessTokenClaims) => {
       const authUserId = claims.sub;
-      if (!authUserId) {
-        return json({ error: { code: 'E_UNAUTHENTICATED', message: 'The token names no user.' } }, 401);
+      if (!authUserId || !claims.client_id) {
+        return json({ error: { code: 'E_UNAUTHENTICATED', message: 'A user and client are required.' } }, 401);
       }
-      const candidates = await devicesForAuthUser(database, authUserId);
-      if (candidates.length === 0) {
-        return json(
-          {
-            error: {
-              code: 'E_NO_DEVICE',
-              message: 'No approved device is paired to this account yet.',
-            },
-          },
-          409,
-        );
+      const chosen = await activeGrant(database, claims.device_id ?? '', claims.client_id);
+      if (!chosen || chosen.authUserId !== authUserId) {
+        return json({ error: { code: 'E_NO_DEVICE', message: 'The authorized device is unavailable.' } }, 409);
       }
-
-      // The person's own stop is checked before a device is even chosen. A valid token is not
-      // permission to reach a machine somebody has told us to leave alone, and answering
-      // E_DEVICE_OFFLINE here would have blamed the network for a decision.
-      const paused = await accountPaused(database, candidates[0]!.accountId);
-      if (paused !== null) {
-        return json({ error: { code: 'E_PAUSED', message: paused } }, 423);
+      if (chosen.pausedAt) {
+        return json({ error: { code: 'E_PAUSED', message: chosen.reason?.trim() || 'Tool calls are paused.' } }, 423);
       }
-      // A stored device can be switched off, and its row does not say so. Prefer one that holds a
-      // socket right now, and fall back to the most recently seen: the call then fails with
-      // E_DEVICE_OFFLINE from the channel, which is a truthful answer, rather than silently
-      // routing to a machine that is not there.
-      const channel = options.getChannel();
-      const chosen =
-        candidates.find((candidate) => channel?.isConnected(candidate.deviceId)) ?? candidates[0]!;
-      // A token that names no tool scope is a client speaking OAuth and not our vocabulary:
-      // every connector registers with `openid profile email` and nothing else. It is not asking
-      // for read either. What it gets is what the machine's owner allowed, and every mutating
-      // call still stops at a local approval on that machine. A token that does name scopes can
-      // only narrow what it gets, never widen it.
-      const tokenScopes = scopesFromClaims(claims);
+      const scopes = effectiveScopes(
+        scopesFromClaims(claims).filter(scope => chosen.consent?.includes(scope)), chosen.grant,
+      );
+      if (!scopes.length) {
+        return json({ error: { code: 'E_SCOPE_DENIED', message: 'No authorized tool scopes.' } }, 403);
+      }
       return handler(request, {
-        deviceId: chosen.deviceId,
-        accountId: chosen.accountId,
-        scopes:
-          tokenScopes.length > 0
-            ? effectiveScopes(tokenScopes, chosen.grant)
-            : scopesFromGrant(chosen.grant),
+        deviceId: chosen.deviceId, accountId: chosen.accountId, clientId: claims.client_id, scopes,
       });
     },
     { resource },

@@ -100,5 +100,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`invalid environment: ${keys.join(', ')}`);
   }
 
+  if (parsed.data.NODE_ENV === 'production' && parsed.data.MCP_TEST_TOKEN) {
+    throw new Error('invalid environment: MCP_TEST_TOKEN is forbidden in production');
+  }
   return { ...parsed.data, version: SERVER_VERSION };
 }

@@ -15,7 +15,7 @@ import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@regency/protocol';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { accounts, approvals, auditEvents, devices, invitedEmails, toolCalls } from '../src/db/schema.js';
+import { accounts, approvals, auditEvents, deviceAccounts, devices, invitedEmails, toolCalls } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
 import { createJsonRpcHandler } from '../src/mcp/server.js';
 import { Scope } from '../src/policy/scopes.js';
@@ -245,6 +245,8 @@ beforeAll(async () => {
       status: 'active',
     })
     .onConflictDoNothing();
+
+  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.write'] });
 
   server = createServer();
   channel = attachAgentChannel(server, { log: app.log, database: database.db });

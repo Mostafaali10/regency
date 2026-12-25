@@ -11,8 +11,23 @@
   and backup drill remain unverified on this branch. The separate route
   coverage work in batch 7 is still pending.
 
-Batch 1 awaits a green hosted run. D01 in batch 2 conflicts with decision D22,
-and D06 in batch 4 conflicts with D19. Both need owner decisions before implementation.
+## Audit batch 1 (local verification only)
+
+The owner authorized local checks for this batch. Hosted CI remains pending for
+both batches. Existing OAuth clients must reconnect and choose a device. Earlier
+access and refresh tokens have no device reference and cannot authorize tool calls.
+The changes use the existing Better Auth consent and refresh tables.
+
+| Finding | Behavior | Server acceptance tests |
+|---|---|---|
+| A01 | MCP requires a tool scope in the token, the client's current consent and the device grant. Identity scopes alone grant no tools. | `oauth-round-trip.test.ts` |
+| A02 | Consent names one owned active device. Refresh preserves the choice and calls never switch machines. | `oauth-round-trip.test.ts` |
+| A03 | A missing device grant denies access. A scope update must affect one row. | `device-read.test.ts`, `oauth-round-trip.test.ts`, `mcp.test.ts` |
+| A04 | Dashboard and channel check active accounts and devices. Dispatch rechecks authorization before sending. | `device-read.test.ts`, `dispatch.test.ts` |
+| A05 | Production configuration rejects a test token. Development calls require an active, unpaused account and a read grant. | `mcp.test.ts` |
+
+D01 in batch 2 conflicts with decision D22, and D06 in batch 4 conflicts with D19.
+Both need owner decisions before implementation.
 
 ## Components
 
