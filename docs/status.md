@@ -167,12 +167,15 @@ executed).
 - `sessions.ip` is an `inet` column, stored as given. The plan's encryption rules say to encrypt
   the IP where it is stored, and the plan's own schema types it as `inet`; keeping it queryable
   wins for the beta. Encrypting it means a text column and a migration.
-- Key rotation (plan: every 90 days with gradual re-encryption) is not built, and the stored
-  envelope carries no key id, so rotation needs a code change as well as a key. It must land
-  before the first rotation is due, not after.
-- The invite list has no read side. Adding an address twice is harmless and reported, but there is
-  no way to audit who is on it without the original addresses; a small `--list` that stores the
-  address encrypted alongside the hash would fix that, and it is not built yet.
+- Key rotation is built: the envelope carries the id of the key that sealed it (`v2:<id>:...`),
+  `EMAIL_ENCRYPTION_KEY_ID` and `EMAIL_ENCRYPTION_KEYS` form a ring so a new key can be current while
+  old rows still open, and `pnpm rotate-email-key` re-seals them in batches with a read-back check
+  (`test/keyring-e06b.test.ts`, `test/rotate-email-key.test.ts`). What remains is the schedule: the
+  ninety-day cadence is an operational reminder, not code.
+- The invite list has a read side: `invited_emails.email_encrypted` keeps the address sealed beside
+  the hash, and `pnpm invite --list` prints each address, when it was invited and whether it has
+  signed up (`test/invites-e07.test.ts`). Rows invited before the column existed show as
+  "invited before addresses were stored" rather than being guessed at.
 - The image still copies the whole workspace. `pnpm deploy --filter @regency/server --prod` in
   the runtime stage is the fix, and it needs a Docker run to verify before it lands.
 - Pair codes live in memory for ten minutes (`lib/pairing-codes.ts`). A restart costs one

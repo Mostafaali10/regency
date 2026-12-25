@@ -61,7 +61,7 @@ export async function accountForUser(
       .values({
         authUserId: user.id,
         googleSub: null,
-        email: encryptField(normalizeEmail(user.email), config.EMAIL_ENCRYPTION_KEY),
+        email: encryptField(normalizeEmail(user.email), config.keyRing),
         emailHash,
         name: user.name?.trim() || normalizeEmail(user.email),
         status: 'active',

@@ -188,7 +188,7 @@ describe('P1 Google sign-in', () => {
       .limit(1);
     expect(row).toHaveLength(1);
     expect(row[0].email).not.toBe('invited@example.test');
-    expect(row[0].email.startsWith('v1:')).toBe(true);
+    expect(row[0].email.startsWith('v2:k1:')).toBe(true);
     // Lookup still works: the hash is derived from the address before encryption.
     expect(row[0].emailHash).toBe(emailHash('invited@example.test'));
   });
@@ -263,7 +263,7 @@ describe('P1 Google sign-in', () => {
       .insert(accounts)
       .values({
         googleSub: 'google-other-account',
-        email: encryptField('other@example.test', config.EMAIL_ENCRYPTION_KEY),
+        email: encryptField('other@example.test', config.keyRing),
         emailHash: emailHash('other@example.test'),
         name: 'Other Account',
         status: 'active',
