@@ -7,6 +7,7 @@ import { healthRoutes } from './http/routes/health.js';
 import { deviceRoutes } from './http/routes/devices.js';
 import { safetyRoutes } from './http/routes/safety.js';
 import { clientRoutes } from './http/routes/clients.js';
+import { operatorRoutes } from './http/routes/operator.js';
 import { createPairingStore, type RedisCommands } from './lib/pairing-store.js';
 import { RedisRateLimitStore, setRateLimitStore } from './lib/rate-limit.js';
 import { createClient } from 'redis';
@@ -178,6 +179,7 @@ export async function buildApp(
     auth,
   });
   await app.register(clientRoutes, { config, database: dependencies.database, auth });
+  await app.register(operatorRoutes, { config, database: dependencies.database, auth });
 
   await app.register(betterAuthRoutes, { config, database: dependencies.database, auth });
   await app.register(pairingRoutes, {

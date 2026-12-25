@@ -1,0 +1,105 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+type OperatorAccount = {
+  id: string;
+  name: string;
+  status: string;
+  email: string | null;
+  created_at: string | null;
+  paused: boolean;
+  devices: number;
+  last_session: string | null;
+};
+
+type Overview = { operators: number; invites: number; accounts: OperatorAccount[] };
+
+/**
+ * The page the person running the beta opens: who is on it, what they have paired, what is waiting.
+ *
+ * It asks the server and shows what it is given. The server decides whether this person is an
+ * operator at all and answers 404 when they are not, so this page cannot widen its own access.
+ */
+export default function OperatorPage() {
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/operator/overview", { cache: "no-store" })
+      .then(async response => {
+        if (cancelled) return;
+        if (response.status === 404) {
+          setError("Not found.");
+          return;
+        }
+        if (response.status === 401) {
+          setError("Sign in first.");
+          return;
+        }
+        if (!response.ok) {
+          setError("Could not load the overview.");
+          return;
+        }
+        setOverview((await response.json()) as Overview);
+      })
+      .catch(() => {
+        if (!cancelled) setError("Could not load the overview.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (error) {
+    return (
+      <main>
+        <h1>Operator</h1>
+        <p className="muted">{error}</p>
+      </main>
+    );
+  }
+
+  if (!overview) {
+    return (
+      <main>
+        <h1>Operator</h1>
+        <p className="muted">Loading...</p>
+      </main>
+    );
+  }
+
+  return (
+    <main>
+      <h1>Operator</h1>
+      <p className="muted">
+        {overview.accounts.length} accounts, {overview.invites} addresses on the allowlist.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Address</th>
+            <th>Name</th>
+            <th>Status</th>
+            <th>Devices</th>
+            <th>Last session</th>
+            <th>Joined</th>
+          </tr>
+        </thead>
+        <tbody>
+          {overview.accounts.map(account => (
+            <tr key={account.id}>
+              <td>{account.email ?? "(sealed with a key that is no longer configured)"}</td>
+              <td>{account.name}</td>
+              <td>{account.paused ? "stopped" : account.status}</td>
+              <td>{account.devices}</td>
+              <td>{account.last_session ? account.last_session.slice(0, 16).replace("T", " ") : "never"}</td>
+              <td>{account.created_at ? account.created_at.slice(0, 10) : ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </main>
+  );
+}
