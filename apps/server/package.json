@@ -14,7 +14,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "invite": "tsx scripts/invite.ts",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "seal-ips": "tsx scripts/seal-ips.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "^1.7.31",

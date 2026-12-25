@@ -164,9 +164,14 @@ executed).
 - PostgreSQL 16 is the version in the plan; see D12.
 - Node 24 LTS in CI and images; a newer Node on a development machine is allowed but CI is the
   reference.
-- `sessions.ip` is an `inet` column, stored as given. The plan's encryption rules say to encrypt
-  the IP where it is stored, and the plan's own schema types it as `inet`; keeping it queryable
-  wins for the beta. Encrypting it means a text column and a migration.
+- `sessions.ip` and `audit_events.ip` are text columns holding the same `v2:<key id>:...`
+  envelope as an account email (`lib/ip.ts`), so an address is sealed wherever it is written:
+  sign-in, the agent channel's revoke, the MCP audit trail, and the device, passkey and safety
+  events. Nothing looks a session or an audit row up by address, so no query was lost. Migration
+  `0013_sealed_ips.sql` converts both columns, and `pnpm --filter @regency/server seal-ips`
+  re-seals rows written before it, in batches, until it reports 0 remaining
+  (`test/ip-sealing-e09.test.ts`). Reading one back needs the key ring: `openIp` returns null
+  rather than guessing when the key is gone.
 - Key rotation is built: the envelope carries the id of the key that sealed it (`v2:<id>:...`),
   `EMAIL_ENCRYPTION_KEY_ID` and `EMAIL_ENCRYPTION_KEYS` form a ring so a new key can be current while
   old rows still open, and `pnpm rotate-email-key` re-seals them in batches with a read-back check

@@ -1,3 +1,4 @@
+import { sealIp } from '../../lib/ip.js';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { and, eq, gt, isNull } from 'drizzle-orm';
@@ -305,7 +306,7 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
       accountId: account.id,
       tokenHash: hashToken(token),
       ua: request.headers['user-agent']?.slice(0, 500),
-      ip: typeof request.ip === 'string' ? request.ip : undefined,
+      ip: typeof request.ip === 'string' ? sealIp(request.ip, config.keyRing) : null,
       lastUsedAt: new Date(),
       expiresAt: new Date(Date.now() + SESSION_MS),
     });
@@ -378,7 +379,7 @@ export const authRoutes: FastifyPluginAsync<AuthOptions> = async (app, options) 
         action: 'account.signed_out_everywhere',
         subjectType: 'account',
         subjectId: accountId,
-        ip: request.ip,
+        ip: sealIp(request.ip, config.keyRing),
       });
     });
 

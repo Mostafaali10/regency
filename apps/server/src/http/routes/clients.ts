@@ -1,3 +1,4 @@
+import { sealIp } from '../../lib/ip.js';
 import { and, eq } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import type { Database } from '../../db/client.js';
@@ -135,7 +136,7 @@ export const clientRoutes: FastifyPluginAsync<ClientOptions> = async (app, optio
         action: 'client.scopes_changed',
         subjectType: 'client',
         subjectId: null,
-        ip: request.ip,
+        ip: sealIp(request.ip, config.keyRing),
         meta: { clientId, before: change.before, after: change.after },
       });
       return { client_id: clientId, scopes: change.after };
@@ -166,7 +167,7 @@ export const clientRoutes: FastifyPluginAsync<ClientOptions> = async (app, optio
         subjectType: 'client',
         // A client id is the client's own identifier, not one of our uuids, so it rides in meta.
         subjectId: null,
-        ip: request.ip,
+        ip: sealIp(request.ip, config.keyRing),
         meta: { clientId, tokens, consents },
       });
       return { client_id: clientId, tokens, consents };

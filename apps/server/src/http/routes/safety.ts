@@ -1,3 +1,4 @@
+import { sealIp } from '../../lib/ip.js';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { count, desc, eq } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
@@ -67,7 +68,7 @@ export const safetyRoutes: FastifyPluginAsync<{
           .where(eq(accounts.id, account.id));
         await tx.insert(auditEvents).values({
           accountId: account.id, actor: 'user', action: paused ? 'account.paused' : 'account.resumed',
-          subjectType: 'account', subjectId: account.id, ip: request.ip,
+          subjectType: 'account', subjectId: account.id, ip: sealIp(request.ip, options.config.keyRing),
           meta: { reason: paused ? reason || null : null },
         });
       };
@@ -136,7 +137,7 @@ export const safetyRoutes: FastifyPluginAsync<{
         action: 'audit.exported',
         subjectType: 'account',
         subjectId: account.id,
-        ip: request.ip,
+        ip: sealIp(request.ip, options.config.keyRing),
       });
 
       // E03: say whether this is the whole trail. A silent cap is a file that looks complete.

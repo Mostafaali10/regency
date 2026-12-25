@@ -1,3 +1,4 @@
+import { sealIp } from '../../lib/ip.js';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import {
@@ -132,7 +133,7 @@ export const passkeyRoutes: FastifyPluginAsync<{
       if (!added) rejected();
       await tx.insert(auditEvents).values({
         accountId: account.id, actor: 'user', action: 'passkey.added', subjectType: 'account',
-        subjectId: account.id, ip: request.ip, meta: { deviceType: credentialDeviceType, backedUp: credentialBackedUp },
+        subjectId: account.id, ip: sealIp(request.ip, config.keyRing), meta: { deviceType: credentialDeviceType, backedUp: credentialBackedUp },
       });
     });
     return reply.code(201).send({ ok: true });
@@ -151,7 +152,7 @@ export const passkeyRoutes: FastifyPluginAsync<{
         reason: 'passkey.removed',
       });
       await tx.insert(auditEvents).values({ accountId: account.id, actor: 'user',
-        action: 'passkey.removed', subjectType: 'account', subjectId: account.id, ip: request.ip });
+        action: 'passkey.removed', subjectType: 'account', subjectId: account.id, ip: sealIp(request.ip, config.keyRing) });
       return { ok: true };
     });
   });
@@ -200,7 +201,7 @@ export const passkeyRoutes: FastifyPluginAsync<{
       if (!updated.length) rejected();
       await consume(tx, row.id, stored.id);
       await tx.insert(auditEvents).values({ accountId: account.id, actor: 'user', action: 'step_up.confirmed',
-        subjectType: 'account', subjectId: account.id, ip: request.ip, meta: { action: body.action } });
+        subjectType: 'account', subjectId: account.id, ip: sealIp(request.ip, config.keyRing), meta: { action: body.action } });
     });
     return { ok: true, action: body.action, proof: row.id };
   });
