@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   customType,
   index,
   inet,
@@ -286,3 +287,72 @@ export const auditEvents = pgTable(
     index('idx_audit_events_action_created').on(table.action, table.createdAt),
   ],
 );
+
+/**
+ * A WebAuthn credential the owner enrolled. The private key never leaves the authenticator: this
+ * row is the public half, and a signature checked against it is the only proof the site accepts
+ * that a person was physically present.
+ *
+ * One row per credential rather than per account: a phone and a laptop are two, and losing one
+ * must not lock the owner out of the other.
+ */
+export const passkeys = pgTable(
+  'passkeys',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    /** The credential id the authenticator chose, base64url. Unique across the whole site. */
+    credentialId: text('credential_id').notNull(),
+    /** COSE public key, base64url. Public material, so it is stored as-is. */
+    publicKey: text('public_key').notNull(),
+    /** The signature counter, when the authenticator keeps one. A counter that goes backwards is a clone. */
+    counter: integer('counter').notNull().default(0),
+    transports: text('transports').array().notNull().default(sql`ARRAY[]::text[]`),
+    /** 'singleDevice' or 'multiDevice', as the authenticator reported it. */
+    deviceType: text('device_type'),
+    /** Whether the credential is synced by a platform (iCloud Keychain, Google Password Manager). */
+    backedUp: boolean('backed_up').notNull().default(false),
+    /** What the owner called it, for the list on the dashboard. */
+    name: text('name'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('uq_passkeys_credential').on(table.credentialId),
+    index('idx_passkeys_account').on(table.accountId),
+  ],
+);
+
+/**
+ * One step-up challenge, waiting to be answered.
+ *
+ * The challenge lives on the server rather than in the browser so it cannot be replayed or
+ * invented: the row is created for one action, expires in minutes, and is consumed by the
+ * verification that answers it.
+ */
+export const stepUps = pgTable(
+  'step_ups',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    /** Which of the four account actions this challenge is for. */
+    action: text('action').notNull(),
+    /** base64url challenge handed to the authenticator. */
+    challenge: text('challenge').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    /** When the signature answered it. Set once; the row is dead after that. */
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    /** When the action it was taken for actually spent it. One confirmation, one action. */
+    usedForAt: timestamp('used_for_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('uq_step_ups_challenge').on(table.challenge),
+    index('idx_step_ups_account_action').on(table.accountId, table.action, table.createdAt),
+  ],
+);
+

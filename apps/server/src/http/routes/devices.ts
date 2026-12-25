@@ -8,6 +8,7 @@ import type { Auth } from '../../lib/auth.js';
 import { accountForRequest } from '../../lib/session-account.js';
 import type { AgentChannel } from '../../ws/channel.js';
 import { accountPaused, beginToolCall, finishToolCall, scopesFromGrant } from '../../mcp/server.js';
+import { STEP_UP_REQUIRED, takeStepUp } from './passkeys.js';
 import { Scope } from '../../policy/scopes.js';
 import { randomUUID } from 'node:crypto';
 
@@ -286,6 +287,11 @@ export const deviceRoutes: FastifyPluginAsync<{
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
 
+    // One of the four actions a session alone may not perform (plan 2.3). A passkey answers for
+    // it once one is enrolled; before that there is nothing to answer with, and the gate opens.
+    if (!(await takeStepUp(options.database, account.id, 'device.add'))) {
+      return reply.code(428).send(STEP_UP_REQUIRED);
+    }
     const { id } = request.params as { id: string };
     const updated = await options.database
       .update(devices)
@@ -323,6 +329,11 @@ export const deviceRoutes: FastifyPluginAsync<{
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
 
+    // One of the four actions a session alone may not perform (plan 2.3). A passkey answers for
+    // it once one is enrolled; before that there is nothing to answer with, and the gate opens.
+    if (!(await takeStepUp(options.database, account.id, 'device.scopes'))) {
+      return reply.code(428).send(STEP_UP_REQUIRED);
+    }
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as { scopes?: unknown };
     if (!Array.isArray(body.scopes) || body.scopes.some((entry) => typeof entry !== 'string')) {
@@ -402,6 +413,11 @@ export const deviceRoutes: FastifyPluginAsync<{
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
 
+    // One of the four actions a session alone may not perform (plan 2.3). A passkey answers for
+    // it once one is enrolled; before that there is nothing to answer with, and the gate opens.
+    if (!(await takeStepUp(options.database, account.id, 'device.revoke'))) {
+      return reply.code(428).send(STEP_UP_REQUIRED);
+    }
     const { id } = request.params as { id: string };
     const updated = await options.database
       .update(devices)

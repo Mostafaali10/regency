@@ -5,6 +5,7 @@ import { accounts, auditEvents, toolCalls } from '../../db/schema.js';
 import type { Config } from '../../lib/config.js';
 import type { Auth } from '../../lib/auth.js';
 import { accountForRequest } from '../../lib/session-account.js';
+import { STEP_UP_REQUIRED, takeStepUp } from './passkeys.js';
 
 /**
  * The stop switch.
@@ -92,6 +93,66 @@ export const safetyRoutes: FastifyPluginAsync<{
     };
   });
 
+
+  /**
+   * The whole trail, as a file.
+   *
+   * This is the one read that leaves with everything in it, which is why it is one of the four
+   * actions that ask for a passkey: an audit log is worth stealing precisely because it says what
+   * happened and when, and a session cookie is not a person.
+   */
+  app.get('/api/audit/export', async (request, reply) => {
+    const account = await whoami(request);
+    if (!account) {
+      return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
+    }
+
+    if (!(await takeStepUp(options.database, account.id, 'audit.export'))) {
+      return reply.code(428).send(STEP_UP_REQUIRED);
+    }
+
+    const calls = await options.database
+      .select({
+        tool: toolCalls.tool,
+        outcome: toolCalls.outcome,
+        errorCode: toolCalls.errorCode,
+        durationMs: toolCalls.durationMs,
+        decision: toolCalls.decision,
+        createdAt: toolCalls.createdAt,
+      })
+      .from(toolCalls)
+      .where(eq(toolCalls.accountId, account.id))
+      .orderBy(desc(toolCalls.createdAt))
+      .limit(5000);
+
+    const events = await options.database
+      .select({
+        action: auditEvents.action,
+        subjectType: auditEvents.subjectType,
+        meta: auditEvents.meta,
+        createdAt: auditEvents.createdAt,
+      })
+      .from(auditEvents)
+      .where(eq(auditEvents.accountId, account.id))
+      .orderBy(desc(auditEvents.createdAt))
+      .limit(5000);
+
+    await options.database.insert(auditEvents).values({
+      accountId: account.id,
+      actor: 'user',
+      action: 'audit.exported',
+      subjectType: 'account',
+      subjectId: account.id,
+      ip: request.ip,
+    });
+
+    reply.header('content-disposition', 'attachment; filename="regency-audit.json"');
+    return {
+      exported_at: new Date().toISOString(),
+      calls: calls.map((row) => ({ ...row, at: row.createdAt.toISOString(), createdAt: undefined })),
+      events: events.map((row) => ({ ...row, at: row.createdAt.toISOString(), createdAt: undefined })),
+    };
+  });
   /**
    * What happened on this account, newest first.
    *

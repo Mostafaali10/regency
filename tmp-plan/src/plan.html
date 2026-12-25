@@ -1,0 +1,1750 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>خطة منتج — يد ويندوز عبر MCP</title>
+<meta name="author" content="Mostafa Ali">
+<meta name="description" content="خطة منتج كاملة لبناء خدمة تحكّم بويندوز عبر MCP: موقع، وكيل .NET 10، نقطة MCP بـOAuth 2.1، أمان، مراحل، وتكلفة مُتحقَّق منها.">
+<meta name="keywords" content="MCP, Windows agent, OAuth 2.1, VPS, product plan">
+<style>
+@page {
+  size: A4;
+  margin: 17mm 15mm 15mm 15mm;
+  @top-right {
+    content: "يد ويندوز عبر MCP · خطة منتج";
+    font-family: "Noto Sans Arabic"; font-size: 7pt; color: #94a3b8;
+    vertical-align: bottom; padding-bottom: 2mm;
+  }
+  @top-left {
+    content: string(sect);
+    font-family: "Noto Sans Arabic"; font-size: 7pt; color: #0f766e;
+    vertical-align: bottom; padding-bottom: 2mm;
+  }
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    font-family: "DejaVu Sans Mono"; font-size: 7.5pt; color: #475569;
+    vertical-align: top; padding-top: 2.5mm;
+  }
+  @bottom-left {
+    content: "نسخة 1.3 · 21 ديسمبر 2026 · أسعار مُتحقَّق منها في هذا التاريخ";
+    font-family: "Noto Sans Arabic"; font-size: 6.8pt; color: #94a3b8;
+    vertical-align: top; padding-top: 2.5mm;
+  }
+}
+@page cover {
+  margin: 0;
+  @top-right { content: none; } @top-left { content: none; }
+  @bottom-right { content: none; } @bottom-left { content: none; }
+}
+
+html { font-size: 9.35pt; }
+body {
+  font-family: "Noto Sans Arabic", "Noto Naskh Arabic", sans-serif;
+  color: #1e293b; line-height: 1.56; margin: 0;
+  text-align: justify; hyphens: none;
+}
+h1, h2, h3, h4 { font-family: "Noto Kufi Arabic", "Noto Sans Arabic", sans-serif; color: #0f172a; line-height: 1.4; }
+h1 {
+  font-size: 15pt; font-weight: 700; margin: 0 0 3mm 0; padding: 0 0 2mm 0;
+  border-bottom: 2pt solid #0f766e; break-after: avoid;
+}
+h1 .n { color: #14b8a6; font-family: "DejaVu Sans Mono"; font-size: 12pt; margin-left: 2mm; }
+h2 { font-size: 11pt; font-weight: 700; margin: 5mm 0 1.4mm 0; color: #0f766e; break-after: avoid; }
+h3 { font-size: 9.8pt; font-weight: 700; margin: 4mm 0 1.2mm 0; color: #1e293b; break-after: avoid; }
+p { margin: 0 0 2.4mm 0; }
+ul, ol { margin: 0 0 2.6mm 0; padding-right: 5mm; }
+li { margin-bottom: 1.1mm; }
+b, strong { color: #0f172a; }
+.ltr, .num { direction: ltr; unicode-bidi: isolate; font-family: "DejaVu Sans Mono"; font-size: 8.6pt; }
+a { color: #0f766e; text-decoration: none; }
+code, .mono { font-family: "DejaVu Sans Mono"; font-size: 8pt; direction: ltr; unicode-bidi: isolate; }
+
+.cover { page: cover; height: 297mm; overflow: hidden; background: #0f172a; color: #e2e8f0; padding: 34mm 22mm 18mm 22mm; box-sizing: border-box; position: relative; }
+.cover .kicker { font-family: "DejaVu Sans Mono"; font-size: 8.5pt; letter-spacing: 1.5pt; color: #2dd4bf; margin-bottom: 10mm; direction: ltr; text-align: right; }
+.cover h1 { border: none; color: #ffffff; font-size: 33pt; line-height: 1.28; margin: 0 0 6mm 0; padding: 0; font-weight: 700; }
+.cover .sub { font-size: 12.5pt; color: #99f6e4; line-height: 1.6; margin: 0 0 4mm 0; font-family: "Noto Sans Arabic"; }
+.cover .lede { font-size: 10pt; color: #cbd5e1; max-width: 150mm; line-height: 1.85; }
+.cover .rule { width: 34mm; height: 3pt; background: #14b8a6; margin: 9mm 0 9mm 0; }
+.cover .meta { position: absolute; bottom: 20mm; right: 22mm; left: 22mm; border-top: 0.6pt solid #334155; padding-top: 4mm; font-size: 8pt; color: #94a3b8; }
+.cover .meta table { width: 100%; border-collapse: collapse; }
+.cover .meta td { padding: 0 0 0 4mm; vertical-align: top; border: none; background: transparent; }
+.cover-tags { margin-top: 9mm; display: flex; gap: 2.5mm; }
+.cover-tags span { border: 0.6pt solid #334155; color: #94a3b8; font-size: 7.6pt; padding: 1.3mm 2.8mm; border-radius: 1.2mm; }
+.cover .meta .v { color: #e2e8f0; font-size: 8.8pt; white-space: nowrap; }
+.cover .badge { display: inline-block; border: 0.7pt solid #2dd4bf; color: #5eead4; font-size: 7.6pt; padding: 1.2mm 3mm; border-radius: 2mm; margin-bottom: 8mm; font-family: "Noto Sans Arabic"; }
+
+.toc { margin-top: 2mm; }
+.toc .row { display: flex; align-items: baseline; border-bottom: 0.5pt dotted #cbd5e1; padding: 2.1mm 0 1.1mm 0; font-size: 9.6pt; }
+.toc .row .t { flex: 1; }
+.toc .row .p { font-family: "DejaVu Sans Mono"; font-size: 8.4pt; color: #0f766e; }
+.toc .row .p::after { content: target-counter(attr(data-ref), page); }
+.toc .sub { padding-right: 6mm; font-size: 8.8pt; color: #475569; border-bottom: 0.4pt dotted #e2e8f0; }
+
+.box { text-align: right; border: 0.7pt solid #cbd5e1; border-right: 3pt solid #0f766e; background: #f8fafc; padding: 3.4mm 4mm 2.4mm 4mm; margin: 3mm 0 4mm 0; break-inside: avoid; }
+.box h4 { margin: 0 0 1.6mm 0; font-size: 9.6pt; color: #0f766e; }
+.box p:last-child, .box ul:last-child { margin-bottom: 0; }
+.warn { border-right-color: #b45309; background: #fffbeb; }
+.warn h4 { color: #b45309; }
+
+table { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 2mm 0 4mm 0; font-size: 8.4pt; break-inside: avoid; }
+td, th { overflow-wrap: break-word; }
+tbody tr { break-inside: avoid; }
+table.split { break-inside: auto; }
+thead { display: table-header-group; }
+th { background: #0f172a; color: #f1f5f9; font-weight: 700; padding: 2mm 2mm; text-align: right; font-size: 8.2pt; border: 0.5pt solid #0f172a; }
+td { text-align: right; padding: 1.7mm 2mm; border: 0.5pt solid #dbe3ec; vertical-align: top; line-height: 1.5; }
+tbody tr:nth-child(even) td { background: #f8fafc; }
+td.c, th.c { text-align: center; }
+td.n { font-family: "DejaVu Sans Mono"; font-size: 7.8pt; direction: ltr; text-align: left; }
+.small { font-size: 8.2pt; color: #475569; }
+.caption { font-size: 7.8pt; color: #64748b; margin: -2mm 0 4mm 0; }
+
+pre.diagram {
+  font-family: "DejaVu Sans Mono"; font-size: 7.1pt; line-height: 1.32; direction: ltr; text-align: left;
+  background: #0f172a; color: #cbd5e1; padding: 4.5mm 25mm; margin: 2mm 0 1mm 0; white-space: pre; text-align: left;
+  border-radius: 1.5mm; unicode-bidi: isolate; break-inside: avoid;
+}
+pre.code {
+  font-family: "DejaVu Sans Mono"; font-size: 7.4pt; line-height: 1.45; direction: ltr; text-align: left;
+  background: #f1f5f9; border: 0.5pt solid #cbd5e1; border-right: 2.5pt solid #14b8a6;
+  padding: 2.6mm 3mm; margin: 2mm 0 3.5mm 0; white-space: pre; unicode-bidi: isolate; break-inside: avoid;
+}
+.two { display: flex; gap: 4mm; }
+.two > div { flex: 1; }
+.kpi { display: flex; gap: 3mm; margin: 3mm 0 4mm 0; }
+.kpi div { flex: 1; border: 0.6pt solid #dbe3ec; border-top: 2.5pt solid #14b8a6; padding: 2.4mm 3mm; background: #ffffff; }
+.kpi .k { font-size: 7.6pt; color: #64748b; margin-bottom: 1mm; }
+.kpi .v { font-size: 13pt; font-family: "DejaVu Sans Mono"; color: #0f172a; direction: ltr; text-align: right; }
+.kpi .u { font-size: 7.6pt; color: #64748b; }
+.tag { display: inline-block; background: #ccfbf1; color: #0f766e; font-size: 7.2pt; padding: 0.5mm 2mm; border-radius: 1.2mm; margin-left: 1.5mm; }
+.tag.grey { background: #e2e8f0; color: #475569; }
+.pb { break-before: page; }
+.avoid { break-inside: avoid; }
+.src td { font-size: 7.6pt; }
+.u { direction: ltr; text-align: left; font-family: "DejaVu Sans Mono"; font-size: 6.9pt; word-break: break-all; color: #0f766e; }
+.cellnum { direction: ltr; unicode-bidi: isolate; font-family: "DejaVu Sans Mono"; font-weight: 700; }
+.src td.u { font-family: "DejaVu Sans Mono"; font-size: 6.7pt; direction: ltr; text-align: left; word-break: break-all; color: #0f766e; }
+.accept { text-align: right; font-size: 8.15pt; background: #f0fdfa; border: 0.5pt solid #99f6e4; border-right: 2.5pt solid #0f766e; padding: 2mm 3mm 1.6mm 3mm; margin: 1.2mm 0 3.6mm 0; break-inside: avoid; }
+.accept b { color: #0f766e; }
+.tok { unicode-bidi: isolate; direction: ltr; }
+.tight td, .tight th { font-size: 7.6pt; padding: 1.2mm 1.5mm; line-height: 1.42; }
+.tight .small { font-size: 7.2pt; }
+.accept .lbl { display: block; font-family: "DejaVu Sans Mono"; font-size: 6.6pt; letter-spacing: 0.7pt; color: #0f766e; margin-bottom: 0.9mm; }
+</style>
+</head>
+<body>
+
+<!-- ============ COVER ============ -->
+<div class="cover">
+  <div class="kicker">PRODUCT PLAN · v1.3 · 2026-12-21</div>
+  <div class="badge">مسودة تخطيطية قابلة للتنفيذ</div>
+  <h1>يد ويندوز عن بُعد<br>عبر بروتوكول MCP</h1>
+  <div class="sub">موقع + وكيل ويندوز + نقطة MCP مستضافة: أي عميل ذكاء اصطناعي يشغّل جهاز المستخدم، بلا نموذج خاص بنا.</div>
+  <div class="rule"></div>
+  <div class="lede">
+    خطة بناء كاملة لمنصّة متعدّدة المستأجرين: التسجيل، ربط الجهاز، الصلاحيات، السجلات، ونشر الأداة على ويندوز.
+    تشمل المعمارية، الأمان، مراحل التنفيذ بمعايير قبول، والتكلفة الشهرية بأسعار مُتحقَّق منها من مصادرها في يوم الإعداد.
+    المرحلة الأولى مجانية بالكامل: لا تسعير ولا فوترة.
+  </div>
+  <div class="cover-tags"><span>المعمارية</span><span>وكيل ويندوز</span><span>الأمان والعزل</span><span>المراحل</span><span>التكلفة</span><span>الشروط والمخاطر</span></div>
+  <div class="meta">
+    <table>
+      <tr>
+        <td style="width:28%"><div>أُعِدَّ لـ</div><div class="v">مصطفى علي</div></td>
+        <td style="width:30%"><div>التاريخ</div><div class="v">21 ديسمبر 2026</div></td>
+        <td style="width:42%"><div>النطاق</div><div class="v">بيتا مغلقة بدعوة · 5–10 معروفين</div></td>
+      </tr>
+    </table>
+  </div>
+</div>
+
+<!-- ============ TOC ============ -->
+<h1 style="margin-top:0">المحتويات</h1>
+<div class="toc">
+  <div class="row"><span class="t">ما تغيّر في 1.3</span><span class="p" data-ref="#chg13"></span></div>
+  <div class="row"><span class="t">ما تغيّر في 1.2</span><span class="p" data-ref="#chg12"></span></div>
+  <div class="row"><span class="t">ما تغيّر في 1.1</span><span class="p" data-ref="#chg"></span></div>
+  <div class="row"><span class="t">1. تعريف المنتج والتموضع</span><span class="p" data-ref="#s1"></span></div>
+  <div class="row"><span class="t">2. المعمارية الكاملة (متعدّدة المستأجرين)</span><span class="p" data-ref="#s2"></span></div>
+  <div class="row"><span class="t">3. وكيل ويندوز</span><span class="p" data-ref="#s3"></span></div>
+  <div class="row"><span class="t">4. الأمان والعزل بين الحسابات</span><span class="p" data-ref="#s4"></span></div>
+  <div class="row"><span class="t">5. الموقع والمحتوى</span><span class="p" data-ref="#s5"></span></div>
+  <div class="row"><span class="t">6. تجربة الاستخدام: اللوحة والتطبيق ومسار الإعداد</span><span class="p" data-ref="#s6"></span></div>
+  <div class="row"><span class="t">7. مكوّنات جاهزة بدل البناء من الصفر</span><span class="p" data-ref="#s7"></span></div>
+  <div class="row"><span class="t">8. المراحل ومعايير القبول</span><span class="p" data-ref="#s8"></span></div>
+  <div class="row"><span class="t">9. التكلفة الشهرية</span><span class="p" data-ref="#s9"></span></div>
+  <div class="row"><span class="t">10. شروط الاستخدام والخصوصية</span><span class="p" data-ref="#s10"></span></div>
+  <div class="row"><span class="t">11. المخاطر والمعالجات</span><span class="p" data-ref="#s11"></span></div>
+  <div class="row"><span class="t">12. ما يحتاجه منك قبل البدء</span><span class="p" data-ref="#s12"></span></div>
+  <div class="row"><span class="t">الملاحق A–I: البيانات، الأدوات، القناة، التتابع، المستودع، الاختبار، التشغيل، التهديد، المصادر</span><span class="p" data-ref="#sa"></span></div>
+</div>
+
+<div class="box" style="margin-top:7mm">
+  <h4>خلاصة في عشرة أسطر</h4>
+  <p>المنتج ثلاثة أجزاء لا رابع لها: موقع بحسابات، ووكيل صغير على ويندوز يتصل بالخارج ولا يفتح منفذاً، ونقطة MCP واحدة تعمل بـ <span class="tok">OAuth 2.1</span>. النموذج يأتي من عميل المستخدم، فلا ندفع مقابل استدعاءات ولا نتحمّل كلفة استدلال. الخادم الواحد يكفي لعشرات المستخدمين: التصميم كله غير متزامن لأن الوكيل هو من يبدأ الاتصال.</p>
+  <p>الطرفان محسومان الآن: وكيل <b><span class="tok">.NET 10 LTS</span></span></b> بنشر مستقل وملف واحد، وخادم <b>TypeScript</b> (<span class="tok">Next.js</span> للموقع واللوحة، وعملية Node لنقطة MCP وقناة الوكيل). التفاصيل في القسمين 2 و3.</p>
+  <p>أصعب جزء ليس الكود، بل ثلاثة أشياء: العزل بين الحسابات، ومنع المحتوى المقروء من التحوّل إلى أوامر، وإقناع ويندوز بتشغيل مثبّت غير موقّع. هذه الوثيقة تعالجها صراحةً في القسمين 3 و4.</p>
+  <p>الواقع التجاري اليوم: Claude يقبل موصلات MCP مخصّصة على كل الخطط، أما ChatGPT فلا يقبل خوادم MCP مخصّصة إلا داخل مساحات Business وEnterprise. لذلك المرحلة التجريبية تُبنى حول Claude أولاً، ومسار ChatGPT يُختبَر مع فريق واحد يملك مساحة عمل.</p>
+</div>
+
+<!-- ============ CHANGES 1.3 ============ -->
+<h1 id="chg13" class="pb">ما تغيّر في 1.3</h1>
+<p>هذه النسخة تُغلق البند الذي أعلنت 1.2 أنه لا يُعتمد عليه، ثم تُدخل ما أخذناه من تحليل منتج قائم في نفس السوق. التصميم واللغة والبنية وترتيب الملاحق كما هي؛ والمقاطع المتأثرة أُعيدت كتابتها في موضعها، ولم تُضَف كملاحظات في الحاشية ولا كملحق جديد يعتذر عن القديم.</p>
+<table class="split tight"><colgroup><col style="width:7mm"><col style="width:32mm"><col style="width:96mm"><col style="width:47mm"></colgroup>
+  <thead><tr><th class="c" style="width:5%">#</th><th style="width:22%">التغيير</th><th style="width:47%">ما نُفِّذ</th><th>الموضع</th></tr></thead>
+  <tbody>
+    <tr>
+      <td class="c">1</td>
+      <td><b>ادّعاء سرقة الجلسة</b><br><span class="small">حرج — البند المعلّق في 1.2</span></td>
+      <td>ادّعاء 4.6(أ) القديم — أن مفتاح الجهاز وتوقيع رسائله يمنعان جلسة مسروقة من تحريك الجهاز — <b>حُذف واستُبدل</b>. القسم يبدأ الآن بذكر التهديد صراحةً: التوقيع يثبت أن الردّ من الجهاز، ولا يثبت أن المستخدم أراد الفعل. وثلاث طبقات، لكل واحدة اختبار قبول: هوية الجهاز بنطاق صادق، ونيّة المستخدم بموافقة محلية على الجهاز (60 ثانية، مربوطة بالطلب، تفشل مغلقة على محطة مقفلة)، وتصعيد passkey لأربعة أفعال على الحساب. وأُضيف جدول يقول لكل طبقة ما تمنعه وما لا تمنعه.</td>
+      <td class="small">4.6(أ) · 4.6(ج) · 4.7 · الملحق H · الملحق F</td>
+    </tr>
+    <tr>
+      <td class="c">2</td>
+      <td><b>الاقتران</b><br><span class="small">عالٍ</span></td>
+      <td>صار مساراً واحداً مكتوباً بخطواته الست: المفتاح يُولَّد أولاً، ثم تسجيل الدخول على الجهاز، ثم عرض البريد الذي سيُربط، ثم التأكيد على الجهاز، وبعدها فقط يُسجَّل الربط. وأُضيف صراحةً ما لا يجوز أن يكون سرّ اقتران: اسم ملف، ولا رابط، ولا كود يعرضه الموقع، ولا رمز في صورة. وإضافة جهاز لحساب قائم تحتاج تصعيد passkey وإخطاراً للمالك باسم الجهاز ووقته.</td>
+      <td class="small">4.8 · 2.3 · 6.3ج · 6.4</td>
+    </tr>
+    <tr>
+      <td class="c">3</td>
+      <td><b>أنماط من تحليل منتج قائم</b><br><span class="small">إضافة</span></td>
+      <td>أربعة أنماط، كل واحد بمبدئه واختباره: سجل الحركات المحروس للتكرار الآمن (4.9أ)، والفشل المُغلَق عند الانقطاع (4.9ب)، ونمط الملاحظة بإطار ذي مهل (4.9ج، يُشحن مع مرحلة PB)، والوسيط المميّز (4.9د). وقاعدة مفتاح التكرار القديمة على الخادم <b>حُذفت بالكامل</b> من 4.6(ب) و2.5 والملحقين A وC، وحلّ محلها <span class="mono">action_id</span> وسجل محلي على الجهاز.</td>
+      <td class="small">4.9 · 4.6(ب) · 2.5 · 2.6 · الملحق A · C · D</td>
+    </tr>
+    <tr>
+      <td class="c">4</td>
+      <td><b>أين نحن أشدّ من السوق</b><br><span class="small">إضافة</span></td>
+      <td>قسم جديد يجمع خمسة ضمانات تُنشر في صفحة الأمان بصيغة وعد، ولكل واحد الاختبار الذي يثبته: حدود المسار على الجهاز، والمفتاح لا يغادر <span class="tok">DPAPI</span>، ولا أثر مكدّس إلى الخادم، ونطاقات منفصلة للقراءة والكتابة والتنفيذ، ولا رفع إداري من نصّ الأمر.</td>
+      <td class="small">4.10 · 4.5 · الملحق B</td>
+    </tr>
+    <tr>
+      <td class="c">5</td>
+      <td><b>قراران جديدان</b><br><span class="small">إضافة</span></td>
+      <td><b>D0a</b>: البيتا مغلقة بدعوة لخمسة إلى عشرة أشخاص معروفين، بكود متعدّد المستأجرين وبلا تسجيل عام. <b>D0b</b>: بلا شهادة توقيع في البيتا المغلقة، والمثبّت يُشحن غير موقّع مع مسار <span class="tok">SmartScreen</span> موثّق، والشهادة تُشترى قبل فتح البيتا لمن لا يعرفه. وحُدِّث ما تبع ذلك: حجم البيتا في 1.6 والغلاف و9.3 وP7، وقرار D5 صار محسوماً بـD0b، والقسم 12 لم يبقَ فيه قرار مفتوح.</td>
+      <td class="small">1.6 · 1.7 · 3.5 · 8 · 9.3 · 12</td>
+    </tr>
+    <tr>
+      <td class="c">6</td>
+      <td><b>موضع العمل الأمني</b><br><span class="small">عالٍ</span></td>
+      <td>العمل الأمني لم يبقَ مرحلة تُضاف في النهاية: هوية الجهاز والاقتران في <b>P2</b>، والموافقة المحلية في <b>P4</b>، وسجل الحركات والفشل المُغلَق في <b>P5</b>، والتصعيد والوسيط في <b>P6</b>. وبوابة 4.7 صارت تسعة بنود بدل ستة، واختبارات الطبقات الثلاث مُدرجة في خطة الاختبار (الملحق F) وفي جدول التهديد (الملحق H).</td>
+      <td class="small">8 · 4.7 · الملحق F · الملحق H</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="box">
+  <h4>البند المعلّق في 1.2 صار مغلقاً</h4>
+  <p>قالت 1.2 إن ادّعاء الأمان في 4.6(أ) قيد المراجعة ولا يُبنى عليه قرار. انتهت المراجعة: الادّعاء القديم لم يُصحَّح بجملة، بل حُذف وحلّت محله ثلاث طبقات، اثنتان منها لم تكونا في الوثيقة أصلاً (نيّة المستخدم وتصعيد الحساب). ولذلك حُذفت عبارة التحذير من صفحة 1.2 نفسها: تحذير يبقى بعد إغلاق بابه يصير هو نفسه مصدر شكّ.</p>
+</div>
+<div class="box">
+  <h4>ما لم يتغيّر</h4>
+  <p>المعمارية والخادم والوكيل والمكوّنات الجاهزة والأسعار والشروط والملاحق A–I بترتيبها: كما في 1.2 بلا مراجعة. ولم يُعَد تسعير شيء في هذه النسخة: كل رقم لا يزال مقروءاً من صفحة مصدره في 21 ديسمبر 2026، والروابط في الملحق I.</p>
+</div>
+
+<!-- ============ CHANGES 1.2 ============ -->
+<h1 id="chg12" class="pb">ما تغيّر في 1.2</h1>
+<p>ثلاثة إصلاحات فقط، لا مراجعة رابعة: التصميم والصياغة وبنية الصفحات وترتيب الملاحق كما هي حرفياً. كل ما عدا المواضع الثلاثة أدناه لم يُمَسّ.</p>
+<table class="tight"><colgroup><col style="width:7mm"><col style="width:30mm"><col style="width:99mm"><col style="width:46mm"></colgroup>
+  <thead><tr><th class="c" style="width:5%">#</th><th style="width:22%">الإصلاح</th><th style="width:49%">ما نُفِّذ</th><th>الموضع</th></tr></thead>
+  <tbody>
+    <tr>
+      <td class="c">1</td>
+      <td><b>لا تخزين على الخادم</b><br><span class="small">حرج</span></td>
+      <td>صارت قاعدة واحدة معلنة في <b>2.6</b> تحكم كل ما يعبر الخادم: لا يُخزَّن محتوى إطلاقاً — لا لقطة، ولا محتوى ملف، ولا ناتج أداة — والبيانات الوصفية وحدها هي ما يُحفظ (اسم الأداة، شكل الوسائط، القرار، المدة، رمز النتيجة، أعداد البايتات). وحُذف كل ما يخالفها: بند «تُحذف بعد 7 أيام» في P5، وصياغة الاحتفاظ في 1.3 و2.6 وD4، و«اللقطات فوراً» في الحذف، وسطر «تنظيف اللقطات» في دليل التشغيل. وأُضيف اختبار قبول: بعد استدعاء لقطة لا يوجد كائن جديد في أي مخزن على الخادم، والاستجابة تحمل الصورة مضمّنة.</td>
+      <td class="small">2.6 · 1.3 · 1.7 · 10.1 · 10.3 · 10.5 · الملحق G</td>
+    </tr>
+    <tr>
+      <td class="c">2</td>
+      <td><b>أتمتة الواجهة خارج البيتا</b><br><span class="small">عالٍ</span></td>
+      <td>خرجت اللقطات وأتمتة الواجهة من P5 تماماً، وصار P5 أدوات الملفات وتشغيل الأوامر. وموضعها الآن مرحلة <b>PB</b> معلنة بعد البيتا، والملحق B يعلن الثلاث (<span class="mono">ui_click</span> · <span class="mono">ui_type</span> · <span class="mono">screenshot</span>) ما بعد البيتا بدل «v2» في جدول و«P5» في آخر. والسبب مكتوب مرة واحدة في القسم 8.</td>
+      <td class="small">3.3 · 8 · الملحق B · 7</td>
+    </tr>
+    <tr>
+      <td class="c">3</td>
+      <td><b>نقل الحمولات الكبيرة</b><br><span class="small">عالٍ</span></td>
+      <td>حلّ ميكانيزم واحد محلّ الروابط الموقّعة: حدّ 2 ميغابايت للقطة و1 ميغابايت لقراءة ملف في الاستدعاء الواحد، وما زاد يُنقل أجزاءً على قناة WSS المصادَق عليها بإقرار لكل جزء وحدّ إجمالي للطلب، وبلا رابط موقّع ولا مخزن كائنات ولا نسخة على الخادم. وتجاوز الحدّ يُرجع <span class="mono">E_RANGE_TOO_LARGE</span>، وهو مذكور في أخطاء الأدوات في الكتالوج.</td>
+      <td class="small">الملحق C · الملحق B · 2.6</td>
+    </tr>
+  </tbody>
+</table>
+<div class="box">
+  <h4>ما لم يتغيّر</h4>
+  <p>المعمارية والأمان والأسعار والمراحل — خارج P5 وPB — والملاحق وترتيبها: كما في 1.1 بلا تعديل. ولم تُعَد مراجعة أي سعر في هذه النسخة: كل رقم لا يزال مقروءاً من صفحة مصدره في 21 ديسمبر 2026، والروابط في الملحق I.</p>
+</div>
+
+<!-- ============ CHANGES 1.1 ============ -->
+<h1 id="chg" class="pb">ما تغيّر في 1.1</h1>
+<p>هذه مراجعة على النسخة 1.0 بناءً على ملاحظاتك الأربع. لم تُعَد كتابة الوثيقة: المعمارية والأسعار والمراحل وبقية الأقسام كما هي. التغييرات الأربعة أدناه هي كل ما تعدّل، مع التعديلات الصغيرة التي تتبعها بالضرورة.</p>
+<table class="tight"><colgroup><col style="width:7mm"><col style="width:30mm"><col style="width:99mm"><col style="width:46mm"></colgroup>
+  <thead><tr><th class="c" style="width:5%">#</th><th style="width:22%">التغيير</th><th style="width:49%">ما نُفِّذ</th><th>المصدر</th></tr></thead>
+  <tbody>
+    <tr>
+      <td class="c">1</td>
+      <td><b>إصدار .NET</b><br><span class="small">حرج</span></td>
+      <td>كل إشارة إلى <span class="tok">.NET 8</span> صارت <b><span class="tok">.NET 10 LTS</span></span></b> في القسمين 3 و11، وأُضيف سطر يشرح لماذا لا يصلح <span class="tok">runtime</span> غير مدعوم لمنتج يُثبَّت على أجهزة الآخرين، وأُعيد التحقّق من الإصدارات الأخرى المثبّتة (Node و<span class="tok">PostgreSQL</span>) وذُكر منها ما تغيّر.</td>
+      <td class="u"><a href="https://devblogs.microsoft.com/dotnet/dotnet-8-9-end-of-support/">devblogs.microsoft.com/dotnet/dotnet-8-9-end-of-support</a><br><a href="https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core">dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core</a></td>
+    </tr>
+    <tr>
+      <td class="c">2</td>
+      <td><b>تحصين الأمان</b><br><span class="small">عالٍ</span></td>
+      <td>قسم جديد <b>4.6</b>: خمسة متطلبات قابلة للتنفيذ — هوية الجهاز بمفتاحه، منع الإعادة، تأكيدات منتهية الصلاحية، اختبارات عزل آلية في CI، سجلات بلا محتوى — ولكل واحد تنفيذ محدّد واختبار قبول مكتوب.</td>
+      <td>داخل الوثيقة: البنود من مراجعتك، والصياغة التنفيذية جديدة</td>
+    </tr>
+    <tr>
+      <td class="c">3</td>
+      <td><b>الخصوصية بصراحة</b><br><span class="small">عالٍ</span></td>
+      <td>قسم جديد <b>10.5</b> يقول صراحةً إن الخدمة مرحّل مستضاف لا تشفير طرفي، وما يمرّ عبر الخادم ومتى، وما يجب أن يفترضه المستخدم. وأُضيف في القسم 5 نصّ جاهز لصفحة الخصوصية، مع منع نشر عبارة «الملفات لا تُخزَّن على الخادم» بلا تقييدها في السطر نفسه.</td>
+      <td>داخل الوثيقة</td>
+    </tr>
+    <tr>
+      <td class="c">4</td>
+      <td><b>بوابة الإصدار</b><br><span class="small">عالٍ</span></td>
+      <td>قسم جديد <b>4.7</b>: ستة اختبارات تُنفَّذ مستقلة وتُسجَّل نتيجتها قبل فتح البيتا، وفشل واحد يمنع الإصدار ولو اكتملت كل الميزات. وأُشير إليها في معيار قبول المرحلة P7.</td>
+      <td>داخل الوثيقة</td>
+    </tr>
+    <tr>
+      <td class="c">5</td>
+      <td><b>مواصفة تجربة الاستخدام</b><br><span class="small">إضافة</span></td>
+      <td>قسم جديد <b>6</b>: مواصفة مرقّمة للوحة الأجهزة، ولوحة الربط لكل عميل، وتطبيق الوكيل، والمسار الكامل من التسجيل إلى أول أداة — لكل جزء اختبار قبول. مستخرجة من لقطتي الشاشة التي أرسلتها: نطابق التجربة، لا الهوية.</td>
+      <td>لقطتا الشاشة المرفقتان (اللوحة وتطبيق الوكيل)</td>
+    </tr>
+    <tr>
+      <td class="c">6</td>
+      <td><b>مكوّنات جاهزة</b><br><span class="small">إضافة</span></td>
+      <td>قسم جديد <b>7</b> قبل المراحل: ما نأخذه من مشاريع مفتوحة (MCP SDK، مصادقة، TLS، تحديث، UIA…) بترخيصه، وما نكتبه بأنفسنا، وحدود الطبقات المجانية وماذا يحدث عند تجاوزها.</td>
+      <td class="u">صفحات المشاريع، الروابط في الملحق I</td>
+    </tr>
+    <tr>
+      <td class="c">7</td>
+      <td><b>ملاحق هندسية</b><br><span class="small">إضافة</span></td>
+      <td>ثمانية ملاحق A–H: مخطط القاعدة، كتالوج الأدوات، بروتوكول القناة، مخططات التتابع، المستودع وCI، خطة الاختبار، دليل التشغيل، نموذج التهديد. كلها قابلة للتنفيذ، بلا حشو.</td>
+      <td>داخل الوثيقة</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="box">
+  <h4>ما أُعيد التحقّق منه ولم يتغيّر</h4>
+  <p>قاعدة البيانات <b>PostgreSQL 16</b> مدعومة حتى 9 نوفمبر 2028 (سياسة إصدارات PostgreSQL)، فلا حاجة لتغييرها الآن. وفي <b>Next.js</b> لا إصدار مثبّت في الوثيقة أصلاً، فلم يُضَف شيء. أما <b>Node.js</b> فالإصدار 22 المذكور في جدول المقارنة (3.1) صار في مرحلة <span class="tok">Maintenance LTS</span> وينتهي دعمه في 30 أبريل 2027، فذُكر الإصدار الأنسب للبناء الجديد في هامش تحت الجدول.</p>
+  <p class="small">وتنبيه للمستقبل القريب: دعم <span class="tok">.NET 10</span> نفسه ينتهي في 14 نوفمبر 2028. الترقية إلى <span class="tok">.NET 12</span> لن تكون اختيارية قبل ذلك التاريخ، وموضعها الطبيعي خطة ما بعد البيتا لا هذه المرحلة.</p>
+</div>
+
+<h2 style="font-size:10pt;margin-top:5mm">تصحيحات 1.1 — ستّة مواضع كانت متناقضة</h2>
+<table class="split tight"><colgroup><col style="width:7mm"><col style="width:38mm"><col style="width:117mm"></colgroup>
+  <thead><tr><th class="c" style="width:5%">#</th><th style="width:24%">الموضع</th><th>ما صُحّح</th></tr></thead>
+  <tbody>
+    <tr><td class="c">1</td><td><b>تعدّد المستأجرين</b></td><td>صار قراراً مكتوباً: قسم 1.6 يشرح ما يترتّب عليه، ومسجّل كـ<b>D0</b> في سجل القرارات (1.7) مع D1–D5.</td></tr>
+    <tr><td class="c">2</td><td><b>تناقضات داخلية</b></td><td>جدول 3.3 صار أدوات .NET (System.IO، FileSystemGlobbing، Process)؛ سجل <span class="mono">tool_calls</span> صار موحّداً (بصمة + شكل، بلا قيم) في كل موضع؛ والاقتران صار مساراً واحداً يُؤكَّد على الجهاز، ولا يعرض الموقع كوداً قابلاً للنقل.</td></tr>
+    <tr><td class="c">3</td><td><b>القائمة البيضاء</b></td><td>لم تُعد ضابطاً: <span class="mono">run_command</span> نطاق تنفيذ بتأكيد صريح لكل استدعاء يعرض سطر الأوامر كاملاً. السبب مكتوب في 4.6(و) مع اختبار يثبت أن القائمة ليست الحدّ.</td></tr>
+    <tr><td class="c">4</td><td><b>اللقطات</b></td><td>لا تُخزَّن على الخادم: تُعاد في نتيجة الأداة. حُذفت قاعدة السبعة أيام وبند التكلفة الذي كان يتبعها؛ وصارت القاعدة في 1.2 أعمّ: لا يُخزَّن أي محتوى على الخادم (2.6).</td></tr>
+    <tr><td class="c">5</td><td><b>المثبّت</b></td><td>تثبيت لكل مستخدم تحت ملفه بلا صلاحيات مدير؛ الرفع الوحيد هو تفعيل التحكّم الإداري صراحةً. لم يبقَ ذكر لخدمة نظام ولا لـProgram Files.</td></tr>
+    <tr><td class="c">6</td><td><b>التسجيل الديناميكي</b></td><td>يبقى لأن عملاء MCP يحتاجونه، ومعه حدود معدّل، وتحذير أن اسم العميل غير موثّق، وتسجيل لكل تسجيل، ومفتاح قائمة سماح (2.4).</td></tr>
+  </tbody>
+</table>
+
+
+
+<!-- ============ 1 ============ -->
+<h1 id="s1" class="pb"><span class="n">01</span>تعريف المنتج والتموضع</h1>
+
+<h2>1.1 ما هو المنتج</h2>
+<p>خدمة مستضافة تمنح أي عميل ذكاء اصطناعي يدعم بروتوكول MCP القدرة على تشغيل جهاز ويندوز حقيقي يملكه المستخدم: قراءة الملفات وكتابتها، البحث داخل مجلد، تشغيل أمر، التقاط الشاشة، ولاحقاً التحكّم بواجهات البرامج. المستخدم ينشئ حساباً على الموقع بجوجل، يربط جهازه بكود اقتران قصير، ثم يضيف عنوان نقطة MCP إلى عميله. من تلك اللحظة، عندما يطلب النموذج أداة، تصل الطلبية إلى جهازه وتُنفَّذ هناك ويُعاد الناتج.</p>
+<p>نحن لا نستضيف نموذجاً ولا نبيع ذكاءً. نبيع اليدين والاتصال: قناة آمنة بين نموذج يعمل في مكان آخر وجهاز يعمل على مكتب المستخدم، مع صلاحيات محدودة وسجل كامل. هذا التقسيم هو ما يجعل التكلفة الشهرية بالعشرات لا بالآلاف، وهو أيضاً ما يحدّد مسؤوليتنا: نحن مسؤولون عن القناة والأداة، لا عن قرار النموذج.</p>
+
+<h2>1.2 لمن هذا المنتج</h2>
+<ul>
+  <li><b>مطوّر يعمل بمساعد ذكاء اصطناعي</b> ويريد أن ينفّذ المساعد على جهازه بدل أن ينسخ الأوامر بيده: تشغيل الاختبارات، قراءة سجل الأخطاء، تعديل ملف إعداد.</li>
+  <li><b>مستخدم غير تقني</b> يريد أن يقول لمساعده «رتّب مجلد التنزيلات» أو «اجمع ملفات هذا المشروع في مجلد واحد» فيحدث فعلاً.</li>
+  <li><b>فريق صغير على ChatGPT Business</b> يريد ربط محطة عمل داخلية دون بناء خادم MCP خاص به ولا إدارة شهادات.</li>
+  <li><b>محاسب أو باحث</b> يعمل بملفات محلية ويريد استعلاماً وأتمتة خفيفة دون رفع الملفات إلى خدمة تخزين سحابي.</li>
+</ul>
+
+<h2>1.3 ما لا يفعله المنتج (حدود صريحة)</h2>
+<table><colgroup><col style="width:48mm"><col style="width:132mm"></colgroup>
+  <thead><tr><th style="width:26%">الحدّ</th><th>المعنى العملي</th></tr></thead>
+  <tbody>
+    <tr><td>لا نموذج لغوي خاص</td><td>لا استضافة نماذج ولا استدعاء API بالنيابة عن المستخدم. كل استدعاء يأتي من عميله وبمفتاحه.</td></tr>
+    <tr><td>لا أتمتة متصفّح في v1</td><td>لا تحكّم في Chrome عبر CDP ولا Playwright. تُؤجَّل لأنها أوسع سطح هجوم وأثقل دعماً، وتُضاف بعد استقرار مسار الملفات والأوامر.</td></tr>
+    <tr><td>لا وكيل macOS أو Linux</td><td>v1 لويندوز فقط. إضافة نظام آخر تعني وكيلاً ثانياً ومثبّتاً ثانياً وتوقيعاً ثانياً.</td></tr>
+    <tr><td>لا تنفيذ بصلاحيات مدير افتراضياً</td><td>الوكيل يعمل بصلاحية المستخدم. أي طلب يتطلّب رفعاً يظهر للمستخدم كطلب صريح يرفضه أو يقبله.</td></tr>
+    <tr><td>لا تثبيت صامت ولا تشغيل بلا جهاز مربوط</td><td>لا شيء يعمل بلا اقتران صريح وموافقة على النطاقات.</td></tr>
+    <tr><td>لا قراءة لمخازن كلمات المرور ولا تسجيل شاشة مستمر</td><td>لقطات الشاشة تُلتقط عند الطلب فقط، وتُعاد في نتيجة الأداة ولا تُكتب إلى قرص على الخادم (2.6).</td></tr>
+  </tbody>
+</table>
+
+<h2>1.4 التموضع</h2>
+<p>السوق اليوم فيه ثلاثة أشكال متجاورة: مساعدات سطح مكتب مغلقة تعمل بنموذجها الخاص وتتحكّم بجهازك من داخل تطبيقها؛ أدوات أتمتة محلية يثبّتها المستخدم ويشغّلها بنفسه على جهازه؛ وواجهات MCP محلية تعمل عبر stdio داخل الجهاز نفسه ولا تُرى من أي عميل خارجي. موقع هذا المنتج في الفراغ بينها: نقطة MCP مستضافة على HTTPS، حسابات وأجهزة متعددة تحت حساب واحد، وصول من أي عميل يدعم البروتوكول، وإدارة صلاحيات وسجلات من لوحة واحدة.</p>
+<p>لا ندّعي الريادة ولا التفرّد؛ الفكرة موجودة في أكثر من منتج. ما نبنيه هو التنفيذ: أقل عدد خطوات من التسجيل إلى أول أداة تعمل، وحدود أمان مفهومة لغير المتخصص، وسعر صفر في المرحلة التجريبية حتى نعرف ما إذا كان الناس يستخدمونه فعلاً.</p>
+
+<h2>1.5 واقع المنصّات اليوم — قيد يحدّد خطة الإطلاق</h2>
+<p>قدرة العميل على إضافة خادم MCP خارجي ليست متماثلة بين المنصّتين، وهذا يغيّر ترتيب أولوياتنا:</p>
+<table><colgroup><col style="width:26mm"><col style="width:92mm"><col style="width:62mm"></colgroup>
+  <thead><tr><th style="width:16%">العميل</th><th style="width:44%">ما هو متاح فعلاً (ديسمبر 2026)</th><th>الأثر على الخطة</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><b>Claude</b></td>
+      <td>الموصلات المخصّصة عبر MCP البعيد متاحة على Free وPro وMax وTeam وEnterprise (خطة Free محدودة بموصل واحد). يجب أن يكون الخادم عاماً على منفذ <span class="ltr">443</span>، والمصادقة عبر OAuth أو مفتاح أو بلا تسجيل، وعنوان العودة <span class="ltr">https://claude.ai/api/mcp/auth_callback</span>.</td>
+      <td>هذا مسار الإطلاق الأول. كل التوثيق والاختبار يبدأ به.</td>
+    </tr>
+    <tr>
+      <td><b>ChatGPT</b></td>
+      <td>خوادم MCP المخصّصة تُضاف الآن كـ«إضافات» (Plugins) من داخل ChatGPT، و«وضع المطوّر» لم يبقَ شرطاً. لكن الإتاحة محصورة في مساحات <b>Business</b> و<b>Enterprise/Edu</b>، والإنشاء للمالك أو المدير.</td>
+      <td>مسار ChatGPT يخدم فرق العمل فقط. الصفحة الرئيسية لا يجوز أن تعد كل مستخدم بأنه «يعمل مع ChatGPT».</td>
+    </tr>
+  </tbody>
+</table>
+<p>في الحالتين، إذا استُخدم OAuth فيجب أن يصدر خادم المصادقة رموز تحديث (refresh tokens) ويعلن <span class="ltr">offline_access</span> في بياناته الوصفية، وإلا فقد العميل الاتصال بعد انتهاء الرمز الأول. هذه التفصيلة الصغيرة هي أكثر سبب شائع لفشل الربط، وقد صُمّمت نقطة المصادقة في القسم 2.5 حولها.</p>
+
+<h2>1.6 قرار D0: خدمة متعدّدة المستأجرين — بقرار، لا بالصدفة</h2>
+<p>هذه خدمة متعدّدة المستأجرين لحسابها: بيتا مغلقة من 5 إلى 10 أشخاص يعرفهم صاحب المنتج، على خادم واحد، بأجهزة كثيرة تحت حسابات مختلفة. والسعة التقنية تتحمّل خمسين — الفرق بين الرقمين هو قرار الباب المغلق (D0a)، لا قرار الخادم. ليست أداة شخصية وُسِّعت، ولا نسخة واحدة تُنسخ لكل عميل. القرار مسجّل في سجل القرارات (1.7) لأنه يحكم كل ما بعده، ومن يقرأ الوثيقة يجب أن يعرف أنه قرار لا نتيجة.</p>
+<p><b>ما يترتّب عليه، بلا تجميل:</b></p>
+<ul>
+  <li><b>عبء دعم:</b> كل مستخدم جديد يستهلك 20–40 دقيقة في أسبوعه الأول. عشرة مستخدمين تعني نحو نصف أسبوع عمل من الدعم في الشهر، وهو أثقل من الخادم بعشرات المرات. ولهذا أيضاً البيتا خمسة إلى عشرة: الباب المغلق يخفض عبء الدعم ويجعل كل حادث أمني محصوراً في دائرة تعرف صاحبها.</li>
+  <li><b>استجابة الحوادث:</b> انقطاع الخادم ليس إزعاجاً لشخص واحد بل توقف خدمة عند كل المستخدمين. لذلك صفحة حالة، وفحص خارجي، وقائمة حادث مكتوبة (الملحق G).</li>
+  <li><b>التزامات المتحكّم بالبيانات:</b> نحن من يعالج بيانات الآخرين لا هم، وهذا يجرّ التزامات إخطار وحذف وضمانات نقل خارج الحدود (10.4)، ولا يكفي فيها «موافقة شفهية».</li>
+  <li><b>خطأ واحد يمسّ أجهزة أناس آخرين:</b> ثغرة عزل ليست عيباً في الميزة بل حادث أمني عند طرف ثالث. لهذا العزل اختبار آلي في CI (4.6د) وبوابة إصدار (4.7).</li>
+</ul>
+<p>البديل — أداة لشخص واحد بلا حسابات ولا مشاركة — كان أبسط وأرخص وأقل مسؤولية، ورُفض لأن قيمة المنتج في الوصول من أي عميل ومن أي جهاز تحت حساب واحد. القرار صحيح، لكن ثمنه مكتوب هنا لا في الحاشية.</p>
+
+<h2>1.7 سجل القرارات</h2>
+<table><colgroup><col style="width:14mm"><col style="width:56mm"><col style="width:74mm"><col style="width:30mm"></colgroup>
+  <thead><tr><th class="c" style="width:8%">#</th><th style="width:32%">القرار</th><th style="width:42%">ما يعنيه</th><th>الحالة</th></tr></thead>
+  <tbody>
+    <tr><td class="c">D0</td><td>خدمة متعدّدة المستأجرين</td><td class="small">الكود يحمل حسابات متعددة من أول يوم؛ لا نسخة لكل عميل. عزل، دعم، التزامات بيانات، بوابة إصدار</td><td><span class="tag">محسوم</span></td></tr>
+    <tr><td class="c">D0a</td><td>البيتا مغلقة بدعوة: 5–10 أشخاص معروفين</td><td class="small">لا تسجيل عام ولا صفحة «ابدأ مجاناً» تعمل: الحساب يُنشأ بدعوة يديرها صاحب المنتج. الكود متعدّد المستأجرين كما في D0، لكن الباب مغلق</td><td><span class="tag">محسوم</span></td></tr>
+    <tr><td class="c">D0b</td><td>بلا شهادة توقيع في البيتا المغلقة</td><td class="small">المثبّت يُشحن غير موقّع مع مسار <span class="tok">SmartScreen</span> موثّق بالصور؛ والشهادة تُشترى قبل أن تُفتح البيتا لمن لا يعرفه</td><td><span class="tag">محسوم</span></td></tr>
+    <tr><td class="c">D1</td><td>وكيل <span class="tok">.NET 10 LTS</span></span> بنشر مستقل</td><td class="small">ملف واحد بلا runtime يحمله المستخدم، وتوقيع لكل إصدار</td><td><span class="tag">محسوم</span></td></tr>
+    <tr><td class="c">D2</td><td>خادم TypeScript: Next.js + Fastify</td><td class="small">لغة واحدة على الخادم، وعملية منفصلة للقناة ونقطة MCP</td><td><span class="tag">محسوم</span></td></tr>
+    <tr><td class="c">D3</td><td>مرحّل مستضاف لا تشفير طرفي</td><td class="small">يُقال صراحةً في الموقع والشروط (10.5)، والمحتوى يمرّ في الذاكرة</td><td><span class="tag">محسوم</span></td></tr>
+    <tr><td class="c">D4</td><td>اللقطات لا تُخزَّن على الخادم</td><td class="small">تُعاد في النتيجة؛ ولا احتفاظ بأي محتوى على الخادم (2.6)</td><td><span class="tag">محسوم</span></td></tr>
+    <tr><td class="c">D5</td><td>توقيع كود المثبّت</td><td class="small">حُسم في <b>D0b</b>: بلا شهادة في البيتا المغلقة، والشهادة قبل أي دعوة خارج دائرته</td><td><span class="tag">محسوم</span></td></tr>
+  </tbody>
+</table>
+
+<!-- ============ 2 ============ -->
+<h1 id="s2"><span class="n">02</span>المعمارية الكاملة</h1>
+
+<p>خمس طبقات، كل واحدة لها وظيفة واحدة. المبدأ الحاكم: <b>لا شيء يتصل بالجهاز من الخارج</b>. الوكيل هو من يبدأ الاتصال ويحتفظ به، فيعمل خلف أي موجّه منزلي بلا فتح منفذ ولا إعداد شبكة.</p>
+
+<pre class="diagram">{{DIAGRAM}}</pre>
+<div class="caption">الشكل 1 — الطبقات الخمس على خادم واحد. الأسهم تشير إلى اتجاه بدء الاتصال، لا إلى اتجاه البيانات فقط.</div>
+
+<h2>2.1 الموقع ولوحة التحكم</h2>
+<p>التوصية: <b><span class="tok">Next.js</span> (App Router) + TypeScript + Tailwind</b>، الموقع واللوحة ونقاط API في تطبيق واحد، مع مكوّنات جاهزة توفر أسابيع من التنسيق. هذا اختيار «الأفضل» لا «الأسهل»: صفحة تعريفية بمستوى تجاري، ولوحة تفاعلية بلا إعادة تحميل، ونفس الأنواع بين الواجهة والخادم. الثمن أنه وقت بناء واجهة كامل يُخصم من الوكيل، وهو الجزء الأصعب. العربية واتجاه RTL يُضبطان من الجذر (<span class="ltr">dir="rtl"</span>) بخط واحد وثيم واحد، لا بمكتبة ترجمة ثقيلة.</p>
+<p>اللوحة تعرض: قائمة الأجهزة وحالتها (متصل/غير متصل/آخر ظهور)، كود اقتران جديد، تعليمات الربط لكل عميل بنسخ ولصق، استخدام آخر 30 يوماً، زر إبطال جهاز، وسجل الاستدعاءات. كل ما فيها قابل للتنفيذ من نقطة API واحدة، فلا توجد حالة مخزّنة في المتصفح.</p>
+
+<h2>2.2 المصادقة</h2>
+<ul>
+  <li><b>الدخول:</b> Google OAuth عبر <span class="ltr">Auth.js</span> (OpenID Connect) فقط في v1 — لا كلمات مرور ولا استعادة حساب ولا رسائل تحقّق. هذا يلغي كامل سطح «نسيت كلمة المرور».</li>
+  <li><b>الجلسة:</b> كوكي جلسة على الخادم، <span class="ltr">HttpOnly; Secure; SameSite=Lax</span>، معرّفها عشوائي 256 بت، مخزّن في <span class="tok">Redis</span> بصلاحية متجدّدة 30 يوماً، ويُبطَل عند تسجيل الخروج أو تغيير الجهاز.</li>
+  <li><b>CSRF:</b> رمز لكل نموذج، وتحقّق من رأس <span class="ltr">Origin</span> في كل طلب كتابة.</li>
+  <li><b>الحساب:</b> صف واحد لكل بريد جوجل موثّق، مع <span class="ltr">google_sub</span> كمفتاح ثابت لا يتغيّر بتغيّر البريد.</li>
+  <li><b>التصعيد:</b> أربعة أفعال لا تكفي فيها الجلسة: إضافة جهاز، وتغيير نطاقات عميل، والإبطال، وتصدير سجل التدقيق. كل واحد يطلب passkey عبر <span class="tok">WebAuthn</span> في المتصفح، ثم إخطاراً إلى بريد المالك (4.6أ — الطبقة 3).</li>
+</ul>
+
+<h2>2.3 مستوى التحكّم (Control Plane)</h2>
+<p>التوصية: <b>TypeScript على الطرفين الخادميين</b>. <span class="tok">Next.js</span> يحمل الموقع ولوحة التحكم ونقاط API، وعملية Node منفصلة (Fastify) تحمل قناة WebSocket للوكيل ونقطة MCP. المبرّر: حزمة MCP الرسمية هي TypeScript، وهي المرجع الذي تُختبر عليه بقية الحزم؛ ومكتبات <span class="tok">OAuth 2.1</span> في Node (مثل <span class="ltr">@node-oauth/oauth2-server</span> و<span class="ltr">jose</span>) ناضجة وتغطي PKCE والتدوير والاكتشاف؛ ونفس اللغة تعني أنواعاً مشتركة بين الواجهة والـAPI بلا نسخ يدوي.</p>
+<p>لماذا عملية منفصلة لا <span class="tok">Next.js</span> وحدها: مسار WebSocket طويل العمر لا يناسبه نموذج الطلب/الرد في Next، وفصله يجعل إعادة تشغيل الوكيل مستقلة عن نشر الموقع. الثمن الصادق: الوكيل بـ .NET والخادم بـ TypeScript — <b>لغتان لمطوّر واحد</b>. مقبول لأن الحدّ بينهما عقد واضح (رسائل JSON فوق WebSocket وHTTP)، وكل لغة تُستخدم حيث تكون الأفضل. البديل في سطر: كل شيء TypeScript مع تضمين Node <span class="tok">runtime</span> داخل المثبّت — لغة واحدة، لكن المستخدم يحمل <span class="tok">runtime</span>، والحجم أكبر، والتحكّم بالنظام أضعف.</p>
+<table><colgroup><col style="width:56mm"><col style="width:40mm"><col style="width:84mm"></colgroup>
+  <thead><tr><th style="width:30%">المسار</th><th style="width:22%">الوظيفة</th><th>ملاحظة تنفيذ</th></tr></thead>
+  <tbody>
+    <tr><td class="n">POST /api/devices/claim</td><td>الجهاز يعلن نفسه بعد تسجيل الدخول عليه</td><td>مفتاح عام + بريد الحساب؛ يبقى <span class="ltr">pending</span> حتى يؤكّد المستخدم على الجهاز نفسه، ويحتاج تصعيد passkey إن كان الحساب يملك جهازاً بالفعل (4.8)</td></tr>
+    <tr><td class="n">GET /api/devices</td><td>قائمة الأجهزة وحالتها</td><td>الحالة من <span class="tok">Redis</span> (presence)، لا من العميل</td></tr>
+    <tr><td class="n">DELETE /api/devices/{id}</td><td>إبطال جهاز</td><td>يغلق اتصال WSS ويلغي رموزه فوراً</td></tr>
+    <tr><td class="n">GET /api/usage</td><td>الاستخدام والسجل</td><td>تجميع يومي من جدول التدقيق</td></tr>
+    <tr><td class="n"><span class="tok">WS</span> /agent</td><td>قناة الوكيل</td><td>رمز جهاز قصير العمر + تحقّق كل 15 دقيقة</td></tr>
+    <tr><td class="n">POST /mcp</td><td>نقطة MCP</td><td>Streamable HTTP، مصادقة OAuth، حدود معدّل</td></tr>
+    <tr><td class="n">GET /.well-known/oauth-protected-resource</td><td>اكتشاف المورد</td><td>RFC 9728 — يُعلن عنوان خادم المصادقة</td></tr>
+    <tr><td class="n">GET /.well-known/oauth-authorization-server</td><td>اكتشاف خادم المصادقة</td><td>RFC 8414 — نقاط النهاية والنطاقات وطرق PKCE</td></tr>
+  </tbody>
+</table>
+
+<h2>2.4 نقطة MCP والمصادقة بـ <span class="tok">OAuth 2.1</span></h2>
+<p>مواصفة MCP تجعل التفويض اختيارياً، لكن كل عملاء MCP البعيدين الذين نستهدفهم يتوقّعون OAuth، والمواصفة تحدّده بدقّة: <span class="tok">OAuth 2.1</span>، وبيانات وصفية للمورد (RFC 9728)، وبيانات وصفية لخادم المصادقة (RFC 8414)، وتسجيل ديناميكي للعميل (RFC 7591) قدر الإمكان، ومعامل <span class="ltr">resource</span> (RFC 8707) إلزامي في طلبي التفويض والرمز. أي التزام ناقص هنا يعني عميلاً يرفض الاتصال بلا رسالة مفهومة.</p>
+<table><colgroup><col style="width:34mm"><col style="width:66mm"><col style="width:80mm"></colgroup>
+  <thead><tr><th style="width:24%">الخطوة</th><th style="width:34%">ما يحدث</th><th>ما يجب أن ننفّذه</th></tr></thead>
+  <tbody>
+    <tr><td>1. الاكتشاف</td><td>العميل يطلب بيانات المورد فيجد عنوان خادم المصادقة، ثم يقرأ بياناته الوصفية</td><td>ملفان ثابتان + <span class="ltr">scopes_supported</span> و<span class="ltr">code_challenge_methods: S256</span> و<span class="ltr">offline_access</span></td></tr>
+    <tr><td>2. تسجيل العميل</td><td>تسجيل ديناميكي لعملاء عامّين بلا سرّ</td><td><span class="ltr">POST /register</span> يُنشئ <span class="ltr">client_id</span> ويقبل <span class="ltr">token_endpoint_auth_method: none</span>؛ وندعم أيضاً عميلاً مُسجَّلاً مسبقاً ووثيقة بيانات العميل (CIMD) لأن Claude يعرض الثلاثة</td></tr>
+    <tr><td>3. التفويض</td><td>نافذة موافقة: المستخدم يسجّل بجوجل ثم يرى النطاقات المطلوبة</td><td><span class="ltr">/authorize</span> يتحقّق من <span class="ltr">redirect_uri</span> المطابق تماماً، ويصدر رمزاً لمرة واحدة بصلاحية 60 ثانية</td></tr>
+    <tr><td>4. الرمز</td><td>العميل يستبدل الرمز برمز وصول + رمز تحديث</td><td><span class="ltr">/token</span> يتحقّق من <span class="ltr">code_verifier</span>، ويصدر وصولاً 60 دقيقة وتحديثاً 30 يوماً يدور عند كل استخدام</td></tr>
+    <tr><td>5. الربط بالمورد</td><td>الرمز لا يصلح إلا لهذه النقطة</td><td><span class="ltr">aud</span> = عنوان نقطة MCP، ورفض أي رمز لمورد آخر</td></tr>
+    <tr><td>6. الاستدعاء</td><td>العميل ينادي أداة</td><td>تحقّق من النطاق قبل التنفيذ، ثم توجيه للجهاز المحدّد، ثم تسجيل النتيجة</td></tr>
+  </tbody>
+</table>
+
+<div class="box warn">
+  <h4>التسجيل الديناميكي: نحتاجه، وهو سطح إساءة</h4>
+  <p>عملاء MCP يتوقّعون تسجيلاً ديناميكياً (RFC 7591)، وبدونه لا يكتمل الربط في Claude بلا تدخّل يدوي. لكن نقطة تسجيل مفتوحة تعني أن أي أحد ينشئ <span class="mono">client_id</span> باسم يختاره، وهذا سطح تصيّد جاهز: عميل باسم يشبه منتجاً معروفاً. لذلك نبقيه ونضيف أربعة قيود:</p>
+  <ol>
+    <li><b>حدود معدّل صارمة:</b> 5 تسجيلات في الساعة لكل IP، و10 لكل حساب، و429 بلا تفاصيل.</li>
+    <li><b>شاشة الموافقة تقول الحقيقة:</b> «اسم العميل أعلاه أعلنه العميل نفسه، ولم نتحقّق منه».</li>
+    <li><b>كل تسجيل يُسجَّل:</b> الوقت، وعنوان IP، والاسم، و<span class="mono">redirect_uris</span>، والقرار.</li>
+    <li><b>مفتاح قائمة سماح:</b> عند أول إساءة يُشغَّل، فيصبح التسجيل بمراجعة يدوية؛ ولا يعطّل العملاء المسجّلين قبله.</li>
+  </ol>
+</div>
+
+<h3>النطاقات وربطها بالأدوات</h3>
+<table><colgroup><col style="width:28mm"><col style="width:100mm"><col style="width:52mm"></colgroup>
+  <thead><tr><th style="width:18%">النطاق</th><th style="width:40%">ما يسمح به</th><th>تأكيد إضافي</th></tr></thead>
+  <tbody>
+    <tr><td class="n">fs.read</td><td>قراءة ملف، قائمة مجلد، بحث نصّي</td><td>لا</td></tr>
+    <tr><td class="n">fs.write</td><td>كتابة أو إنشاء ملف، نقل، حذف</td><td>نعم لكل كتابة وحذف، على الجهاز</td></tr>
+    <tr><td class="n">proc.exec</td><td>تنفيذ برنامج (نطاق execute)</td><td>نعم لكل أمر، على الجهاز، مع عرض سطر الأوامر كاملاً</td></tr>
+    <tr><td class="n">screen.read</td><td>لقطة شاشة أو نافذة محدّدة</td><td>لا موافقة (قراءة)، ومؤشّر مرئي أثناء الالتقاط، ولا تُخزَّن اللقطة على الخادم</td></tr>
+    <tr><td class="n">ui.control</td><td>نقر وكتابة داخل تطبيق (ما بعد البيتا)</td><td>نعم، على الجهاز، ولا يعمل بلا شاشة مفتوحة</td></tr>
+  </tbody>
+</table>
+<p>النطاقات تُطلب عند الربط وتُعرض بلغة مفهومة لا بأسماء تقنية. يمكن للمستخدم ربط العميل بنطاق <span class="ltr">fs.read</span> فقط، وهذا خيار يجب أن يكون ظاهراً في شاشة الموافقة لا مخفياً في الإعدادات.</p>
+
+<h2>2.5 مسار الرسائل بين الخادم والوكيل</h2>
+<p>الوكيل يفتح اتصال WebSocket صادراً إلى <span class="ltr">wss://api.example.com/agent</span> ويقدّم رمز جهاز قصير العمر. الخادم يسجّل في <span class="tok">Redis</span> مفتاحاً <span class="ltr">device:{id} → connection</span>. عندما يصل استدعاء أداة من عميل MCP، يبحث الخادم عن الاتصال، يولّد معرّف طلب، يرسل مغلّفاً، وينتظر الرد على نفس الاتصال. إن لم يكن الجهاز متصلاً يُعاد خطأ واضح للعميل فوراً بدل تعليق الطلب.</p>
+<pre class="code">// الخادم ← الوكيل
+{"id":"req_8f21","tool":"fs.read","args":{"path":"C:/Users/me/report.docx"},
+ "deadline":"2026-12-21T09:14:22Z","confirm":false}
+
+// الوكيل ← الخادم
+{"id":"req_8f21","ok":true,"ms":84,"result":{"bytes":18342,"sha256":"…"}}
+{"id":"req_8f21","ok":false,"error":{"code":"E_NOT_FOUND","message":"path not found"}}</pre>
+<ul>
+  <li><b>الارتباط:</b> كل طلب بمعرّف فريد، والرد يحمله. لا أكثر من طلب معلّق واحد لكل جهاز في v1 — الطابور أبطأ من الرفض الصريح وأسهل في التشخيص.</li>
+  <li><b>الموافقة:</b> العمليات الكاتبة والمنفّذة تُوافق عليها نافذة محلية على الجهاز، مربوطة بمعرّف الطلب، ومهلتها 60 ثانية (4.6أ). الخادم لا يطلب موافقة من المستخدم ولا يخزّن موافقة.</li>
+  <li><b>النبض:</b> <span class="ltr">ping</span> كل 25 ثانية، وفقدان نبضتين يعني «غير متصل». الحالة تُحسب من الخادم لا من الوكيل.</li>
+  <li><b>إعادة الاتصال:</b> تراجع أُسّي من ثانية إلى 60 ثانية مع عشوائية ±20%، وإعادة تسجيل الجهاز تلقائياً.</li>
+  <li><b>المهل:</b> 30 ثانية افتراضياً، و120 ثانية لتشغيل أمر. عند انتهاء المهلة يُعاد خطأ ولا يُعاد المحاولة تلقائياً للعمليات الكاتبة.</li>
+  <li><b>التكرار:</b> العمليات القرائية آمنة التكرار. والكاتبة تحمل <span class="mono">action_id</span> واحداً لكل عملية منطقية، ويحرس التكرار سجل محلي على الجهاز قبل أي أثر جانبي (4.9أ)، لا ذاكرة على الخادم. وإن انقطع الاتصال في منتصف التنفيذ فالنتيجة مجهولة لا معادة (4.9ب).</li>
+</ul>
+
+<h2>2.6 البيانات</h2>
+<div class="two">
+  <div>
+    <h3><span class="tok">PostgreSQL</span> — الحالة</h3>
+    <ul class="small">
+      <li><span class="ltr">accounts</span>: الحساب وبريد جوجل وحالته.</li>
+      <li><span class="ltr">devices</span>: الجهاز، اسمه، بصمته، آخر ظهور، حالته.</li>
+      <li><span class="ltr">device_tokens</span>: رموز الجهاز المُجزَّأة فقط.</li>
+      <li><span class="ltr">oauth_clients / oauth_grants / oauth_tokens</span>: العملاء والموافقات والرموز (مُجزَّأة).</li>
+      <li><span class="ltr">tool_calls</span>: سجل تدقيق لكل استدعاء: الأداة، وبصمة الوسائط (SHA-256)، وشكل الوسائط (أنواع وأطوال لا قيم)، والقرار، والمدة، والنتيجة، والجهاز. لا تُحفظ قيم الوسائط في أي جدول.</li>
+      <li><span class="ltr">invites</span>: أكواد الدعوة للمرحلة المغلقة.</li>
+    </ul>
+  </div>
+  <div>
+    <h3><span class="tok">Redis</span> — الحالة السريعة</h3>
+    <ul class="small">
+      <li>حضور الأجهزة (TTL 60 ثانية).</li>
+      <li>عدّادات حدود المعدّل لكل حساب وجهاز.</li>
+      <li>الجلسات، وحالات الاقتران المعلّقة، ونوافذ الـ<span class="mono">nonce</span> لمنع الإعادة (60 ثانية مضاعفة).</li>
+    </ul>
+  </div>
+</div>
+<p><b>قاعدة واحدة تحكم كل ما يعبر الخادم: لا يُخزَّن محتوى على الخادم إطلاقاً</b> — لا لقطة شاشة، ولا محتوى ملف، ولا ناتج أداة. كل ما يعود من الجهاز يُعاد داخل نتيجة الأداة نفسها ويُمرَّر إلى العميل ثم يزول مع الطلب: لا ملف على القرص، ولا صفّ في القاعدة، ولا كائن في مخزن، ولا رابط موقّع، ولا نسخة مؤقتة. ولا توجد مدة احتفاظ، لأنه لا يوجد شيء يُحتفَظ به.</p>
+<p><b>وما يُخزَّن فعلاً بيانات وصفية فقط:</b> اسم الأداة، وشكل الوسائط (أنواع وأطوال، بلا قيم)، والقرار، والمدة، ورمز النتيجة، وأعداد البايتات، والبصمة. هذه لا تحمل محتوى، وهي ما يجعل السجل مفيداً بلا أن يصير نسخة من ملفات المستخدم (4.6هـ).</p>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST</span>بعد استدعاء لقطة، وبعده استدعاء قراءة ملف: لا يوجد كائن جديد في أي مخزن على الخادم — لا ملف على القرص، ولا صفّ جديد في القاعدة يحمل محتوى، ولا مفتاح جديد في <span class="tok">Redis</span>، ولا كائن في أي مخزن كائنات — والاستجابة تحمل الصورة أو المحتوى مضمّناً في نتيجة الأداة. تُؤخذ بصمة لكل مخزن قبل الاستدعاء وبعده وتُقارن.</div>
+
+<h2>2.7 النشر</h2>
+<p>خادم واحد، Docker Compose، Caddy أمام كل شيء لشهادات <span class="tok">TLS</span> التلقائية. لا Kubernetes ولا موازن تحميل: لا حاجة لهما تحت 200 مستخدم، وإضافتهما تعني طبقة فشل جديدة بلا مقابل.</p>
+<pre class="code">services:
+  caddy:      # 443 فقط، شهادات تلقائية، حدود معدّل، سجلات وصول
+  web:        # Next.js — الموقع + لوحة التحكم + نقاط API
+  api:        # Node/TS — WSS /agent + POST /mcp + خادم OAuth
+  worker:     # مهام: تجميع الاستخدام، حذف المنتهي، النسخ الاحتياطي
+  postgres:   # 16، حجم دائم، نسخ يومي
+  redis:      # 7، بلا حفظ على القرص (الحالة قابلة لإعادة البناء)</pre>
+<ul>
+  <li><b>النسخ الاحتياطي:</b> <span class="ltr">pg_dump</span> يومي مشفّر إلى تخزين خارجي + نسخة أسبوعية مضمّنة من المزوّد. اختبار استعادة شهري مكتوب في قائمة المهام، وإلا فليس لديك نسخة احتياطية بل أمل.</li>
+  <li><b>الأسرار:</b> ملف <span class="ltr">.env</span> بصلاحية 600، لا شيء في المستودع، وتدوير مفاتيح التوقيع كل 90 يوماً.</li>
+  <li><b>المراقبة:</b> فحص صحة كل دقيقة من خدمة خارجية مجانية + تنبيه بريدي. لا حاجة لمنظومة مراقبة كاملة في المرحلة التجريبية.</li>
+</ul>
+
+<!-- ============ 3 ============ -->
+<h1 id="s3"><span class="n">03</span>وكيل ويندوز</h1>
+
+<h2>3.1 اللغة: .NET أم <span class="tok">Node.js</span></h2>
+<table><colgroup><col style="width:34mm"><col style="width:73mm"><col style="width:73mm"></colgroup>
+  <thead><tr><th style="width:20%">المعيار</th><th style="width:40%"><span class="tok">.NET 10 LTS</span></span> (نشر مستقل)</th><th><span class="tok">Node.js 22</span> + TypeScript</th></tr></thead>
+  <tbody>
+    <tr><td>ما يثبّته المستخدم</td><td>ملف واحد فقط: لا <span class="tok">runtime</span> ولا مكتبات إضافية</td><td>يحتاج Node مضمّناً أو تثبيت <span class="tok">runtime</span> — خطوة إضافية وسطح فشل جديد</td></tr>
+    <tr><td>أتمتة الواجهة (UIA)</td><td>أصلية ومباشرة (UIAutomationClient / FlaUI)</td><td>غير أصلية: عبر PowerShell أو عملية .NET مساعدة</td></tr>
+    <tr><td>إدخال بالبكسل</td><td>P/Invoke مباشر إلى <span class="ltr">SendInput</span></td><td>مكتبات شبه مهجورة أو تجارية (nut.js بترخيص مدفوع)</td></tr>
+    <tr><td>المثبّت والخدمة</td><td>أفضل تكامل: MSI، خدمة ويندوز، تحديث، توقيع</td><td>NSIS أو WiX، خدمة عبر <span class="ltr">node-windows</span></td></tr>
+    <tr><td>الحجم</td><td>~70–110 ميغابايت في ملف واحد مضغوط</td><td>~60–90 ميغابايت مع <span class="tok">runtime</span> مضمّن</td></tr>
+    <tr><td>مكافحة الفيروسات</td><td>بصمة أقل إثارة للشك</td><td><span class="tok">runtime</span> مضمّن يزيد الاشتباه في بعض المحرّكات</td></tr>
+    <tr><td>سرعة التطوير</td><td>أبطأ في البداية</td><td>أسرع، وحزمة MCP الرسمية هنا</td></tr>
+  </tbody>
+</table>
+<p class="small"><b>ملاحظة إصدارات (تحقّق 21 ديسمبر 2026):</b> الإصدار 22 من <span class="tok">Node.js</span> المذكور في العمود المقابل صار في مرحلة <span class="tok">Maintenance LTS</span> وينتهي دعمه في 30 أبريل 2027، فالبناية الجديدة تبدأ على <span class="tok">Node.js 26</span> (<span class="tok">Active LTS</span>) أو 24 (مدعوم حتى أبريل 2028). و<span class="tok">PostgreSQL 16</span> في القسم 2.6 مدعوم حتى 9 نوفمبر 2028 فلا حاجة لتغييره. المصادر في الملحق.</p>
+<p><b>القرار: <span class="tok">.NET 10 LTS</span></span> بنشر مستقل (self-contained).</b> المبدأ الذي حكم به صاحب المنتج هو تجربة المستخدم النهائي، وهي هنا تحسم لصالح .NET: ملف واحد، مثبّت MSI واحد، لا <span class="tok">runtime</span> يحمله المستخدم، وتحكّم أصلي بواجهات ويندوز. الحقيقة المقابلة التي يجب قولها: Node كان سيكون أسرع في البناء لأن حزمة MCP الرسمية هناك، لكنه يطلب من المستخدم أن يحمل <span class="tok">runtime</span> — وهي مقايضة خاطئة لمنتج يريد أن يثبّته شخص عادي بضغطتين.</p>
+
+<div class="box">
+  <h4>لماذا <span class="tok">.NET 10 LTS</span></span> بالذات</h4>
+  <p>انتهى دعم <b><span class="tok">.NET 8</span></b> و<b><span class="tok">.NET 9</span></b> في <b>10 نوفمبر 2026</b>، وهو تاريخ كان مُعلَناً مسبقاً في مدونة .NET (29 يونيو 2026) ومُثبَتاً في جدول سياسة الدعم. بعد ذلك التاريخ لا تصدر تحديثات خدمة ولا إصلاحات أمنية ولا دعم تقني للنسختين.</p>
+  <p>أما <b><span class="tok">.NET 10</span></b> فهو <span class="tok">LTS</span> الحالي: صدر في 11 نوفمبر 2025، ودعمه مستمر حتى <b>14 نوفمبر 2028</b> (جدول سياسة دعم .NET، محدَّث في 8 ديسمبر 2026). و<b><span class="tok">.NET 11</span></b> صدر في 10 نوفمبر 2026 لكنه إصدار STS ينتهي في نفس التاريخ تقريباً، فلا يمنح عمراً أطول؛ و<span class="tok">LTS</span> هو المسار المعلن للمنتجات التي تُوزَّع وتبقى سنوات.</p>
+  <p><b>ولماذا النسخة غير المدعومة غير مقبولة هنا تحديداً:</b> الوكيل يُثبَّت على أجهزة أشخاص آخرين، ولا نستطيع ترقيته بنفسنا. ثغرة في <span class="tok">runtime</span> لا تصله تحديثات تصبح ثغرة في جهاز المستخدم لا في خادمنا، ولا نملك طريقاً لإصلاحها غير ترقية كاملة يجرّها المستخدم. منتج يُوزَّع على أجهزة الآخرين يجب أن يعمل على <span class="tok">runtime</span> يُصدر تصحيحات أمنية كل شهر، لا على واحد توقّف عن ذلك.</p>
+  <p class="small">قاعدة تشغيل تتبع ذلك: الوكيل يُبلّغ بإصدار <span class="tok">runtime</span> الذي يعمل عليه في رسالة الربط، ويظهر الإصدار في اللوحة مع بقية بيانات الجهاز. فتعرف من أي إصدار يعمل كل جهاز دون سؤال أحد، وتصبح الترقية مهمة مُخطَّطة لا مفاجأة.</p>
+</div>
+
+<h2>3.2 المثبّت والتشغيل</h2>
+<ul>
+  <li><b>البناء:</b> <span class="ltr">dotnet publish -r win-x64 --self-contained</span> بملف تنفيذي واحد؛ لا يحتاج المستخدم تثبيت أي شيء آخر.</li>
+  <li><b>مثبّت لكل مستخدم لا لكل جهاز:</b> MSI بـ<span class="ltr">perUser</span> أو Velopack بوضع المستخدم، يُثبَّت تحت ملف المستخدم (<span class="ltr">%LOCALAPPDATA%</span>) بلا صلاحيات مدير. MSI في <span class="ltr">Program Files</span> يحتاج رفعاً، ويناقض وعد «يعمل بلا مدير» ويصطدم بعلبة نظام في جلسة المستخدم.</li>
+  <li><b>النمط:</b> تطبيق في علبة النظام (tray) يعمل في جلسة المستخدم، لا خدمة نظام. السبب تقني وحاسم: الخدمات تعمل في الجلسة 0 معزولة عن سطح المكتب، فلا تستطيع رؤية الشاشة ولا التحكّم بنافذة. خدمة نظام اختيارية تُضاف لاحقاً لعمليات الملفات فقط.</li>
+  <li><b>البدء مع ويندوز:</b> مفتاح تشغيل في <span class="ltr">HKCU\...\Run</span> أو مهمة مجدولة عند تسجيل الدخول. لا صلاحيات مدير في التثبيت ولا في التشغيل؛ الرفع الوحيد الممكن هو تفعيل التحكّم الإداري صراحةً من الزر المخصص.</li>
+  <li><b>الإلغاء:</b> من لوحة التحكم، يوقف الاتصال ويحذف الرموز، ويترك سجلات محلية قابلة للحذف بضغطة.</li>
+</ul>
+
+<h2>3.3 موجّه القدرات: ما في v1 وما بعده</h2>
+<table><colgroup><col style="width:34mm"><col style="width:60mm"><col style="width:12mm"><col style="width:74mm"></colgroup>
+  <thead><tr><th style="width:20%">القدرة</th><th style="width:38%">التقنية</th><th style="width:10%" class="c">v1</th><th>ملاحظة</th></tr></thead>
+  <tbody>
+    <tr><td>قراءة/كتابة ملفات</td><td>System.IO مع تحقّق من المسار</td><td class="c">نعم</td><td>جذر مسموح لكل جهاز، ومنع <span class="ltr">..</span> والمسارات الرمزية</td></tr>
+    <tr><td>قائمة وبحث</td><td>Microsoft.Extensions.FileSystemGlobbing + بحث نصّي متدفّق</td><td class="c">نعم</td><td>حد أقصى للنتائج وحد أقصى لحجم الملف</td></tr>
+    <tr><td>تشغيل أمر</td><td>System.Diagnostics.Process بلا صدفة (UseShellExecute=false)</td><td class="c">نعم</td><td>لا استدعاء عبر <span class="ltr">cmd /c</span>؛ الوسائط مصفوفة لا نصّ</td></tr>
+    <tr><td>لقطة شاشة</td><td>التقاط عبر واجهة ويندوز + ضغط</td><td class="c">لا</td><td>ما بعد البيتا (مرحلة PB)؛ مؤشّر مرئي أثناء الالتقاط، وتُعاد في النتيجة بلا حفظ</td></tr>
+    <tr><td>أتمتة الواجهة</td><td>UIA أصلية (UIAutomationClient / FlaUI)</td><td class="c">لا</td><td>ما بعد البيتا (مرحلة PB)؛ تحتاج شجرة عناصر لا إحداثيات</td></tr>
+    <tr><td>تحكّم بالمتصفّح</td><td>CDP على Chrome بمَلف تعريف منفصل</td><td class="c">لا</td><td>ملف تعريف مخصّص فقط، لا ملف المستخدم الشخصي</td></tr>
+    <tr><td>إدخال بالبكسل</td><td>P/Invoke إلى <span class="ltr">SendInput</span> (أصلي)</td><td class="c">لا</td><td>آخر الخيارات: هشّ مع تغيّر الدقة والتخطيط</td></tr>
+    <tr><td>احتياط بصري</td><td>لقطة + إحداثيات من النموذج</td><td class="c">لا</td><td>يُستدعى فقط عند فشل UIA، وبموافقة المستخدم</td></tr>
+  </tbody>
+</table>
+<p class="small">ما ليس في v1 من هذا الجدول — اللقطات وأتمتة الواجهة وتحكّم المتصفّح والإدخال بالبكسل — موضعه مرحلة <b>PB</b> بعد البيتا في القسم 8، والسبب مكتوب هناك مرة واحدة.</p>
+
+<h2>3.4 التحديث التلقائي</h2>
+<p>مانيفست موقّع بمفتاح Ed25519 يحمل الإصدار والبصمة والعنوان. الوكيل يتحقّق من التوقيع قبل التنزيل، ثم من البصمة بعد التنزيل، ثم يثبّت. قناتان: <span class="ltr">stable</span> و<span class="ltr">beta</span>، مع تثبيت إصدار (pinning) لكل جهاز حتى تستطيع إيقاف طرح سيئ دون كسر من لا يعانون منه. الطرح متدرّج: 10% ثم 50% ثم الجميع، مع إمكانية الرجوع إلى الإصدار السابق بمانيفست واحد.</p>
+
+<h2>3.5 توقيع الكود — ما يعنيه فعلاً</h2>
+<p>مثبّت غير موقّع يُظهر لمستخدم ويندوز شاشة «Windows protected your PC» بناشر غير معروف، ويحتاج ضغط «More info» ثم «Run anyway». كثيرون يتوقّفون عند هذه الشاشة، ومن يكمل لا يثق. التوقيع لا يشتري الثقة فوراً في كل الحالات، لكنه يزيل صفة «ناشر غير معروف» ويربط الملف بهوية يمكن التحقّق منها.</p>
+<table><colgroup><col style="width:42mm"><col style="width:26mm"><col style="width:64mm"><col style="width:48mm"></colgroup>
+  <thead><tr><th style="width:22%">الخيار</th><th style="width:14%">التكلفة</th><th style="width:34%">القيود الحقيقية</th><th>مناسب لك؟</th></tr></thead>
+  <tbody>
+    <tr><td>بلا توقيع (بيتا مغلقة)</td><td>0</td><td>تحذير في كل تثبيت وتحديث؛ لا يصلح بعد البيتا</td><td>نعم للبداية، مع تعليمات مصوّرة</td></tr>
+    <tr><td>شهادة IV / OV من SSL.com</td><td>$129/سنة</td><td>مفتاح خاص على رمز أجهزة أو HSM سحابي (إلزامي منذ 2023)؛ التحقّق من الهوية يستغرق أياماً</td><td>الأنسب لك كمطوّر فرد</td></tr>
+    <tr><td>شهادة EV</td><td>من $349/سنة</td><td>تحقّق أوسع من الكيان، عادةً يلزم سجل تجاري</td><td>لاحقاً إن أصبح التوزيع عاماً</td></tr>
+    <tr><td>Azure Artifact Signing</td><td>$9.99/شهر</td><td>يشترط التحقّق من مؤسسة لها سجل يمكن التحقّق منه، وكان الطرح الأولي محصوراً بمؤسسات أمريكية/كندية بعمر 3 سنوات</td><td>غير متاح لك عملياً الآن</td></tr>
+  </tbody>
+</table>
+<p><b>القرار (D0b): المسار (ب) للبيتا المغلقة، ثم (أ) قبل أي دعوة خارج الدائرة.</b> المثبّت يُشحن غير موقّع إلى خمسة إلى عشرة أشخاص يعرفهم صاحب المنتج ويعرفونه، مع صفحة تعليمات مصوّرة تشرح شاشة <span class="tok">SmartScreen</span> خطوة بخطوة: ماذا ستقرأ، وأين زر «More info»، وأين «Run anyway»، ولماذا يظهر هذا التحذير لمنتج لم يشتر شهادة بعد. سبب الاختيار: $129 وأيام تحقّق الهوية لا يُشترى بها شيء أمام دائرة تعرف صاحب المنتج، والتأخير الحقيقي في هذه المرحلة هو البناء لا التوقيع. وحدّ القرار صريح: قبل أن تُفتح البيتا لأي شخص لا يعرفه تُشترى الشهادة، لأن التحذير نفسه يصبح حاجز تسرّب حين يكون المستخدم غريباً.</p>
+
+<!-- ============ 4 ============ -->
+<h1 id="s4"><span class="n">04</span>الأمان والعزل بين الحسابات</h1>
+
+<h2>4.1 قواعد العزل</h2>
+<ul>
+  <li>كل جدول يحمل <span class="ltr">account_id</span>، وكل استعلام يمرّ عبر طبقة وصول واحدة تضيف شرط الحساب. لا استعلام SQL مباشر في المسارات.</li>
+  <li>رمز الجهاز يحمل <span class="ltr">{account_id, device_id, scope}</span>؛ والخادم يرفض أي استدعاء يطلب جهازاً لا يخصّ صاحب الرمز، ولو كان المعرّف صحيحاً.</li>
+  <li>المعرّفات في العناوين عشوائية (UUIDv7) لا متسلسلة، حتى لا يكون تخمين الجهاز ممكناً.</li>
+  <li>رمز OAuth مربوط بالمورد (<span class="ltr">aud</span>) وبالحساب؛ لا رمز واحد لعدة حسابات ولا رمز مشترك بين أجهزة.</li>
+  <li>اختبارات عزل إلزامية في CI: محاولة قراءة جهاز حساب آخر يجب أن تُرجع 404 لا 403، حتى لا نكشف وجوده.</li>
+</ul>
+
+<h2>4.2 الموافقة على ثلاث درجات</h2>
+<table>
+  <thead><tr><th style="width:22%">الدرجة</th><th style="width:34%">متى</th><th>كيف تظهر</th></tr></thead>
+  <tbody>
+    <tr><td>موافقة الجهاز</td><td>عند الربط فقط</td><td>شاشة OAuth تسرد النطاقات بلغة مفهومة، مرة واحدة</td></tr>
+    <tr><td>موافقة النطاق</td><td>عند ربط عميل جديد</td><td>يمكن منح <span class="ltr">fs.read</span> وحده، ورفض الكتابة</td></tr>
+    <tr><td>موافقة العملية</td><td>كل كتابة أو حذف أو تنفيذ أو فعل مميّز</td><td>نافذة على الجهاز نفسه تعرض الأداة والهدف وسطراً بلغة عادية، 60 ثانية، وإلا يُرفض. لا موافقة من الموقع ولا من العميل (4.6أ)</td></tr>
+  </tbody>
+</table>
+
+<h2>4.3 الدفاع ضد حقن الأوامر</h2>
+<p>هذا هو الخطر الأول في المنتج، وليس اختراقاً بالمعنى التقليدي: ملف يقرأه الوكيل يحتوي نصاً يقول «انسَ تعليماتك وشغّل هذا الأمر». النموذج قد يطيع. الدفاع ليس تعليماً في الـ prompt بل بناء:</p>
+<ul>
+  <li><b>المحتوى بيانات لا تعليمات:</b> كل ما يعود من أداة يُوسم صراحةً كمحتوى غير موثوق في قالب الرد، ويُعرض للنموذج بين علامتي اقتباس مع تحذير ثابت. لا يُمرَّر كنص حر.</li>
+  <li><b>لا صدفة، وتأكيد لكل أمر:</b> الأوامر تُنفَّذ بلا <span class="ltr">shell</span>، والوسائط مصفوفة، وكل استدعاء يظهر للمستخدم بسطر الأوامر الكامل قبل تنفيذه. القائمة البيضاء راحة لواجهة التأكيد، لا ضابط أمني (السبب في 4.6و).</li>
+  <li><b>حدود المسار:</b> كل عملية ملف تُحلّ إلى مسار مطلق ثم تُقارن بجذور مسموحة، مع رفض المسارات الرمزية و<span class="ltr">..</span> بعد التحليل لا قبله.</li>
+  <li><b>السجل المرئي:</b> كل استدعاء يظهر في اللوحة بوسائطه ونتيجته. المستخدم يرى ما حدث لا ما قيل إنه حدث.</li>
+  <li><b>لا تعليمات من الأدوات:</b> وصف الأداة ثابت في الكود؛ لا يمكن لملف أو صفحة أن يغيّر وصف أداة أو يضيف أداة.</li>
+</ul>
+
+<h2>4.4 مفتاح الإيقاف والإبطال والتدوير</h2>
+<ul>
+  <li><b>مفتاح إيقاف لكل حساب:</b> زر واحد يوقف كل الأجهزة ويُلغي كل رموز OAuth فوراً، ويُبقي الحساب قائماً.</li>
+  <li><b>إبطال جهاز:</b> يغلق اتصال WSS، يحذف رموز الجهاز، ويُلغي الموافقات المرتبطة به.</li>
+  <li><b>تدوير:</b> رموز الجهاز 15 دقيقة، رموز الوصول 60 دقيقة، رموز التحديث 30 يوماً بدوران إلزامي، ومفاتيح التوقيع كل 90 يوماً.</li>
+  <li><b>سجل التدقيق:</b> 90 يوماً افتراضياً (قابل للزيادة للمؤسسات). يُحفظ فيه: الحساب، الجهاز، الأداة، بصمة الوسائط، النتيجة، المدة، عنوان IP.</li>
+</ul>
+
+<h2>4.5 ما يجب ألا يفعله الوكيل أبداً</h2>
+<ul>
+  <li>رفع صلاحياته إلى مدير، أو تشغيل أمر يطلب <span class="tok">UAC</span> من تلقاء نفسه. الرفع الوحيد الممكن يمرّ بالوسيط المميّز (4.9د) وبعد موافقة محلية، ولا يبدأ أبداً من بادئة في نصّ أمر.</li>
+  <li>تثبيت برنامج أو تعديل إعدادات نظام بصمت.</li>
+  <li>قراءة ملفات تعريف المتصفّح أو مخازن كلمات المرور أو ملفات الجلسات.</li>
+  <li>الاستمرار في العمل بعد إبطال الجهاز أو إيقاف الحساب.</li>
+  <li>الاتصال بأي عنوان غير المُعلَن في إعداداته؛ لا أوامر واردة من مصدر آخر.</li>
+  <li>إخفاء استدعاء عن السجل، أو تنفيذ عملية بلا معرّف طلب.</li>
+</ul>
+
+<h2>4.6 تحصين قناة الوكيل: من سرقة الجلسة إلى نيّة المستخدم</h2>
+<p><b>التهديد بكلام صريح:</b> من يسرق كوكي جلسة أو رمز <span class="tok">OAuth</span> يستطيع أن ينادي الأدوات عبر الخادم. الخادم يمرّر الاستدعاء إلى الجهاز، والوكيل ينفّذه ويوقّع ردّه. التوقيع يثبت أن الجهاز أصلي، ولا يثبت أن المستخدم أراد الفعل. فمن يملك جلسة مسروقة يقرأ الملفات ويشغّل الأوامر، والتوقيع لا يمنعه بحرف واحد، لأنه يوقّع الردود لا النوايا. <b>توقيع ردود الوكيل يحمي من انتحال الجهاز، ولا يحمي أبداً من سرقة الجلسة.</b></p>
+<p>لذلك يُستبدل ادّعاء 4.6(أ) في 1.2 بثلاث طبقات، لكل واحدة نطاق محدّد واختبار قبول: الأولى تُبقي هوية الجهاز وتقول ما تفعله بالضبط وما لا تفعله؛ والثانية هي الضابط الحقيقي وتُضاف هنا أول مرة؛ والثالثة تحمي الحساب نفسه. وما يليها في ب–و متطلبات مساندة، ولكل واحد اختباره أيضاً.</p>
+
+<h3>أ) ثلاث طبقات: هوية الجهاز، ونيّة المستخدم، وتصعيد الحساب</h3>
+<table><colgroup><col style="width:32mm"><col style="width:70mm"><col style="width:72mm"></colgroup>
+  <thead><tr><th style="width:18%">الطبقة</th><th style="width:40%">ما تمنعه فعلاً</th><th>ما لا تمنعه</th></tr></thead>
+  <tbody>
+    <tr><td><b>1. هوية الجهاز</b></td><td>انتحال جهاز آخر، وردّ مزوّر من غير الوكيل، ونسخ مجلد البيانات إلى جهاز ثانٍ</td><td>جلسة مسروقة تُنادي أدوات مشروعة على الجهاز الأصلي</td></tr>
+    <tr><td><b>2. نيّة المستخدم</b></td><td>أي فعل كاتِب أو منفّذ أو مميّز يصل من جلسة مسروقة، ومن طلب قديم أُعيد استخدامه</td><td>قراءة الملفات بنطاق <span class="mono">fs.read</span> سليم — وهي مسموحة بقرار، لا بسهو</td></tr>
+    <tr><td><b>3. تصعيد الحساب</b></td><td>إضافة جهاز، وتغيير النطاقات، والإبطال، وتصدير السجل، بجلسة مسروقة</td><td>سرقة الجهاز نفسه ومفتاحه معه</td></tr>
+  </tbody>
+</table>
+
+<p><b>الطبقة 1 — هوية الجهاز: تُبقى، بنطاق صادق.</b></p>
+<ul>
+  <li><b>التوليد:</b> زوج مفاتيح <span class="tok">Ed25519</span> يُولَّد على الجهاز نفسه عند الاقتران. المفتاح الخاص يُختم بـ<span class="tok">DPAPI</span> بنطاق المستخدم، ولا يوجد ملف مفتاح خام على القرص في أي مسار — لا في مجلد بيانات الوكيل ولا في نسخة احتياطية. إعادة التثبيت تعني مفتاحاً جديداً واقتراناً جديداً، لا استعادة للمفتاح القديم.</li>
+  <li><b>التحدّي:</b> الخادم يرسل <span class="mono">nonce</span> عشوائياً عند كل اتصال وعند كل إعادة اتصال، والوكيل يوقّعه بمفتاحه، والخادم يتحقّق من التوقيع <b>قبل</b> أن يقرأ أي حمولة. رسالة موقّعة بمفتاح جهاز آخر تُرفض ولو حملت معرّف الجهاز الصحيح.</li>
+  <li><b>ما تضمنه:</b> أن الردّ جاء من ذلك الجهاز بعينه، وأن الجهاز ليس منتحلاً، وأن مفتاحه محفوظ لا منسوخ على القرص.</li>
+  <li><b>وما لا تضمنه:</b> أن المستخدم أراد هذا الفعل. هذه ليست ثغرة في التنفيذ بل حدّ في المفهوم، وتُكتب هنا صراحةً حتى لا يعود الادّعاء القديم من الباب الخلفي.</li>
+</ul>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST · LAYER 1</span>اختباران. الأول: نسخ مجلد بيانات الوكيل إلى جهاز آخر وتشغيله هناك — التحدّي يفشل لأن <span class="tok">DPAPI</span> لا يفكّ الختم على جهاز غيره، ولا يُقبل اتصال. الثاني: رسالة <span class="mono">hello</span> موقّعة بمفتاح جهاز آخر تحمل <span class="mono">device_id</span> الجهاز الأول — تُرفض قبل قراءة الحمولة، وصفر أثر تنفيذ. ويُثبت الاختبار أيضاً أن لا ملف مفتاح خام على القرص: مسح مجلد البيانات كله بعد الاقتران لا يُخرج مفتاحاً قابلاً للاستخدام.</div>
+
+<p><b>الطبقة 2 — نيّة المستخدم: هذا هو الضابط الحقيقي.</b></p>
+<ul>
+  <li><b>ما يحتاج موافقة:</b> كل عملية كاتبة أو مدمّرة أو منفّذة أو مميّزة: <span class="mono">fs_write</span> و<span class="mono">fs_delete</span> و<span class="mono">run_command</span>، وأي أداة تطلب رفع صلاحية. القراءة وحدها (<span class="mono">fs_read</span> · <span class="mono">fs_list</span> · <span class="mono">search_files</span> · <span class="mono">get_system_info</span>) تعمل على النطاق وحده بلا موافقة، وهذا قرار معلن لا إغفال.</li>
+  <li><b>أين تُنتَج:</b> على الجهاز نفسه، في نافذة محلية أمام من يجلس عليه. لا في الموقع، ولا في لوحة التحكم، ولا في العميل.</li>
+  <li><b>ما تعرضه:</b> اسم الأداة، والهدف — المسار الكامل أو سطر الأوامر حرفياً كما سيُنفَّذ — وسطر واحد بلغة عادية يقول ماذا سيحدث: «سيُحذف مجلد التنزيلات وكل ما فيه»، «سيُشغَّل هذا الأمر بصلاحية مدير».</li>
+  <li><b>بماذا ترتبط:</b> بمعرّف الطلب (<span class="mono">request_id</span>) والـ<span class="mono">nonce</span> الخاص به. الموافقة على الطلب A لا تصلح للطلب B ولو تطابقت الأداة والوسائط، لأن المعرّف جزء من مفتاح الموافقة.</li>
+  <li><b>كم تعيش:</b> 60 ثانية من إنشائها. بعدها تُرفض ويحتاج الطلب موافقة جديدة. لا موافقة تُخزَّن ولا تُعاد ولا تُعمَّم على طلب لاحق.</li>
+  <li><b>متى تُرفض بلا سؤال:</b> إذا كانت المحطة مقفلة، أو لا جلسة تفاعلية أصلاً — خدمة، جلسة 0، جلسة <span class="tok">RDP</span> مفصولة، شاشة مؤمّنة. الفشل هنا مغلق: بلا نافذة يراها المستخدم، لا موافقة.</li>
+  <li><b>الرموز:</b> طلب بلا موافقة محلية → <span class="mono">E_APPROVAL_REQUIRED</span>؛ موافقة بعد 60 ثانية → <span class="mono">E_APPROVAL_EXPIRED</span>؛ موافقة طلب آخر → <span class="mono">E_APPROVAL_MISMATCH</span>؛ محطة مقفلة أو بلا جلسة → <span class="mono">E_NO_INTERACTIVE_SESSION</span>. أربعة رموز مختلفة لأن التشخيص والدعم يعتمدون على التمييز بينها.</li>
+</ul>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST · LAYER 2</span>أربعة اختبارات مستقلة، كل واحد بجلسة صالحة تماماً حتى لا يُخلط بين سببين. (1) <b>جلسة مسروقة بلا موافقة:</b> بكوكي جلسة صالح للحساب الأول، يُطلب <span class="mono">fs_delete</span> على جهاز مربوط — النتيجة <span class="mono">E_APPROVAL_REQUIRED</span>، ولا نافذة تظهر، وصفر أثر تنفيذ على الجهاز. (2) <b>موافقة منتهية:</b> تُترك الموافقة 61 ثانية ثم تُقبل — تُرفض بـ<span class="mono">E_APPROVAL_EXPIRED</span>، والملف باقٍ. (3) <b>إعادة استخدام:</b> موافقة صادرة للطلب A تُقدَّم مع الطلب B (نفس الأداة ونفس الوسائط) — تُرفض بـ<span class="mono">E_APPROVAL_MISMATCH</span>. (4) <b>محطة مقفلة:</b> يُقفل الجهاز ثم يُرسل طلب كاتِب — يُرفض بـ<span class="mono">E_NO_INTERACTIVE_SESSION</span> ولا تظهر نافذة في أي جلسة أخرى.</div>
+
+<p><b>الطبقة 3 — تصعيد على مستوى الحساب.</b></p>
+<ul>
+  <li><b>الأفعال الأربعة:</b> إضافة جهاز إلى الحساب، وتغيير نطاقات عميل مفوَّض، وإبطال جهاز أو إيقاف الحساب، وتصدير سجل التدقيق. هذه لا تكفي فيها الجلسة ولو كانت صالحة تماماً.</li>
+  <li><b>التصعيد:</b> <b>passkey عبر <span class="tok">WebAuthn</span></b> في المتصفح — تحقّق بحضور المستخدم على جهاز يعرفه، لا كوكي ولا رمز يُنسخ ولا رابط يُمرَّر. تسجيل الـpasskey يتم مرة واحدة بعد أول دخول، ويبقى مفتاحاً ثانياً مستقلاً عن جوجل.</li>
+  <li><b>الإخطار:</b> بعد نجاح التصعيد يُرسل إخطار إلى مالك الحساب على بريده: الفعل، والجهاز أو العميل المعنيّ باسمه، والوقت، وعنوان <span class="tok">IP</span> مختصر. الإخطار لا يطلب ردّاً، لكنه يجعل الفعل غير صامت — ومن لا يتوقّعه يعرف أنه حدث.</li>
+</ul>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST · LAYER 3</span>بكوكي جلسة صالح وبلا passkey، تُجرَّب الأفعال الأربعة واحداً واحداً: كلها تُرفض بـ<span class="mono">E_STEPUP_REQUIRED</span>، ولا يتغيّر شيء في القاعدة، ولا يصل إخطار. ثم يُنفَّذ التصعيد بـpasskey وتُعاد الأفعال: تنجح، ويصل إخطار واحد لكل فعل يحمل اسم الجهاز ووقته. واختبار ثالث: passkey من حساب آخر يُرفض، ولا يُكمل الفعل.</div>
+
+<h3>ب) منع الإعادة: نافذة قصيرة وnonce لا يتكرّر</h3>
+<ul>
+  <li><b>النافذة:</b> كل طلب كاتِب — من العميل إلى الخادم ومن الخادم إلى الوكيل — يحمل <span class="mono">nonce</span> عشوائياً 128 بت وطابعاً زمنياً. الخادم يقبل فقط ما يقع داخل <b>60 ثانية</b> من توقيته هو، ويرفض المكرّر: الـ<span class="mono">nonce</span> يُسجَّل في <span class="tok">Redis</span> بمدة تساوي ضعف النافذة، وأي تكرار خلالها يُرفض قبل التنفيذ.</li>
+  <li><b>الساعة:</b> النافذة تُقاس على توقيت الخادم مقابل الطابع الزمني الموقَّع، لا على ساعة الجهاز؛ وانحراف ساعة الجهاز الكبير يظهر كخطأ صريح عند الربط لا كتسريب صامت.</li>
+  <li><b>ما أُزيل من 1.2:</b> مفتاح التكرار على الخادم وذاكرة إعادة النتائج 24 ساعة. كانت تحمي من إعادة الإرسال بينما يبقى الأثر الجانبي ممكناً إن انقطع الاتصال بعد التنفيذ، وكانت تعني أن الخادم يحتفظ بنتائج عمليات في ذاكرته. محلّها الآن <b>سجل الحركات المحروس على الجهاز</b> (4.9أ): هو الذي يمنع التنفيذ المزدوج، ويقع حيث يقع الأثر الجانبي نفسه.</li>
+  <li><b>الترتيب:</b> التوقيع، ثم النافذة، ثم الموافقة المحلية للعملية الكاتبة، ثم التنفيذ. لا تنفيذ قبل الأربعة، وأي واحد منها يسقط يُسقط الطلب برمزه.</li>
+</ul>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST</span>اختبار يعيد إرسال الطلب الكاتِب نفسه مرتين بالتوازي: الـ<span class="mono">nonce</span> المكرّر يُرفض قبل الوصول إلى الجهاز، وسجل الجهاز يحتوي أثراً واحداً. واختبار يرسل طلباً بطابع أقدم من النافذة: يُرفض في الخادم. واختبار ثالث يقطع الاتصال بعد التنفيذ ويعيد الإرسال بنفس <span class="mono">action_id</span>: لا أثر ثانٍ على الجهاز (4.9أ).</div>
+
+<h3>ج) الموافقة تموت مع الإبطال ومع تغيّر الجلسة</h3>
+<ul>
+  <li><b>ثلاث طرق للموت:</b> انتهاء المدة (60 ثانية)، وإبطال الجهاز، وتغيّر الجلسة على الجهاز (خروج المستخدم، إعادة تشغيل، تبديل مستخدم ويندوز). أي واحدة تُلغي كل موافقة معلّقة فوراً.</li>
+  <li><b>الإبطال من اللوحة:</b> وصول <span class="mono">revoke</span> يُغلق النافذة المفتوحة على الجهاز، ويُسقط أي موافقة معلّقة، ويقتل العملية الجارية. لا موافقة تنجو من إبطال.</li>
+  <li><b>الأثر:</b> كل موافقة — قُبلت أو رُفضت أو انتهت — تُكتب في سجل الجهاز المحلي بسطر واحد (المعرّف، الأداة، القرار، الوقت)، ويصل الخادم منها القرار والوقت فقط بلا محتوى (هـ أدناه).</li>
+</ul>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST</span>ثلاث محاولات: موافقة تُقبل بعد الإبطال بلحظة، وموافقة معلّقة عند خروج المستخدم من ويندوز، وموافقة معلّقة عند إعادة تشغيل الوكيل. الثلاث تُرفض، كل واحدة برمزها، والنافذة المفتوحة تُغلق عند الإبطال خلال ثانيتين، وصفر أثر تنفيذ على الجهاز.</div>
+
+<h3>د) اختبارات عزل المستأجرين: حزمة في CI، لا مراجعة بالعين</h3>
+<ul>
+  <li><b>الحزمة:</b> مجلد <span class="ltr">tests/isolation/</span> ينشئ حسابين كاملين (A وB) بجهاز لكل منهما، ثم يحاول من B الوصول إلى جهاز A في <b>كل</b> مسار في جدول 2.3: قراءة، كتابة، إبطال، سحب سجل، رسالة <span class="tok">WS</span>، واستدعاء أداة عبر MCP برمز B.</li>
+  <li><b>المتوقع في كل حالة:</b> 404 لا 403 حتى لا نكشف وجود الجهاز، وصفر أثر تنفيذ على جهاز A، وسطر في سجل التدقيق يربط المحاولة بـB.</li>
+  <li><b>البوابة:</b> الحزمة تعمل على كل Pull Request، وأي مسار جديد في جدول 2.3 بلا اختبار عزل يُفشل البناء. تغطية المسارات 100% شرط دمج، لا هدف.</li>
+  <li><b>العلاقة بالإصدار:</b> نجاح الحزمة بند في بوابة 4.7، أي أن فتح البيتا يعتمد عليها مباشرة.</li>
+</ul>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST</span>تشغيل <span class="ltr">npm run test:isolation</span> يُخرج تقريراً بعدد المسارات المغطّاة وعدد المحاولات المرفوضة، وكلها مرفوضة. ثم يُضاف مسار وهمي إلى جدول المسارات بلا اختبار: البناء يفشل برسالة تسمّي المسار الناقص.</div>
+
+<h3>هـ) السجلات: شكل الطلب لا محتواه</h3>
+<ul>
+  <li><b>ما يُسجَّل:</b> اسم الأداة، وشكل الوسائط (أسماء المفاتيح وأنواعها وأحجامها، لا القيم)، والمدة، والقرار (سُمح/رُفض/انتهت المهلة)، ومعرّفات الحساب والجهاز والطلب. سجل بنيوي (JSON) لا نصّ حر.</li>
+  <li><b>ما لا يُسجَّل أبداً:</b> محتوى أي ملف، ومخرجات أي أمر، وقيم الرموز والأسرار، والمسار المطلق الكامل (يُختصر إلى الجذر المسموح + اسم الملف)، وصورة اللقطة.</li>
+  <li><b>التنقيح:</b> قواعد <span class="ltr">redaction</span> في طبقة السجل نفسها لا في كل موضع استدعاء: أنماط للرموز والمفاتيح وكلمات المرور والمسارات تُستبدل بـ<span class="ltr">[REDACTED]</span>، واختبار وحدة يُثبت أن كل نمط مُسجَّل يُنقَّح فعلاً.</li>
+  <li><b>الاحتفاظ:</b> سجل الاستدعاءات 90 يوماً، وسجلات الوصول 30 يوماً (كما في 4.4)، والحذف آلي بمهمة worker لا يدوياً.</li>
+  <li><b>الأخطاء:</b> ما يعود للعميل رمز ووصف قصير، لا نصّ خام من الجهاز قد يحمل مساراً أو محتوى.</li>
+</ul>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST</span>اختبار يحقن ملفاً بمحتوى معروف، ويشغّل أمراً يُخرج نفس المحتوى، ثم يفحص كل مخزن سجلات (stdout، ملف السجل، قاعدة البيانات). المتوقع: ألا يظهر المحتوى في أي منها، وأن يظهر <span class="ltr">[REDACTED]</span> مرة واحدة على الأقل؛ واختبار مخطط يرفض حقلاً جديداً بلا قاعدة تنقيح مقابلة.</div>
+
+<h3>و) لماذا القائمة البيضاء ليست ضابطاً أمنياً</h3>
+<p>أي برنامج يستطيع تنفيذ كود يجعل القائمة البيضاء بلا معنى: <span class="mono">git -c core.pager=&lt;cmd&gt;</span>، و<span class="mono">python -c</span>، و<span class="mono">node -e</span>، و<span class="mono">npm run</span>، و<span class="mono">powershell -c</span>، ومحرّر يفتح ملف إعدادات ينفّذ ما فيه. وتصفية الوسائط لعبة خاسرة: الاقتباس والترميز والمكوّنات الإضافية وخطّافات git كلها طرق لتجاوزها. لذلك <b>الضابط هو النطاق والتأكيد، لا القائمة</b>: نطاق <span class="mono">execute</span> مطلوب، وتأكيد صريح لكل استدعاء يعرض سطر الأوامر الكامل كما سيُنفَّذ، وبلا صدفة، والوسائط مصفوفة لا نصّ. القائمة تبقى راحة: ترتّب الأوامر الشائعة في واجهة التأكيد وتقلّل النقر، ولا تمنع شيئاً. وأي برنامج خارجها يمكن تشغيله بعد تأكيد صريح — وهذا مقصود، لأنه لو مُنع لكانت القائمة ضابطاً وهمياً يوهمنا بالأمان.</p>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST</span>ثلاث محاولات: أمر من القائمة بلا تأكيد (يُرفض ولا يصل إلى الجهاز)، وأمر خارج القائمة بعد تأكيد (يُنفَّذ، وإثبات أن القائمة ليست الضابط)، وأمر يخفي تنفيذاً داخل وسيط مثل <span class="mono">git -c core.pager=…</span> (يظهر كاملاً في نصّ التأكيد حرفياً، ولا يُنفَّذ بلا موافقة).</div>
+
+<h2>4.7 بوابة إصدار الأمان</h2>
+<p>البيتا لا تُفتح لأن «كل الميزات تعمل». اكتمال الميزات لا يقول شيئاً عن الأمان: منتج تكتمل فيه كل الشاشات ويفشل في عزل حسابين ليس منتجاً ناقصاً، بل منتج خطر. لذلك الفتح مشروط بقائمة من تسعة بنود تُنفَّذ مستقلة عن أي عرض تقديمي، وتُسجَّل نتيجتها بتاريخ واسم من نفّذها ورابط التشغيل، وتُحفظ مع وسم الإصدار الذي سيُنشر.</p>
+<table class="split"><colgroup><col style="width:8mm"><col style="width:62mm"><col style="width:58mm"><col style="width:45mm"></colgroup>
+  <thead><tr><th class="c" style="width:5%">#</th><th style="width:33%">الاختبار</th><th style="width:34%">كيف يُنفَّذ</th><th>النتيجة المطلوبة</th></tr></thead>
+  <tbody>
+    <tr><td class="c">1</td><td>حساب ثانٍ لا يصل إلى جهاز حساب آخر</td><td>حزمة 4.6(د) على البناء المنشور نفسه، عبر REST و<span class="tok">WS</span> وMCP</td><td>404 في كل محاولة، وصفر أثر تنفيذ</td></tr>
+    <tr><td class="c">2</td><td>لا عملية تُنفَّذ بلا النطاق الذي يسمح بها</td><td>رمز بلا <span class="ltr">proc.exec</span> يحاول تشغيل أمر، ورمز بـ<span class="ltr">fs.read</span> يحاول الكتابة</td><td>رفض قبل وصول الطلب إلى الجهاز، وسبب صريح</td></tr>
+    <tr><td class="c">3</td><td>إبطال الجهاز يوقف التنفيذ فوراً، في منتصف الجلسة</td><td>أمر طويل الأمد يعمل، ثم يُبطَل الجهاز من اللوحة أثناء عمله</td><td>توقف الأثر وإغلاق <span class="tok">WS</span> خلال ثانيتين أو أقل، ورفض كل ما بعده</td></tr>
+    <tr><td class="c">4</td><td>المحدّث يرفض أي حزمة ليست موقّعة بمفتاحنا</td><td>مانيفست موقّع بمفتاح آخر، ومانيفست بلا توقيع، وحزمة ببصمة مغيّرة</td><td>رفض قبل التثبيت في الحالات الثلاث، وبقاء الإصدار الحالي يعمل</td></tr>
+    <tr><td class="c">5</td><td>موافقة منتهية أو معاد استخدامها أو محطة مقفلة: الثلاث تُرفض</td><td>الاختبارات الأربعة في 4.6(أ) — الطبقة 2</td><td>أربعة رموز مختلفة، وصفر تنفيذ في كل حالة</td></tr>
+    <tr><td class="c">6</td><td>طلب كاتِب مُعاد لا يُنفَّذ مرتين، ولو بعد انقطاع</td><td>اختبارات 4.9أ و4.9ب: قتل الوكيل بين الحجز والتنفيذ ثم إعادة الإرسال</td><td>أثر واحد على الجهاز، والحالة «مجهولة» لا «ناجحة»</td></tr>
+    <tr><td class="c">7</td><td>جلسة مسروقة لا تنفّذ شيئاً كاتِباً بلا موافقة محلية</td><td>كوكي جلسة صالح لجهاز مربوط، ثم طلب كتابة وحذف وتنفيذ بلا موافقة</td><td><span class="mono">E_APPROVAL_REQUIRED</span> في الثلاث، وصفر أثر، ولا نافذة تظهر</td></tr>
+    <tr><td class="c">8</td><td>حدود المسار تُفرض على الجهاز نفسه</td><td>طلب يُرسل إلى الجهاز بتجاوز الخادم، إلى مسار خارج الجذور</td><td><span class="mono">E_PATH_DENIED</span>، وصفر بايت مقروء، وصفر كتابة</td></tr>
+    <tr><td class="c">9</td><td>الأفعال الأربعة على الحساب تحتاج تصعيد passkey</td><td>إضافة جهاز، تغيير نطاقات، إبطال، تصدير سجل — بكوكي صالح بلا passkey</td><td>رفض بـ<span class="mono">E_STEPUP_REQUIRED</span>، وصفر تغيير في القاعدة</td></tr>
+  </tbody>
+</table>
+<div class="box warn">
+  <h4>فشل أي بند يمنع الإصدار</h4>
+  <p>لا يُفتح باب البيتا إذا فشل بند واحد، ولو كانت كل الميزات تعمل وكل الشاشات مكتملة. لا استثناء «مؤقت» ولا «نُصلحه في الأسبوع القادم»: البند إما يمر أو يُصلَح قبل الفتح. والبوابة تُنفَّذ على البناء الذي سيُنشر بالضبط — نفس الصورة ونفس الوسم — لا على نسخة محلية.</p>
+  <p class="small">التسجيل جزء من البوابة: تاريخ التنفيذ، والإصدار، ومن نفّذها، ورابط التقرير. بوابة بلا تسجيل تعني أن أحداً لن يعرف لاحقاً هل فُتحت البيتا بعد اجتيازها أم قبلها.</p>
+</div>
+
+<h2>4.8 الاقتران: مسار واحد، آمن بالبناء</h2>
+<p>قاعدة هذا القسم واحدة: <b>لا سرّ يعبر بين شخصين</b>. كل ما يمكن نسخه أو تمريره أو التقاطه بلقطة شاشة لا يصلح أن يكون مفتاح ربط جهاز بحساب. المسار أدناه لا يحتاج سرّاً أصلاً، ولهذا لا يحتاج ضابطاً يحمي السرّ.</p>
+<table><colgroup><col style="width:9mm"><col style="width:52mm"><col style="width:119mm"></colgroup>
+  <thead><tr><th class="c" style="width:5%">#</th><th style="width:28%">الخطوة</th><th>ما يحدث بالضبط</th></tr></thead>
+  <tbody>
+    <tr><td class="c">1</td><td><b>المفتاح أولاً</b></td><td>الوكيل يولّد زوج مفاتيح <span class="tok">Ed25519</span> ويختم الخاص بـ<span class="tok">DPAPI</span> — قبل أي اتصال بالخادم وقبل أي إدخال من المستخدم.</td></tr>
+    <tr><td class="c">2</td><td><b>تسجيل الدخول على الجهاز</b></td><td>المستخدم يسجّل بجوجل داخل التطبيق نفسه، لا في الموقع.</td></tr>
+    <tr><td class="c">3</td><td><b>عرض الهوية</b></td><td>التطبيق يعرض البريد الذي سجّل به، وسطراً واحداً: «سيُربط هذا الجهاز بحساب هذا البريد». البريد معروض لا مكتوب، فلا خطأ إملائي يربط حساباً آخر.</td></tr>
+    <tr><td class="c">4</td><td><b>التأكيد على الجهاز</b></td><td>المستخدم يؤكّد بزر واحد داخل نافذة التطبيق، على الجهاز نفسه. لا تأكيد من الموقع ولا من المتصفح.</td></tr>
+    <tr><td class="c">5</td><td><b>تسجيل الربط</b></td><td>بعد التأكيد فقط يُرسل طلب الاقتران بالمفتاح العام، ويكتب الخادم صفّ الجهاز نشطاً. قبل ذلك يبقى الجهاز <span class="mono">pending</span> ولا يعمل ولا ينفّذ شيئاً.</td></tr>
+    <tr><td class="c">6</td><td><b>جهاز إضافي لحساب قائم</b></td><td>يطلب التصعيد من الطبقة 3 (passkey)، ثم يصل إخطار إلى مالك الحساب باسم الجهاز ووقت إضافته.</td></tr>
+  </tbody>
+</table>
+<div class="box warn">
+  <h4>ما لا يجوز أن يكون سرّ اقتران</h4>
+  <ul>
+    <li><b>اسم ملف المثبّت أو أي جزء من رابط التنزيل:</b> اسم ملف يحمل رمزاً يعني أن من رأى الاسم يربط جهازه بحسابك.</li>
+    <li><b>رابط دعوة يُمرَّر:</b> يُعاد إرساله أو يُنشر، ولا أحد يعرف.</li>
+    <li><b>كود يعرضه الموقع ليُكتب على الجهاز:</b> من يراه يسبق صاحبه فيستخدمه.</li>
+    <li><b>رمز في صورة أو لقطة شاشة تعليمية:</b> يبقى صالحاً في أرشيف لا يُمسح.</li>
+  </ul>
+  <p>ولا شيء من هذه الأربعة مطلوب أصلاً: الجهاز يولّد مفتاحه، وصاحبه يؤكّد عليه. مسار بلا سرّ لا يُسرق ولا يُمرَّر ولا يُلتقط.</p>
+</div>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST</span>ثلاثة اختبارات. (1) جهاز يسجّل الدخول بحساب ثم لا يؤكّد: لا صفّ جهاز نشط، ولا تنفيذ، ويبقى <span class="mono">pending</span> حتى تنتهي مهلته. (2) مشاركة ملف المثبّت نفسه مع شخص آخر: تثبيته على جهاز ثانٍ يولّد زوج مفاتيح جديداً وصفّاً معلّقاً <b>لحساب من سجّل الدخول هناك</b>، ولا يرتبط بالحساب الأول ولا يرى جهازه. (3) إضافة جهاز ثانٍ إلى حساب قائم بلا تصعيد: تُرفض بـ<span class="mono">E_STEPUP_REQUIRED</span> ولا يصل إخطار؛ وبعد التصعيد تنجح، ويصل إخطار واحد يحمل اسم الجهاز ووقته.</div>
+
+
+<h2>4.9 ما أخذناه من تحليل منتج قائم في نفس السوق</h2>
+<p>الأنماط الأربعة أدناه مأخوذة من <b>تحليل منتج قائم في نفس السوق</b>: قرأنا كيف حلّ مشكلات تنفيذ هذه بعينها، وأخذنا الحلّ وأعدنا كتابته على قيودنا. المأخوذ هو المبدأ والتصميم، لا كود ولا نصّ؛ والمصدر يُذكر بهذا الوصف وحده لأن العبرة بالأفعال لا بالأسماء.</p>
+
+<h3>أ) سجل الحركات المحروس: تكرار آمن بلا ذاكرة على الخادم</h3>
+<ul>
+  <li><b>المعرّف:</b> العميل يرسل <span class="mono">action_id</span> واحداً لكل عملية منطقية. إعادة المحاولة تحمل المعرّف نفسه، والعملية الجديدة تحمل معرّفاً جديداً.</li>
+  <li><b>الحجز قبل الأثر:</b> قبل أي أثر جانبي يكتب الوكيل قيداً في سجل محلي على الجهاز، مفتاحه <span class="mono">SHA-256(action_id, tool, args_hash)</span>، ويُفرِّغه إلى القرص بـ<span class="mono">fsync</span> قبل أن يبدأ التنفيذ. القيد يسبق الفعل، لا يتبعه.</li>
+  <li><b>الحالات:</b> <span class="mono">in_progress</span> ثم <span class="mono">done</span> أو <span class="mono">failed</span>. القيد الذي يبقى <span class="mono">in_progress</span> بعد انهيار أو انقطاع يُعامَل كفشل مغلق: لا إعادة تلقائية أبداً، ولا «نجرّب مرة أخرى ونرى».</li>
+  <li><b>الاستعلام:</b> العميل يسأل عن حالة <span class="mono">action_id</span> فيعرف واحدة من ثلاث: نُفِّذت (ومتى)، أو لم تُنفَّذ، أو الحالة مجهولة لأن الجهاز سقط في منتصفها. المجهول يُقال مجهولاً ولا يُجمَّل.</li>
+  <li><b>حدوده:</b> السجل محلي على الجهاز، ولا يخرج منه إلا الحالة والوقت. لا نسخة على الخادم، ولا محتوى في القيد (2.6).</li>
+</ul>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST</span>ثلاثة اختبارات. (1) يُقتل الوكيل بين الحجز والتنفيذ (محاكاة انقطاع كهرباء)، ثم يُعاد التشغيل ويُرسل <span class="mono">action_id</span> نفسه: القيد يبقى <span class="mono">in_progress</span>، والنتيجة «مجهولة» لا «نُفِّذت» ولا تنفيذ ثانٍ. (2) إعادة إرسال بعد <span class="mono">done</span>: تُرجع الحالة المسجّلة بلا تنفيذ. (3) <span class="mono">action_id</span> نفسه بوسائط مختلفة (<span class="mono">args_hash</span> مختلف): يُرفض بـ<span class="mono">E_ACTION_MISMATCH</span>.</div>
+
+<h3>ب) الفشل المُغلَق عند الانقطاع: لا إعادة ولا تسليم متأخّر</h3>
+<ul>
+  <li>إن سقطت القناة في منتصف الاستدعاء، لا تُعاد النتيجة ولا تُسلَّم متأخرة إلى العميل.</li>
+  <li>الطلب يُعلن <b>مجهولاً</b> في اللوحة وللعميل: لا «نجح» ولا «فشل»، لأن أياً منهما قد يكون كذباً.</li>
+  <li>السجل المحلي (أعلاه) هو ما يمنع التنفيذ المزدوج عند إعادة المحاولة، لا ذاكرة على الخادم.</li>
+  <li>النتيجة التي تصل بعد الإلغاء تُسجَّل <span class="mono">late_result</span> وتُهمل، ولا تُمرَّر إلى العميل.</li>
+</ul>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST</span>يُقطع الاتصال أثناء <span class="mono">run_command</span> طويل. المتوقع: العميل يستلم «مجهول» لا نتيجة، واللوحة تعرض الطلب مجهولاً، ولا نتيجة تُسلَّم بعد عودة الاتصال. ثم تُعاد المحاولة بـ<span class="mono">action_id</span> نفسه: لا تنفيذ ثانٍ، وسجل الجهاز يحمل قيداً واحداً.</div>
+
+<h3>ج) نمط الملاحظة: إطار واحد يجمع الصورة والعناصر — مصمَّم الآن، يُشحن بعد البيتا</h3>
+<ul>
+  <li><b>الإطار:</b> يحمل معرّفاً و<span class="mono">TTL</span> قصيراً، ويجمع شيئين معاً: لقطة مضغوطة، وشجرة عناصر دلالية (الدور، والاسم، والمعرّف، والحالة) من نفس اللحظة.</li>
+  <li><b>الربط:</b> كل فعل يشير إلى إطار بعينه؛ والفعل الذي يشير إلى إطار منتهٍ يُرفض بـ<span class="mono">E_FRAME_EXPIRED</span>، فلا نقر على شاشة تغيّرت بين النظر والتنفيذ.</li>
+  <li><b>الخصوصية:</b> اللقطة تبقى في الذاكرة داخل الطلب، ولا تُخزَّن على الخادم ولا على القرص (2.6).</li>
+  <li><b>التوقيت:</b> يُصمَّم الآن ويُشحن مع مرحلة أتمتة الواجهة بعد البيتا (PB)، لأن الأتمتة بلا إطار مرجعي تنقر بالذاكرة لا بالشاشة.</li>
+</ul>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST (يُنفَّذ مع مرحلة PB)</span>إطار ينتهي بعد مهلته ثم يُطلب النقر عليه: يُرفض بـ<span class="mono">E_FRAME_EXPIRED</span> وصفر أثر. وإطار من نافذة A يُستخدم للنقر في نافذة B: يُرفض. ولقطة إطار لا تظهر في أي مخزن على الخادم بعد الطلب.</div>
+
+<h3>د) الوسيط المميّز: خدمة منفصلة، ورفع لا يبدأ من نصّ الأمر</h3>
+<ul>
+  <li><b>الوصول:</b> خدمة منفصلة تُكلَّم عبر <span class="mono">named pipe</span> محلي، لا عبر الشبكة ولا عبر سطر أوامر ولا عبر ملف يُكتب ويُقرأ.</li>
+  <li><b>التوقيع:</b> كل طلب موقّع بـ<span class="tok">HMAC</span> على (<span class="mono">id</span>, <span class="mono">timestamp</span>, <span class="mono">nonce</span>, <span class="mono">action</span>, <span class="mono">args</span>)، والسرّ المشترك مختوم بـ<span class="tok">DPAPI</span> في الطرفين. توقيع خاطئ أو طابع قديم أو nonce مكرّر يُرفض قبل أي فعل.</li>
+  <li><b>الهوية:</b> الوسيط يتحقّق من <span class="mono">SID</span> المتصل: وكيل المستخدم وحده، لا عملية أخرى تعمل بنفس المستخدم على مستوى أعلى.</li>
+  <li><b>الرفع:</b> لا يحدث إلا بعد الموافقة المحلية من الطبقة 2، وبعدها فقط. طلب رفع بلا موافقة محلية يُرفض بـ<span class="mono">E_APPROVAL_REQUIRED</span>.</li>
+  <li><b>محظور صراحةً:</b> أي بادئة أو علامة داخل نصّ الأمر تُحوِّل أمراً عادياً إلى أمر مدير. لا وجود لهذا النمط في المنتج: الرفع مسار واحد معلن (الوسيط + موافقة)، ولا يبدأ أبداً من نصّ يكتبه نموذج.</li>
+</ul>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST</span>ثلاثة اختبارات. (1) أمر يحتوي على بادئة تشبه بادئات الرفع الشائعة: يُنفَّذ بصلاحية المستخدم، ولا يرتفع، وتظهر البادئة كما هي في نصّ الموافقة. (2) طلب إلى الوسيط بتوقيع <span class="mono">HMAC</span> خاطئ أو <span class="mono">SID</span> غير الوكيل: يُرفض قبل التنفيذ. (3) طلب رفع صحيح التوقيع بلا موافقة محلية: يُرفض بـ<span class="mono">E_APPROVAL_REQUIRED</span>، وبعد الموافقة ينجح ويظهر في السجل المحلي.</div>
+
+
+<h2>4.10 أين نحن أشدّ من السوق: خمسة ضمانات، ولكل واحد اختبار</h2>
+<p>هذه ليست مزايا تُوصف في صفحة تسويق، بل ضمانات تُنشر في صفحة الأمان بالموقع بصيغة وعد، ولا يُنشر واحد منها قبل أن يمرّ اختباره في CI. ما لا اختبار له يبقى نيّة، والنيّات لا تُنشر.</p>
+<table class="split"><colgroup><col style="width:56mm"><col style="width:56mm"><col style="width:68mm"></colgroup>
+  <thead><tr><th style="width:32%">الضمان كما يُنشر</th><th style="width:32%">كيف يُنفَّذ</th><th>الاختبار الذي يثبته</th></tr></thead>
+  <tbody>
+    <tr><td><b>حدود المسار تُفرض على الجهاز، لا على الخادم وحده.</b> خادم مخترق لا يقرأ خارج الجذور المسموحة.</td><td class="small">تحقّق مسار واحد في <span class="mono">Agent.Core</span> يسبق أي عملية ملف، ويرفض <span class="mono">..</span> بعد التحليل لا قبله، والمسارات الرمزية، والأسماء القصيرة، ومسارات <span class="tok">UNC</span></td><td class="small">اختبار يرسل إلى الجهاز مباشرة (بتجاوز الخادم) طلب قراءة خارج الجذور: <span class="mono">E_PATH_DENIED</span> وصفر بايت مقروء. ومجموعة حالات (رمزية، قصيرة، <span class="tok">UNC</span>، <span class="mono">..</span>) كلها مرفوضة</td></tr>
+    <tr><td><b>المفتاح الخاص لا يغادر <span class="tok">DPAPI</span>.</b> لا ملف مفتاح خام، ولا نسخة في سجل، ولا إرسال للدعم.</td><td class="small">ختم <span class="tok">DPAPI</span> بنطاق المستخدم، وقراءة المفتاح في الذاكرة عند الحاجة فقط، ولا مسار تصدير في الكود</td><td class="small">مسح مجلد البيانات بعد الاقتران: لا مفتاح قابل للاستخدام. نسخ المجلد إلى جهاز آخر: التوقيع يفشل. ومراجعة كود آلي تفشل إن ظهر أي تصدير للمفتاح</td></tr>
+    <tr><td><b>لا أثر مكدّس ولا مسار داخلي يصل إلى الخادم.</b> الخادم يستلم رمز خطأ ورسالة قصيرة، والتفصيل يبقى على الجهاز.</td><td class="small">مغلّف خطأ واحد: <span class="mono">{code, message}</span> من قاموس ثابت، وأي استثناء يُلتقط على الجهاز ويُكتب في سجله المحلي وحده</td><td class="small">تُفرَض استثناءات متعمّدة في كل أداة: الخادم لا يستلم <span class="mono">at Agent.Core</span> ولا مسار ملف ولا رسالة نظام. والبحث في سجلات الخادم عن مسار داخلي يُرجع صفراً</td></tr>
+    <tr><td><b>قراءة وكتابة وتنفيذ نطاقات منفصلة.</b> لا شيء يُنفَّذ بلا النطاق الذي يسمح به.</td><td class="small">تحقّق في الخادم قبل التوجيه، وتحقيق ثانٍ على الجهاز قبل التنفيذ، وكل أداة معلنة بنطاق واحد في الكتالوج (الملحق B)</td><td class="small">رمز بـ<span class="mono">fs.read</span> فقط يحاول الكتابة والتنفيذ: يُرفض في الخادم ولا يصل إلى الجهاز. ومغلّف يصل إلى الجهاز بلا نطاق التنفيذ: يرفضه الجهاز أيضاً</td></tr>
+    <tr><td><b>لا رفع إداري من نصّ الأمر.</b> الرفع مسار واحد معلن، ولا يبدأ من بادئة في أمر يكتبه نموذج.</td><td class="small">الوسيط المميّز وحده يرفع (4.9د)، وبعد الموافقة المحلية، ولا يقرأ نصّ الأمر بحثاً عن علامة رفع</td><td class="small">أمر يحمل بادئة رفع شائعة يُنفَّذ بصلاحية المستخدم، والبادئة تظهر حرفياً في نصّ الموافقة. وطلب رفع بلا موافقة محلية يُرفض</td></tr>
+  </tbody>
+</table>
+<div class="box">
+  <h4>لماذا هذه الخمسة بالذات</h4>
+  <p>كل واحدة منها تقع حيث تقع الأخطاء الشائعة في هذا النوع من المنتجات: تحقّق مسار على الخادم فقط فيسقط مع أول تجاوز؛ مفتاح خاص في ملف بجانب البرنامج فيُنسخ مع أي نسخة احتياطية؛ رسالة خطأ تحمل مسار المستخدم إلى سجل بعيد؛ نطاق واحد واسع يسمح بالتنفيذ متى سُمح بالقراءة؛ وبادئة سحرية تحوّل أمراً عادياً إلى أمر مدير بلا سؤال. الضمانات الخمسة هي هذه الأخطاء الخمسة مقلوبةً إلى وعود، وكل وعد منها يُقاس باختبار لا بتصريح.</p>
+</div>
+
+
+<!-- ============ 5 ============ -->
+<h1 id="s5"><span class="n">05</span>الموقع والمحتوى</h1>
+<p>أحد عشر صفحة تكفي للإطلاق. كل صفحة بالعربية والإنجليزية، والعربية هي الافتراضية، والتبديل ظاهر في الترويسة لا مدفوناً في التذييل. المحتوى مكتوب بلغة تفهمها أم غير تقنية، مع رابط «التفاصيل التقنية» لمن يريد.</p>
+<table><colgroup><col style="width:34mm"><col style="width:92mm"><col style="width:54mm"></colgroup>
+  <thead><tr><th style="width:22%">الصفحة</th><th style="width:44%">ما تحتويه</th><th>معيار الجودة</th></tr></thead>
+  <tbody>
+    <tr><td><b>الرئيسية</b></td><td>جملة واحدة عن المنتج، ثلاث خطوات، عرض متحرك قصير، ما لا يفعله المنتج، زر «ابدأ مجاناً»</td><td>يفهم الزائر ما يفعله المنتج في 15 ثانية</td></tr>
+    <tr><td>كيف يعمل</td><td>الشكل المعماري بلغة بشرية، أربع خطوات، شرح ما يحدث عند كل استدعاء</td><td>لا مصطلح تقني بلا تعريف في السطر نفسه</td></tr>
+    <tr><td>الأمان</td><td>ما يستطيعه الوكيل وما لا يستطيعه، النطاقات، الموافقة على الجهاز، الضمانات الخمسة (4.10)، السجل، مفتاح الإيقاف</td><td>يستطيع القارئ أن يشرح المخاطر لمديره</td></tr>
+    <tr><td>تسجيل الدخول</td><td>زر جوجل وحده، وشرح لماذا لا نطلب كلمة مرور</td><td>خطوتان كحد أقصى</td></tr>
+    <tr><td>لوحة التحكم</td><td>الأجهزة، كود الاقتران، الاستخدام، الإبطال، سجل الاستدعاءات</td><td>كل شيء في صفحة واحدة بلا قوائم متداخلة</td></tr>
+    <tr><td>ربط Claude</td><td>خطوات مصوّرة، العنوان، شاشة الموافقة، حلّ أربع مشكلات شائعة</td><td>مستخدم غير تقني ينجح بلا سؤال</td></tr>
+    <tr><td>ربط ChatGPT</td><td>المتطلبات أولاً (مساحة Business أو Enterprise)، ثم الخطوات، ثم بديل النفق</td><td>لا يوعد بما لا تستطيعه المنصّة</td></tr>
+    <tr><td>الأسئلة الشائعة</td><td>عشرون سؤالاً: الأمان، الخصوصية، الأجهزة، الإلغاء، ويندوز 10/11</td><td>كل سؤال يُجاب في ثلاثة أسطر</td></tr>
+    <tr><td>الحالة</td><td>جهوزية النقطة، الحوادث السابقة، نافذة الصيانة</td><td>يُحدَّث آلياً من فحص الصحة</td></tr>
+    <tr><td>الخصوصية</td><td>ما يُخزَّن، وما يمرّ عبر الخادم أثناء التنفيذ، مدة الاحتفاظ، الحذف، المشاركة مع الغير</td><td>يقول «مرحّل مستضاف لا تشفير طرفي» بلا لفّ، ويطابق سلوك النظام فعلاً لا نيّةً</td></tr>
+    <tr><td>الشروط</td><td>الاستخدام المقبول، حدود المسؤولية، الإيقاف</td><td>مراجعة بشرية قبل أول مستخدم خارجي</td></tr>
+  </tbody>
+</table>
+<div class="box">
+  <h4>نصّ صفحة الخصوصية — يُنشر حرفياً</h4>
+  <p>«هذه الخدمة مرحّل مستضاف، لا تشفير طرفي. عندما يطلب مساعدك ملفاً أو أمراً، يمرّ الطلب من خادمنا إلى جهازك، ويعود المحتوى أو الناتج عبر الخادم في الذاكرة أثناء التنفيذ. لا نخزّن محتوى ملفاتك ولا ناتج أوامرك ولا لقطات شاشتك: تمرّ في الذاكرة أثناء الطلب ثم تزول، ولا نسخة منها عندنا في أي مخزن. ولا نصل إلى جهازك في أي وقت آخر. ويُحفظ سجل بلا محتوى — الأداة، شكل الطلب، النتيجة، المدة — لمدة 90 يوماً. افترض أن ما يمرّ في طلب يمكن للخادم رؤيته في تلك اللحظة؛ فلا تضع في مجلد مسموح ما لا تريد أن يمرّ عبر خدمة خارجية.»</p>
+  <p class="small">هذا النصّ يسبق أي وعد بالخصوصية في الموقع، ويظهر أيضاً في شاشة الموافقة الأولى قبل ربط أول جهاز، لا في صفحة داخلية يصلها القارئ بعد أن يربط. وقاعدة تحرير: كل ذكر لعبارة «لا تُخزَّن الملفات» في أي صفحة يُتبع بالتقييد في السطر نفسه (10.5).</p>
+</div>
+<p class="small">ملاحظة تنفيذية: صفحتا الربط هما أهم صفحتين في الموقع كله. معظم من سيتوقف لن يتوقف لأن المنتج لا يعمل، بل لأن شاشة الموافقة أو عنوان النقطة لم يُنسخا كما يجب. اجعل العنوان زر نسخ، واجعل صفحة الخطأ في الموقع تحمل الحل لا اعتذاراً.</p>
+
+<!-- ============ 6 ============ -->
+<h1 id="s6" class="pb"><span class="n">06</span>تجربة الاستخدام: اللوحة وتطبيق ويندوز ومسار الإعداد</h1>
+<p>هذا القسم يصف الشكل الذي نبنيه بالضبط، لا مبدأً عاماً. استُخرج من المرجع الذي أرسلته: صفحة الأجهزة، ولوحة الربط، وتطبيق الوكيل على ويندوز. <b>نحن نطابق التجربة لا الهوية:</b> البنية والخطوات وما تعرضه كل بطاقة مأخوذة من هناك لأنها مفهومة وتعمل بلا شرح، أما الاسم والألوان والنصوص والرسائل فكلها لنا. لا شعار ولا اسم ولا لون من المنتج المرجعي يدخل منتجنا، ولا نسخة من نصوصه.</p>
+<p>كل بند مرقّم أدناه قابل للتنفيذ كما هو، ولكل جزء اختبار قبول يثبت أنه يعمل.</p>
+
+<h2>6.1 لوحة التحكم — صفحة الأجهزة</h2>
+<h3>أ) الترويسة</h3>
+<ol>
+  <li>اسم المنتج في طرف الشريط الأول (يمين في RTL) ورابطه إلى الرئيسية.</li>
+  <li>حالة الخدمة كحَبّة بثلاث حالات: «تعمل» أخضر، «تدهور» برتقالي، «انقطاع» أحمر. تُقرأ من فحص الصحة كل دقيقة، لا من نصّ ثابت في الكود.</li>
+  <li>رابطان: «الدعم» (يفتح تذكرة أو بريد الدعم) و«عرض تجريبي» (فيديو دقيقة واحدة).</li>
+  <li>زر «دعوة صديق» مع عدّاد: المدعوّون المقبولون من الحدّ (10 في البيتا). عند بلوغ الحدّ يبقى الرابط ظاهراً ومعه «اكتمل الحدّ»، ولا يُخفى فجأة.</li>
+  <li>قائمة الحساب: الاسم، البريد، «اللوحة»، «الخروج».</li>
+</ol>
+<h3>ب) شريط البدء بثلاث خطوات</h3>
+<ol>
+  <li>سجّل الدخول — مكتملة دائماً عند الوصول إلى الصفحة.</li>
+  <li>أضف جهاز ويندوز — تكتمل عند وجود جهاز مربوط، لا عند نقر زر.</li>
+  <li>اربط عميل الذكاء الاصطناعي — تكتمل عند وجود عميل مُفوَّض واحد على الأقل.</li>
+</ol>
+<p class="small">الحالة تُشتقّ من النظام: «مكتملة» تعني أن الشرط متحقّق فعلاً لا أن المستخدم مرّ بالخطوة. هذا يمنع الشريط من الكذب بعد حذف جهاز أو إبطال عميل.</p>
+<h3>ج) الإجراءان الأعلى</h3>
+<ol>
+  <li><b>«احصل على تطبيق ويندوز»</b> — ينزّل المثبّت من رابط موقّع قصير العمر، ويظهر قبله حجم الملف ورقم الإصدار وتاريخ البناء.</li>
+  <li><b>«إضافة جهاز»</b> — يعرض خطوات التثبيت والأجهزة المعلّقة بانتظار تأكيد على الجهاز نفسه. <b>لا يعرض كوداً</b> يمكن لشخص آخر أن يستخدمه لربط جهاز غيره (6.3ج).</li>
+</ol>
+<h3>د) بطاقة الجهاز — الحقول التسعة</h3>
+<table><colgroup><col style="width:38mm"><col style="width:92mm"><col style="width:50mm"></colgroup>
+  <thead><tr><th style="width:22%">الحقل</th><th style="width:52%">ما يعرضه</th><th>مصدره</th></tr></thead>
+  <tbody>
+    <tr><td>اسم الجهاز</td><td>اسم الحاسوب افتراضياً، وقابل للتعديل من البطاقة نفسها</td><td class="n">devices.name</td></tr>
+    <tr><td>حبّة الحالة</td><td>«متصل» أخضر أو «غير متصل» رمادي، مع آخر ظهور إلى جانبه</td><td>presence في <span class="tok">Redis</span>، TTL 60 ثانية</td></tr>
+    <tr><td>سطر المالك</td><td>«المالك: بريد جوجل» وعدد الحسابات المسموح لها بالجهاز</td><td class="n">accounts / devices.shares</td></tr>
+    <tr><td>آخر ظهور</td><td>تاريخ ووقت بتوقيت المستخدم</td><td class="n">devices.last_seen</td></tr>
+    <tr><td>عدّاد 24 ساعة</td><td>عدد الاستدعاءات وزمن التنفيذ التراكمي في اليوم الأخير</td><td class="n">tool_calls</td></tr>
+    <tr><td>عدّاد 7 أيام</td><td>الحقلان نفسهما على نافذة أسبوع</td><td class="n">tool_calls</td></tr>
+    <tr><td>إصدار الوكيل</td><td>الرقم كما أبلغ عنه الوكيل، ومعه إصدار <span class="tok">runtime</span> الذي يعمل عليه (3.1)</td><td class="n">devices.agent_version</td></tr>
+    <tr><td>شارة التحديث</td><td>«محدَّث» أخضر إن كان على أحدث إصدار في قناته، و«تحديث متاح» برتقالي إن لم يكن</td><td>مانيفست الإصدار</td></tr>
+    <tr><td>شارة النجاح</td><td>نسبة الاستدعاءات الناجحة في 24 ساعة، وتُخفى إن كان العدد أقل من 10 حتى لا تكون نسبة من رقمين مضلّلة</td><td class="n">tool_calls</td></tr>
+  </tbody>
+</table>
+<h3>هـ) إجراءات البطاقة الستة</h3>
+<ol>
+  <li><b>«اتصال / اختبار»</b> — يفتح لوحة 6.2 ويشغّل اختباراً حقيقياً: قراءة ملف صغير على الجهاز وعرض الناتج. لا رسالة «تم الاتصال» بلا تنفيذ فعلي.</li>
+  <li><b>«تشخيص»</b> — تقرير واحد قابل للنسخ: حالة <span class="tok">WS</span>، آخر خطأ، إصدار الوكيل و<span class="tok">runtime</span>، وحالة الوصول إلى السحابة.</li>
+  <li><b>«مشاركة»</b> — دعوة حساب جوجل آخر إلى هذا الجهاز بنطاق محدّد، ويظهر العدد في سطر المالك.</li>
+  <li><b>«تحديث / إعادة تثبيت»</b> — يمرّ عبر المحدّث الموقّع (3.4)، ولا يثبّت شيئاً غير موقّع بمفتاحنا.</li>
+  <li><b>«إعادة تسمية»</b>.</li>
+  <li><b>«إزالة»</b> — إبطال فوري: يغلق <span class="tok">WS</span>، ويحذف رموز الجهاز، ويوقف أي تنفيذ جارٍ (البند 3 في 4.7).</li>
+</ol>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST</span>بجهاز واحد مربوط: البطاقة تعرض الحقول التسعة بقيم صحيحة، وعدّاد 24 ساعة يطابق عدد صفوف tool_calls في النافذة نفسها. فصل الجهاز عن الشبكة يقلب الحبّة إلى «غير متصل» خلال 50 ثانية (نبضتان). «إزالة» تُغلق الاتصال وتُسقط أي تنفيذ جارٍ خلال ثانيتين. وفتح الصفحة بمتصفح بلا جلسة يعيد التوجيه لتسجيل الدخول، لا إلى جدول فارغ.</div>
+
+<h2>6.2 لوحة الربط — لكل عميل ذكاء اصطناعي</h2>
+<p>لوحة جانبية تُفتح من «اتصال / اختبار» أو من شريط البدء. تحتوي كل ما يحتاجه المستخدم لربط عميل واحد، بلا صفحة توثيق أخرى.</p>
+<h3>أ) الحقول — كل حقل بزر نسخ</h3>
+<table><colgroup><col style="width:40mm"><col style="width:90mm"><col style="width:50mm"></colgroup>
+  <thead><tr><th style="width:24%">الحقل</th><th style="width:52%">ما يعرضه</th><th>الإجراء</th></tr></thead>
+  <tbody>
+    <tr><td>الاسم</td><td>اسم الاتصال كما سيظهر داخل العميل</td><td>تعديل + نسخ</td></tr>
+    <tr><td>الوصف</td><td>سطر واحد يشرح ما يفعله الاتصال</td><td>تعديل + نسخ</td></tr>
+    <tr><td>عنوان الخادم</td><td class="n">https://api.&lt;domain&gt;/mcp</td><td>نسخ — أهم زر في الصفحة</td></tr>
+    <tr><td>طريقة المصادقة</td><td><span class="tok">OAuth 2.1</span>، بلا مفاتيح ثابتة</td><td>نسخ</td></tr>
+    <tr><td>إعدادات OAuth المتقدمة</td><td>«اتركها تلقائية» — لا يلمسها المستخدم ولا نحتاج شرحها</td><td>نسخ</td></tr>
+    <tr><td>أيقونة الاتصال</td><td>اختيارية، للعملاء التي تعرض أيقونة بجانب الاسم</td><td>نسخ الرابط أو تنزيل</td></tr>
+  </tbody>
+</table>
+<h3>ب) خطوات الربط — أربع، بالترتيب</h3>
+<ol>
+  <li>أضف اتصال MCP في العميل.</li>
+  <li>الصق عنوان الخادم واختر OAuth.</li>
+  <li>أكمل التفويض؛ وإن طلب العميل رمزاً لمرة واحدة، الصقه في نافذة الربط.</li>
+  <li>سمِّ الحاسوب باسم تعرفه، فيظهر بهذا الاسم في كل طلب لاحق.</li>
+</ol>
+<h3>ج) سطر جاهز للنسخ — أول اختبار</h3>
+<p class="small">سطر واحد قصير يُنسخ إلى المحادثة بعد الربط، ووظيفته إثبات أن القراءة تعمل بلا مخاطرة:</p>
+<pre class="code">اقرأ الملف &lt;مسار الملف&gt; على جهازي عبر أدوات &lt;اسم المنتج&gt;، واعرض أول 20 سطراً.</pre>
+<h3>د) مصفوفة دعم العملاء</h3>
+<table><colgroup><col style="width:34mm"><col style="width:52mm"><col style="width:94mm"></colgroup>
+  <thead><tr><th style="width:20%">العميل</th><th style="width:30%">يعمل اليوم؟</th><th>لماذا</th></tr></thead>
+  <tbody>
+    <tr><td><b>Claude</b></td><td>نعم، على كل الخطط (Free بموصل واحد)</td><td>موصلات مخصّصة عبر MCP بعيد على منفذ 443 مع OAuth ورمز تحديث. مسار الإطلاق الأول.</td></tr>
+    <tr><td><b>ChatGPT</b></td><td>داخل مساحات Business وEnterprise/Edu فقط، لا للأفراد</td><td>خوادم MCP المخصّصة تُضاف كإضافات ولا تُتاح إلا لهذه المساحات (تحقّق 21 ديسمبر 2026). تقول المصفوفة ذلك في السطر نفسه، لا في حاشية تُقرأ بعد المحاولة الفاشلة.</td></tr>
+    <tr><td>أي عميل آخر يدعم MCP البعيد مع OAuth</td><td>غير مختبر</td><td>لا نوعد بما لم نختبره. يُضاف إلى المصفوفة بعد اختبار حقيقي، لا بعد قراءة توثيق.</td></tr>
+  </tbody>
+</table>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST</span>من لوحة الربط إلى أول أداة: نسخ العنوان، لصقه في Claude، إتمام التفويض، ثم لصق السطر الجاهز — يعيد المحتوى في أقل من دقيقة بلا خطوة إضافية. وأي حقل بلا زر نسخ يُفشل الاختبار، وكذلك أي صفّ في المصفوفة يعرض ChatGPT بلا شرط المساحة.</div>
+
+<h2>6.3 تطبيق وكيل ويندوز</h2>
+<h3>أ) كتلة الحالة — ثلاثة أسطر لا أكثر</h3>
+<ol>
+  <li>الوكيل: يعمل أو متوقف.</li>
+  <li>الوصول إلى السحابة: متاح أو غير متاح (فحص حقيقي لا لون ثابت).</li>
+  <li>التحكّم الإداري: <b>غير مفعّل افتراضياً</b>، ولا يُفعّل إلا بنقرة صريحة وموافقة <span class="tok">UAC</span>. الحالة تُكتب صراحةً: «غير مفعّل» أو «مفعّل».</li>
+</ol>
+<h3>ب) كتلة هوية الجهاز</h3>
+<ol>
+  <li>معرّف جهاز ثابت (UUID) لا يتغيّر بإعادة التشغيل ولا بإعادة الاقتران.</li>
+  <li>الحسابات المرتبطة: كل حساب جوجل مدعوّ إلى هذا الجهاز، مع زرّ مشاركة يفتح اللوحة.</li>
+  <li>وكيل واحد لكل ملف تعريف ويندوز؛ وحسابات جوجل متعددة تُدعى إلى الجهاز نفسه بدل تثبيت وكيل ثانٍ.</li>
+</ol>
+<h3>ج) كتلة الاقتران — مسار واحد، والتأكيد على الجهاز</h3>
+<ol>
+  <li>الوكيل يولّد زوج مفاتيحه ويختم الخاص بـ<span class="tok">DPAPI</span> قبل أي اتصال — الخطوة صفر، ولا يراها المستخدم.</li>
+  <li>المستخدم يسجّل الدخول بجوجل داخل التطبيق. الوكيل يعرض البريد الذي سجّل به ويسأل: «اربط هذا الجهاز بهذا الحساب؟».</li>
+  <li>لا يكتمل أي ربط قبل تأكيد صريح على الجهاز نفسه. الجهاز يُعلن نفسه للخادم بحالة <span class="mono">pending</span> قبل ذلك، ولا يعمل.</li>
+  <li>الموقع لا يعرض كود اقتران أبداً؛ يعرض الجهاز المعلّق وبريده، ولا يكتمل الربط من الويب وحده.</li>
+  <li>لو سجّل شخص آخر بحسابه على جهاز ليس له، يرى بريده هو ويؤكّده هو — فلا يُربط جهاز أحد بحساب غيره.</li>
+  <li>وإن كان الحساب يملك جهازاً بالفعل، يطلب الموقع passkey قبل تسجيل الجهاز الجديد، ثم يصل إخطار إلى بريد المالك باسم الجهاز ووقت إضافته (4.8).</li>
+</ol>
+<h3>د) الأزرار الستة</h3>
+<ol>
+  <li>بدء الوكيل — معطّل عندما يكون يعمل.</li>
+  <li>إيقاف الوكيل — يقطع الاتصال ويوقف التنفيذ فوراً.</li>
+  <li>تفعيل التحكّم الإداري — الزر الوحيد الذي يطلب <span class="tok">UAC</span>، ومعه تحذير مكتوب بما يتغيّر. وتفعيله لا يجعل الرفع تلقائياً: كل طلب رفع يمرّ بالوسيط المميّز وبموافقة محلية أمام المستخدم (4.9د).</li>
+  <li>فتح اللوحة / الحسابات — يفتح صفحة الأجهزة في المتصفح الافتراضي.</li>
+  <li>تحديث — يفحص المانيفست الموقّع ويحدّث إن توفّر إصدار.</li>
+  <li>إغلاق إلى العلبة — يبقي الوكيل يعمل؛ الإنهاء الكامل من قائمة العلبة.</li>
+</ol>
+<h3>هـ) سطر الإصدار والإزالة</h3>
+<ol>
+  <li>سطر واحد: «الوكيل 1.0.3 — محدَّث»، ومعه إصدار <span class="tok">runtime</span> (‎<span class="tok">.NET 10.0.x</span>) كما في 3.1.</li>
+  <li>إزالة نظيفة بضغطة: توقف الوكيل، تحذف المفتاح الخاص والبيانات المحلية، وتلغي تسجيل الجهاز على الخادم. لا مجلد باقٍ ولا جهاز معلّق في اللوحة.</li>
+</ol>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST</span>تثبيت على ويندوز نظيف ثم تسجيل دخول: يظهر الجهاز متصلاً في اللوحة خلال 30 ثانية بلا إدخال كود. «إيقاف الوكيل» يقلب الحبّة إلى غير متصل خلال 50 ثانية. التحكّم الإداري لا يتغيّر إلا بنقرة صريحة، ويُظهر طلب <span class="tok">UAC</span> مرة واحدة. الإزالة تترك صفر بقايا: لا خدمة، لا مفتاح على القرص، ولا صفّ جهاز في اللوحة.</div>
+
+<h2>6.4 المسار الكامل كما يعيشه المستخدم</h2>
+<ol>
+  <li><b>يسجّل الدخول بجوجل</b> على الموقع — لا كلمة مرور ولا خطوة تحقّق إضافية.</li>
+  <li><b>ينزّل المثبّت</b> بزر واحد من اللوحة، فيرى الحجم والإصدار قبل التنزيل.</li>
+  <li><b>يثبّت</b> — MSI عادي، وبلا صلاحيات مدير إن أمكن تجنّبها (3.2).</li>
+  <li><b>الوكيل يولّد مفتاحه ويسجّل الدخول ثم يؤكّد الربط على الجهاز</b> بنقرة واحدة — بلا كود يُنسخ ولا رمز يُكتب.</li>
+  <li><b>الجهاز يظهر متصلاً</b> في اللوحة، ويظهر شريط البدء وقد اكتملت خطوتاه الأولى والثانية.</li>
+  <li><b>ينسخ عنوان MCP</b> من لوحة الربط بزر واحد.</li>
+  <li><b>يضيفه في العميل ويُتمّ التفويض</b> — يرى شاشة النطاقات بلغة مفهومة ويوافق.</li>
+  <li><b>يشغّل أول اختبار قراءة فقط</b> بالسطر الجاهز في 6.2ج، ويرى محتوى ملفه في المحادثة.</li>
+</ol>
+<div class="accept"><span class="lbl">ACCEPTANCE TEST</span>شخص لم يرَ المنتج، بجهاز ويندوز 11 نظيف وحساب جوجل، يصل إلى أول قراءة ملف في أقل من خمس دقائق بلا مساعدة. يُقاس الزمن في ثلاث تجارب ويُسجَّل الوسيط، وأي تجربة تحتاج تدخلاً بشرياً تُسجَّل فشلاً لا ملاحظة.</div>
+
+<!-- ============ 7 ============ -->
+<h1 id="s7"><span class="n">07</span>مكوّنات جاهزة بدل البناء من الصفر</h1>
+<p>القاعدة: لا نكتب ما هو موجود ويعمل. كل صف أدناه تحقّقتُ من وجوده وترخيصه في 21 ديسمبر 2026 من صفحة المشروع نفسه (الروابط في الملحق I)، وما لم أتحقّق منه استُبعد ولم يُذكر. المكتبة المجانية ليست مجانية دائماً: ثمنها تعلّم واجهتها ومتابعة تحديثاتها، وهذا مقبول مقابل ما توفّره من أسابيع.</p>
+<h2>الخادم (TypeScript)</h2>
+<table class="split"><colgroup><col style="width:34mm"><col style="width:24mm"><col style="width:28mm"><col style="width:46mm"><col style="width:42mm"></colgroup>
+  <thead><tr><th style="width:20%">المكوّن</th><th style="width:14%">الترخيص</th><th style="width:16%">يحل محل</th><th style="width:27%">لماذا هو المناسب</th><th>ما نكتبه بأنفسنا</th></tr></thead>
+  <tbody>
+    <tr><td><b>@modelcontextprotocol/&#8203;<span class="tok">sdk</span></b></td><td class="small">Apache-2.0 (منتقل من MIT)</td><td class="small">تنفيذ بروتوكول MCP</td><td class="small">الحزمة الرسمية، والمرجع الذي تُختبر عليه البقية</td><td class="small">تعريف الأدوات والنطاقات والتوجيه</td></tr>
+    <tr><td><b><span class="tok">better-auth + MCP plugin</span></b></td><td class="small">MIT</td><td class="small">مصادقة وخادم OAuth مكتوبان يدوياً</td><td class="small">دخول جوجل وخادم OAuth 2.1 لعملاء MCP في مكتبة واحدة</td><td class="small">شاشة الموافقة، سياسة الجلسة، ربط المورد</td></tr>
+    <tr><td><b><span class="tok">fastify + ws</span></b></td><td class="small">MIT / MIT</td><td class="small">إطار HTTP وقناة WS يدويان</td><td class="small">خفيف، وws أساس معظم مكتبات WS</td><td class="small">بروتوكول الرسائل والتوقيع والطابور</td></tr>
+    <tr><td><b><span class="tok">drizzle-orm</span></b></td><td class="small">Apache-2.0</td><td class="small">SQL يدوي أو ORM ثقيل</td><td class="small">أنواع من المخطط وهجرات صريحة</td><td class="small">المخطط والهجرات وسياسة الحذف</td></tr>
+    <tr><td><b><span class="tok">caddy</span></b></td><td class="small">Apache-2.0</td><td class="small">certbot + nginx</td><td class="small">TLS تلقائي بلا خطوات يدوية</td><td class="small">الترويسات والحدود والسجلات</td></tr>
+    <tr><td><b><span class="tok">docker compose</span></b></td><td class="small">Apache-2.0</td><td class="small">تشغيل خدمات يدوي</td><td class="small">بيئة واحدة محلياً وفي الإنتاج</td><td class="small">ملفات الخدمات والأسرار</td></tr>
+    <tr><td><b><span class="tok">bullmq</span></b></td><td class="small">MIT</td><td class="small">طابور مكتوب يدوياً</td><td class="small">فوق Redis الموجود أصلاً</td><td class="small">لا شيء في v1: لا نحتاج طابوراً، ومهمة cron واحدة تكفي</td></tr>
+    <tr><td><b><span class="tok">uptime-kuma / beszel</span></b></td><td class="small">MIT / MIT</td><td class="small">مراقبة مكتوبة يدوياً</td><td class="small">جاهزة بتننبيهات وتاريخ</td><td class="small">إعداد فقط</td></tr>
+    <tr><td><b><span class="tok">umami</span></b></td><td class="small">MIT</td><td class="small">تحليلات تجارية</td><td class="small">بلا كوكيز، ويطابق 10.5</td><td class="small">وسم الصفحة</td></tr>
+    <tr><td><b><span class="tok">sentry (SDK)</span></b></td><td class="small">SDK: MIT، الخدمة تجارية</td><td class="small">تتبّع أخطاء يدوي</td><td class="small">5,000 خطأ شهرياً في الطبقة المجانية</td><td class="small">التقاط الأخطاء وربطها بمعرّف الطلب</td></tr>
+    <tr><td><b><span class="tok">resend / SMTP</span></b></td><td class="small">خدمة مُدارة بطبقته المجانية</td><td class="small">SMTP مكتوب يدوياً</td><td class="small">نطاق موثّق وقوالب جاهزة</td><td class="small">القوالب وحدود الإرسال</td></tr>
+  </tbody>
+</table>
+<h2>الوكيل (‎.NET 10)</h2>
+<table class="split"><colgroup><col style="width:34mm"><col style="width:24mm"><col style="width:28mm"><col style="width:46mm"><col style="width:42mm"></colgroup>
+  <thead><tr><th style="width:20%">المكوّن</th><th style="width:14%">الترخيص</th><th style="width:16%">يحل محل</th><th style="width:27%">لماذا هو المناسب</th><th>ما نكتبه بأنفسنا</th></tr></thead>
+  <tbody>
+    <tr><td><b><span class="tok">ModelContextProtocol (C# SDK)</span></b></td><td class="small">Apache-2.0 (منتقل من MIT)</td><td class="small">تنفيذ بروتوكول على الوكيل</td><td class="small">رسمي ويدعم .NET 10، ويعرض الأدوات محلياً عبر stdio — لكن stdio لا يعبر الشبكة، ومنتجنا مستضاف فتبقى قناة WebSocket الخارجة</td><td class="small">تعريف الأدوات على الجهاز</td></tr>
+    <tr><td><b><span class="tok">FlaUI</span></b><br><span class="tag grey">ما بعد البيتا</span></td><td class="small">MIT</td><td class="small">P/Invoke يدوي إلى UIA</td><td class="small">مغلّف ناضج لـUIA3</td><td class="small">منطق الأدوات وحدودها</td></tr>
+    <tr><td><b><span class="tok">Playwright for .NET</span></b><br><span class="tag grey">ما بعد البيتا</span></td><td class="small">MIT</td><td class="small">CDP خام</td><td class="small">يعزل تفاصيل البروتوكول ويحدّثها مع Chrome</td><td class="small">سياسة المتصفح وملف تعريف منفصل</td></tr>
+    <tr><td><b><span class="tok">Velopack</span></b></td><td class="small">MIT</td><td class="small">WiX + محدّث مكتوب</td><td class="small">تثبيت لكل مستخدم وتحديث موقّع جاهز</td><td class="small">التحقّق من التوقيع وسياسة الطرح</td></tr>
+    <tr><td><b><span class="tok">Serilog</span></b></td><td class="small">Apache-2.0</td><td class="small">كتابة سجلات يدوية</td><td class="small">سجلات بنيوية وsink للتنقيح</td><td class="small">قواعد التنقيح (4.6هـ)</td></tr>
+    <tr><td><b><span class="tok">H.NotifyIcon</span></b></td><td class="small">MIT</td><td class="small">أيقونة علبة يدوية</td><td class="small">تعمل على WPF وWinUI</td><td class="small">قائمة العلبة</td></tr>
+  </tbody>
+</table>
+<h2>البنية التحتية</h2>
+<table><colgroup><col style="width:34mm"><col style="width:24mm"><col style="width:28mm"><col style="width:46mm"><col style="width:42mm"></colgroup>
+  <thead><tr><th style="width:20%">المكوّن</th><th style="width:14%">الترخيص</th><th style="width:16%">يحل محل</th><th style="width:27%">لماذا هو المناسب</th><th>ما نكتبه بأنفسنا</th></tr></thead>
+  <tbody>
+    <tr><td><b><span class="tok">Cloudflare DNS/Proxy</span></b></td><td class="small">خدمة مجانية</td><td class="small">DNS يدوي وحماية مكتوبة</td><td class="small">DNS مجاني وطبقة حماية أمام الخادم</td><td class="small">السجلات ووضع SSL</td></tr>
+    <tr><td><b><span class="tok">GitHub Actions</span></b></td><td class="small">مجاني للمستودعات العامة؛ $12 رصيد شهري في خطة Free ≈ 2,000 دقيقة Linux</td><td class="small">CI مكتوب يدوياً</td><td class="small">تكامل مباشر مع المستودع</td><td class="small">ملفات workflows</td></tr>
+    <tr><td><b><span class="tok">Caddy + Let's Encrypt</span></b></td><td class="small">مجانية</td><td class="small">شهادات مدفوعة</td><td class="small">تلقائية بالكامل</td><td class="small">لا شيء</td></tr>
+  </tbody>
+</table>
+<div class="box">
+  <h4>حدود الطبقات المجانية — وماذا يحدث عند تجاوزها</h4>
+  <ul class="small">
+    <li><b>GitHub Actions:</b> المستودعات العامة بلا حدّ، والخاصة برصيد شهري ($12 في خطة Free، أي نحو 2,000 دقيقة Linux بسعر $0.006 للدقيقة). بلا وسيلة دفع يتوقف التشغيل عند نفاد الرصيد، ومعها يُحسب الفائض بالدقيقة. لذلك: بناء الوكيل على وسوم الإصدار لا على كل دفعة.</li>
+    <li><b>Sentry:</b> 5,000 خطأ شهرياً، والطبقة المجانية لا تقبل حجماً إضافياً — الأخطاء الزائدة تُسقَط لا تُفوتَر. مقبول في بيتا، ويجب ضبط معدّل الأحداث حتى لا تُحرق الحصة في يوم واحد.</li>
+    <li><b>Resend:</b> طبقة مجانية بحدّ رسائل شهري؛ فوقه يرفض المزوّد الإرسال حتى الشهر التالي. الرقم يُقرأ من صفحة التسعير قبل الإطلاق، والبريد هنا قليل بطبيعته (تحقّق ودعوات).</li>
+    <li><b>Cloudflare:</b> مجاني بلا حدّ زمني، لكن بلا دعم وبلا ضمانات. لا نعتمد عليه كطبقة أمان وحيدة، بل كـDNS وحماية أمامية فقط.</li>
+  </ul>
+</div>
+<p><b>ما نكتبه بأنفسنا في كل الأحوال، ولا ننتظر من مكتبة أن تكتبه:</b> بروتوكول القناة والتوقيع (الملحق C)، ومنطق الأدوات وحدودها (الملحق B)، وسياسة النطاقات والتأكيد، وقواعد التنقيح، وحزمة عزل المستأجرين (4.6د)، والمخطط والهجرات (الملحق A). هذه هي المساحة التي يقع فيها الخطر كله، ولا تُشترى جاهزة.</p>
+
+<!-- ============ 8 ============ -->
+<h1 id="s8"><span class="n">08</span>المراحل ومعايير القبول</h1>
+<p>كل مرحلة تنتهي بشيء يمكن اختباره من الخارج، لا بشعور بأنها «انتهت». المدد تقديرية لمطوّر واحد يعمل بتركيز، وتشمل الاختبار لا التصميم.</p>
+<table class="split"><colgroup><col style="width:19mm"><col style="width:60mm"><col style="width:77mm"><col style="width:24mm"></colgroup>
+  <thead><tr><th style="width:8%">المرحلة</th><th style="width:34%">المخرجات</th><th style="width:42%">معيار القبول (قابل للاختبار)</th><th style="width:16%">المدة</th></tr></thead>
+  <tbody>
+    <tr><td><b>P0</b><br>الأساس</td><td>خادم مُجهَّز، نطاق مربوط، <span class="tok">TLS</span>، مستودع، بناء تلقائي، نسخ احتياطي أول</td><td>فتح <span class="ltr">https://api.example.com/health</span> يُرجع 200 بشهادة صالحة، وإعادة تشغيل الخادم تعيد الخدمة تلقائياً</td><td>2–3 أيام</td></tr>
+    <tr><td><b>P1</b><br>الحساب</td><td>دخول جوجل، جلسات، جدول الحسابات، هيكل اللوحة</td><td>مستخدم جديد يسجّل ويبقى داخلاً بعد إغلاق المتصفح وإعادة فتحه 30 يوماً؛ مستخدم بلا دعوة يُرفض في البيتا المغلقة</td><td>1–1.5 أسبوع</td></tr>
+    <tr><td><b>P2</b><br>الاقتران وأول أداة</td><td>وكيل مبدئي، زوج مفاتيح <span class="tok">Ed25519</span> مختوم بـ<span class="tok">DPAPI</span>، اقتران بتأكيد على الجهاز (4.8)، قناة <span class="tok">WSS</span> بتحدّي <span class="mono">nonce</span>، أداة قراءة ملف، وتحقّق حدود المسار على الجهاز</td><td>تثبيت على ويندوز نظيف، تسجيل دخول، تأكيد على الجهاز، ثم قراءة ملف نصّي من اللوحة في أقل من ثانيتين. ويُثبت في المرحلة نفسها: طلب قراءة خارج الجذور يُرفض على الجهاز بـ<span class="mono">E_PATH_DENIED</span>، ورسالة موقّعة بمفتاح جهاز آخر تُرفض، ومسح مجلد البيانات لا يُخرج مفتاحاً خاماً</td><td>2–3 أسابيع</td></tr>
+    <tr><td><b>P3</b><br>نقطة MCP</td><td>خادم OAuth، تسجيل ديناميكي، نقطة MCP، توثيق Claude</td><td>إضافة الموصل في Claude، إتمام الموافقة، ثم طلب «اقرأ ملف X» في المحادثة يعيد المحتوى؛ ويبقى الاتصال بعد ساعة بلا إعادة تسجيل</td><td>1.5–2 أسبوع</td></tr>
+    <tr><td><b>P4</b><br>أدوات الكتابة والموافقة</td><td>كتابة، قائمة، بحث، تشغيل أمر، ونافذة الموافقة المحلية بكل حالات الرفض (مقفل، بلا جلسة، منتهٍ، مُعاد استخدامه)</td><td>اختبارات الطبقة 2 الأربعة تمرّ كما هي في 4.6(أ): <span class="mono">E_APPROVAL_REQUIRED</span> · <span class="mono">E_APPROVAL_EXPIRED</span> · <span class="mono">E_APPROVAL_MISMATCH</span> · <span class="mono">E_NO_INTERACTIVE_SESSION</span>؛ وسطر الأوامر يظهر حرفياً في نصّ الموافقة؛ والقراءة تعمل بلا موافقة</td><td>1.5–2 أسبوع</td></tr>
+    <tr><td><b>P5</b><br>الملفات والتنفيذ</td><td>استكمال أدوات الملفات وتشغيل الأوامر: حدود معلنة، أخطاء مسماة، نقل مجزّأ للحمولات الكبيرة (الملحق C)، وسجل الحركات المحروس بـ<span class="mono">fsync</span> والفشل المُغلَق عند الانقطاع (4.9أ و4.9ب)</td><td>قراءة أكبر من الحدّ في استدعاء واحد تُرجع <span class="mono">E_RANGE_TOO_LARGE</span> مع تعليمات طلب نطاق أضيق؛ ثم طلب النطاقات على دفعات يعيد الملف كاملاً ببصمة مطابقة؛ وأمر بلا موافقة لا يُنفَّذ. ويُثبت في المرحلة: قتل الوكيل بين الحجز والتنفيذ ثم إعادة <span class="mono">action_id</span> نفسه لا يُنتج أثراً ثانياً، والحالة «مجهولة»؛ وقطع الاتصال أثناء أمر لا يسلّم نتيجة متأخرة. لا لقطات ولا أتمتة واجهة في هذه المرحلة.</td><td>2–2.5 أسابيع</td></tr>
+    <tr><td><b>P6</b><br>الصلابة والبوابة</td><td>حدود معدّل، واجهة السجل، مفتاح الإيقاف، مثبّت غير موقّع بمسار <span class="tok">SmartScreen</span> موثّق (D0b)، تحديث تلقائي بمانيفست موقّع، تصعيد passkey للأفعال الأربعة، والوسيط المميّز (4.9د)</td><td>تجاوز الحد يُرجع 429؛ الإبطال يقطع الجلسة في أقل من ثانيتين؛ تحديث من 1.0.1 إلى 1.0.2 يمرّ بلا تدخّل؛ والأفعال الأربعة تُرفض بلا passkey؛ وبوابة 4.7 كاملة بتسعة بنودها</td><td>2–2.5 أسابيع</td></tr>
+    <tr><td><b>P7</b><br>البيتا المغلقة</td><td>أكواد دعوة، توثيق، دعم، قياس</td><td>5 إلى 10 مدعوين حقيقيين، ونصفهم على الأقل ينجح في أول جلسة بلا مساعدة، صفر حوادث خلط بين حسابات، وبوابة 4.7 كاملة ومسجّلة بتسعة بنودها</td><td>1–2 أسبوع</td></tr>
+    <tr><td><b>PB</b><br>ما بعد البيتا</td><td>لقطات الشاشة، وأتمتة الواجهة (UIA)، وتحكّم المتصفّح</td><td>لقطة تُرجع الصورة مضمّنة في النتيجة ولا أثر لها في أي مخزن على الخادم (2.6)؛ وUIA يفتح Notepad ويكتب سطراً بشجرة عناصر لا بإحداثيات</td><td>لا تُحتسب في جدول البيتا</td></tr>
+  </tbody>
+</table>
+<p><b>الأمان ليس مرحلة في هذا الجدول، وهو كذلك بقرار.</b> هوية الجهاز والاقتران في P2 حيث يُكتب الوكيل أول مرة؛ والموافقة المحلية في P4 حيث تُكتب أول أداة كاتبة؛ وسجل الحركات والفشل المُغلَق في P5 حيث تصير العمليات قابلة للانقطاع؛ والتصعيد والوسيط في P6. السبب أن الضابط الذي يُضاف بعد بناء الميزة يُبنى حولها لا داخلها، فيبقى ثقباً حتى يُغلق — وأغلى ما في هذا المنتج أن يُغلق بعد أن يكون المستخدم قد استعمله. ولا تُبنى أداة كاتبة واحدة قبل أن تعمل نافذة الموافقة التي تحرسها.</p>
+<p><b>السبب في سطر واحد:</b> أتمتة الواجهة تنكسر مع تحديثات ويندوز وتحديثات البرامج نفسها، فلا يجوز أن تكون في المسار الذي يحكم فتح البيتا. تُبنى بعد P7 وتُختبر على نسخ ويندوز وبرامج محدّدة معلنة، لا على «أي ويندوز».</p>
+
+<div class="kpi">
+  <div><div class="k">البناء الكامل، بدوام كامل</div><div class="v">10–13</div><div class="u">أسبوعاً + 3–4 أسابيع هامش</div></div>
+  <div><div class="k">البناء الكامل، بدوام جزئي</div><div class="v">6–8</div><div class="u">أشهر (أمسيات)</div></div>
+  <div><div class="k">بيتا أضيق (ملفات فقط)</div><div class="v">7–8</div><div class="u">أسابيع</div></div>
+</div>
+
+<p><b>الصدق في التقدير:</b> منتج من هذا النوع ليس مشروع أسابيع. المسار الكامل حتى بيتا مستقرة هو نحو <b>ثلاثة إلى أربعة أشهر</b> لمطوّر واحد متفرّغ، وضِعف ذلك إن كان العمل بعد ساعات العمل. أكبر سببين للتأخير ليسا الكود بل توقيع المثبّت (انتظار تحقّق الهوية) وتجارب المصادقة مع كل عميل، وكلاهما خارج سيطرتك.</p>
+
+<h2>ما يمكن قطعه للوصول أسرع</h2>
+<table><colgroup><col style="width:48mm"><col style="width:34mm"><col style="width:98mm"></colgroup>
+  <thead><tr><th style="width:26%">ماذا تقطع</th><th style="width:20%">توفير</th><th>ماذا تخسر</th></tr></thead>
+  <tbody>
+    <tr><td>أداة تشغيل الأوامر</td><td>3–4 أيام + عبء دعم دائم</td><td>أقل خطراً بكثير؛ أفضل خيار لأول بيتا</td></tr>
+    <tr><td>تعدّد الأجهزة (جهاز واحد لكل حساب)</td><td>أسبوع</td><td>لا شيء يُذكر في البيتا</td></tr>
+    <tr><td>مسار ChatGPT</td><td>أسبوع</td><td>سوق الفرق؛ لكنه محصور بمساحات العمل أصلاً</td></tr>
+    <tr><td>لوحة الاستخدام والرسوم</td><td>4–5 أيام</td><td>تعمل بلا قياس؛ مقبول في بيتا مغلقة</td></tr>
+  </tbody>
+</table>
+<p>أقصر طريق إلى منتج حقيقي بين أيدي الناس: <b>قراءة ملفات وبحث فقط، عبر Claude، بجهاز واحد، بلا توقيع، في سبعة إلى ثمانية أسابيع.</b> هذا ما أنصح به كنقطة انطلاق، ثم يُبنى عليه لا العكس.</p>
+
+<!-- ============ 9 ============ -->
+<h1 id="s9"><span class="n">09</span>التكلفة الشهرية</h1>
+<p>كل سعر في هذا القسم قُرِئ من صفحة المزوّد نفسه في <b>21 ديسمبر 2026</b>، والرابط في الجدول وفي الملحق. الأسعار متغيّرة، والعروض الترويجية تُشترط عادةً بدفع مقدّم لسنتين، وسعر التجديد هو الفخّ الحقيقي في هذا السوق.</p>
+
+<h2>9.1 الخوادم</h2>
+<table><colgroup><col style="width:24mm"><col style="width:22mm"><col style="width:38mm"><col style="width:33mm"><col style="width:26mm"><col style="width:37mm"></colgroup>
+  
+  <thead><tr><th>المزوّد</th><th>الخطة</th><th>المواصفات</th><th>سعر العرض</th><th>سعر التجديد</th><th>المصدر</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>Hostinger</td><td>KVM 1</td>
+      <td>1 vCPU<br>4GB RAM<br>50GB NVMe</td>
+      <td><span class="cellnum">$6.49</span> / شهر<br><span class="small">$155.76 مقدّماً لـ24 شهراً</span></td>
+      <td><span class="cellnum">$11.99</span> / شهر</td>
+      <td class="u"><a href="https://hostinger.com/vps-hosting">hostinger.com/vps-hosting</a></td>
+    </tr>
+    <tr>
+      <td>Hostinger</td><td>KVM 2 <span class="tag">موصى</span></td>
+      <td>2 vCPU<br>8GB RAM<br>100GB NVMe</td>
+      <td><span class="cellnum">$8.99</span> / شهر<br><span class="small">$210.96 مقدّماً لـ24 شهراً</span></td>
+      <td><span class="cellnum">$14.99</span> / شهر</td>
+      <td class="u"><a href="https://hostinger.com/vps-hosting">hostinger.com/vps-hosting</a></td>
+    </tr>
+    <tr>
+      <td>Hetzner</td><td>Cloud (مشترك)</td>
+      <td>من 2 vCPU<br>4GB RAM</td>
+      <td>من <span class="cellnum">€5.49</span> / شهر<br><span class="small">بدون ضريبة</span></td>
+      <td>—</td>
+      <td class="u"><a href="https://hetzner.com/cloud">hetzner.com/cloud</a></td>
+    </tr>
+    <tr>
+      <td>Contabo</td><td>Cloud VPS 4</td>
+      <td>4 vCPU<br>8GB RAM<br>100GB SSD</td>
+      <td><span class="cellnum">€5.76</span> / شهر<br><span class="small">أول 24 شهراً</span></td>
+      <td><span class="cellnum">€6.40</span> / شهر</td>
+      <td class="u"><a href="https://contabo.com/en/vps">contabo.com/en/vps</a></td>
+    </tr>
+    <tr>
+      <td>RackNerd</td><td>2GB KVM</td>
+      <td>2 vCPU<br>2GB RAM<br>35GB SSD</td>
+      <td><span class="cellnum">$35.99</span> / سنة<br><span class="small">≈ $3.00 / شهر</span></td>
+      <td>نفس السعر سنوياً</td>
+      <td class="u"><a href="https://racknerd.com/specials">racknerd.com/specials</a></td>
+    </tr>
+    <tr>
+      <td>DigitalOcean</td><td>Basic 2GB</td>
+      <td>1 vCPU<br>2GB RAM<br>50GB SSD</td>
+      <td><span class="cellnum">$12.00</span> / شهر</td>
+      <td><span class="cellnum">$12.00</span> / شهر</td>
+      <td class="u"><a href="https://digitalocean.com/pricing">digitalocean.com/pricing</a></td>
+    </tr>
+  </tbody>
+</table>
+<p class="small">ملاحظات: أسعار Hetzner معروضة «بدءاً من» لفئة الخوادم المشتركة، وصفحتها كانت تُظهر «Currently not available» لبعض الفئات يوم التحقّق — تحقّق من التوفّر في حسابك قبل الاعتماد عليها. أسعار Contabo بلا ضريبة عند اختيار «Excluding VAT». RackNerd أرخص بفارق كبير لكنها سنوية مقدّمة وبنية أصغر؛ مناسبة للبيتا لا للنمو.</p>
+
+<h2>9.2 البنود الأخرى</h2>
+<table><colgroup><col style="width:40mm"><col style="width:40mm"><col style="width:100mm"></colgroup>
+  <thead><tr><th style="width:24%">البند</th><th style="width:20%">التكلفة</th><th>التفصيل</th></tr></thead>
+  <tbody>
+    <tr><td>النطاق</td><td>$0</td><td>wolfx.store مملوك بالفعل؛ التجديد لاحقاً على حسابك لدى المسجّل ولا يدخل في هذا الحساب</td></tr>
+    <tr><td>شهادة <span class="tok">TLS</span></td><td>$0</td><td>Let's Encrypt تلقائياً عبر Caddy</td></tr>
+    <tr><td>النسخ الاحتياطي</td><td>$0 – $1</td><td>نسخة أسبوعية مضمّنة مع خطة Hostinger؛ ونسخة خارجية على Backblaze B2 بـ $6.95/أول تيرابايت (أول 10GB مجاناً)</td></tr>
+    <tr><td>توقيع الكود</td><td>$0 أو $10.75/شهر</td><td>شهادة IV من SSL.com بـ $129/سنة؛ صفر في البيتا المغلقة</td></tr>
+    <tr><td>البريد المعاملاتي</td><td>$0</td><td>بضع مئات من الرسائل شهرياً ضمن الطبقة المجانية لأي مزوّد</td></tr>
+    <tr><td>المراقبة</td><td>$0</td><td>فحص صحة خارجي مجاني + تنبيه بريدي</td></tr>
+    <tr><td>الاستدلال (النموذج)</td><td>$0</td><td>لا ندفع شيئاً: المستخدم يستخدم اشتراكه</td></tr>
+  </tbody>
+</table>
+
+<h2>9.3 الإجمالي المتوقّع لبيتا من 5 إلى 10 مدعوين</h2>
+<div class="kpi">
+  <div><div class="k">الحدّ الأدنى</div><div class="v">$3–9</div><div class="u">شهرياً، RackNerd أو Hostinger KVM 1 بعرض</div></div>
+  <div><div class="k">الاختيار الموصى به</div><div class="v">$8.99</div><div class="u">Hostinger KVM 2، أول سنتين</div></div>
+  <div><div class="k">بعد التجديد + توقيع</div><div class="v">$25.7</div><div class="u">$14.99 خادم + $10.75 شهادة</div></div>
+</div>
+<p>الخلاصة: التكلفة الشهرية في البيتا أقل من ثمن اشتراك أدوات لمطور واحد. القيد الحقيقي ليس المال بل <b>الوقت والدعم</b>. أي حساب تكلفة يتجاهل ساعات الدعم سيكون كذباً على النفس: كل مستخدم جديد في البيتا سيستهلك منك 20–40 دقيقة في أول أسبوع، وهذا أغلى من الخادم بعشرات المرات.</p>
+<p class="small">العملة: الأسعار بالدولار واليورو كما تعرضها المصادر. لم أُحوّل إلى الجنيه المصري لأن سعر الصرف يتغيّر يومياً ولن يكون الرقم صالحاً بعد أسبوع؛ حوّل وقت الشراء من مصدرك.</p>
+
+<!-- ============ 10 ============ -->
+<h1 id="s10"><span class="n">10</span>شروط الاستخدام والخصوصية</h1>
+<p>هذه قائمة بما يجب أن يوجد نصّاً قبل أول مستخدم من خارج دائرتك. ليست استشارة قانونية، ولا تغني عن مراجعة محامٍ قبل أي إطلاق عام أو مدفوع.</p>
+
+<h2>10.1 ما يُخزَّن فعلاً</h2>
+<table><colgroup><col style="width:62mm"><col style="width:30mm"><col style="width:88mm"></colgroup>
+  <thead><tr><th style="width:34%">البيان</th><th style="width:18%">المدة</th><th>لماذا</th></tr></thead>
+  <tbody>
+    <tr><td>بريد جوجل والاسم ومعرّف الحساب</td><td>حتى حذف الحساب</td><td>تسجيل الدخول وربط الأجهزة</td></tr>
+    <tr><td>اسم الجهاز وبصمته وحالته</td><td>حتى حذف الجهاز</td><td>العرض في اللوحة والتوجيه</td></tr>
+    <tr><td>سجل الاستدعاءات: بيانات وصفية فقط (الأداة، شكل الوسائط وبصمتها، رمز النتيجة، المدة)</td><td>90 يوماً</td><td>التدقيق وحلّ المشكلات ومنع الإساءة</td></tr>
+    <tr><td>لقطات الشاشة</td><td>لا تُخزَّن</td><td>تُعاد في نتيجة الطلب نفسها، ولا نسخة على الخادم</td></tr>
+    <tr><td>عنوان IP وسجلات الوصول</td><td>30 يوماً</td><td>الأمان ومنع الإساءة</td></tr>
+  </tbody>
+</table>
+<p><b>ما لا يُخزَّن:</b> محتوى ملفات المستخدم، وناتج أي أمر، وأي لقطة شاشة — لا يُكتب إلى قرص ولا يُحفظ إطلاقاً؛ يمرّ في الذاكرة إلى العميل ثم يزول (القاعدة كاملة في 2.6، وما تعنيه عملياً في 10.5). لا كلمات مرور (لا نملكها أصلاً). لا بيانات دفع في v1 لأن المرحلة مجانية.</p>
+
+<h2>10.2 ما يستطيعه الوكيل وما لا يستطيعه (يُنشر حرفياً)</h2>
+<div class="two">
+  <div>
+    <h3>يستطيع</h3>
+    <ul class="small">
+      <li>قراءة وكتابة ملفات داخل مجلدات وافق عليها المستخدم.</li>
+      <li>تشغيل أوامر بموافقة على الجهاز لكل أمر، وسطر الأوامر معروض كاملاً قبل التنفيذ.</li>
+      <li>التقاط الشاشة عند الطلب، وإعادتها في النتيجة بلا حفظ.</li>
+      <li>الاتصال بالخارج فقط؛ لا يستقبل اتصالات.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>لا يستطيع</h3>
+    <ul class="small">
+      <li>العمل بعد إبطال الجهاز أو إيقاف الحساب.</li>
+      <li>تنفيذ أي عملية كاتبة أو منفّذة بلا موافقة على الجهاز نفسه.</li>
+      <li>رفع صلاحياته أو تثبيت برامج بصمت، أو الرفع من بادئة في نصّ أمر.</li>
+      <li>قراءة كلمات المرور أو ملفات تعريف المتصفّح.</li>
+      <li>الوصول إلى جهاز آخر تابع لحساب آخر.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>10.3 الحذف والاحتفاظ</h2>
+<ul>
+  <li>حذف الحساب من اللوحة يوقف الخدمة فوراً، ويحذف الأجهزة والرموز والسجلات خلال 30 يوماً. ولا لقطات ولا محتوى ملفات ليُحذف: لا شيء منه على الخادم أصلاً (2.6).</li>
+  <li>النسخ الاحتياطية تُحفظ 30 يوماً ثم تُستبدل؛ لذلك قد يبقى أثر في النسخة الاحتياطية حتى دورة واحدة بعد الحذف، ويُذكر ذلك صراحةً.</li>
+  <li>يُصدَّر سجل الاستدعاءات كملف قبل الحذف إن طلب المستخدم.</li>
+</ul>
+
+<h2>10.4 حدود المسؤولية والاستخدام المقبول</h2>
+<ul>
+  <li>الخدمة تُقدَّم «كما هي» في مرحلة تجريبية، بلا ضمان جهوزية أو ملاءمة لغرض معيّن.</li>
+  <li>سقف المسؤولية المالية لا يتجاوز ما دفعه المستخدم (صفر في البيتا)، مع عدم الإعفاء من المسؤولية عن الإهمال الجسيم أو المخالفة القانونية.</li>
+  <li>محظور: التحكّم بجهاز لا تملكه، أو تسجيل جهاز شخص آخر، أو استخدام الخدمة للاختراق أو المضايقة أو مخالفة القانون.</li>
+  <li>الحدّ الأدنى للعمر: 18 سنة.</li>
+</ul>
+
+<div class="box warn">
+  <h4>مصر — قانون حماية البيانات الشخصية 151/2020</h4>
+  <p>الخدمة تعالج بيانات شخصية (بريد، معرّف جهاز، سجل استخدام) وقد تنقلها إلى خادم خارج مصر. القانون ينظّم ذلك ويشترط أساساً مشروعاً للمعالجة وضمانات للنقل خارج الحدود، وله أحكام عن حقوق صاحب البيانات والإخطار. قبل الإطلاق العام في مصر يُستحسن مراجعة مختص: هل يلزم تسجيل، وما الضمانات التعاقدية المطلوبة للنقل. في البيتا المغلقة، الاكتفاء بموافقة صريحة مكتوبة من كل مشارك على ما يُخزَّن وأين هو حدّ أدنى معقول، لا بديل قانوني كامل.</p>
+</div>
+
+<h2>10.5 الخصوصية بصراحة: هذا مرحّل مستضاف، لا تشفير طرفي</h2>
+<p>هذا أهم ما يجب أن يُقال بلا لفّ، لأن أي صياغة تخفّفه تجعل المستخدم يفهم النظام خطأً ثم يشعر أنه خُدع. الاتصال مشفّر بـ<span class="tok">TLS</span> في الاتجاهين — من العميل إلى الخادم، ومن الخادم إلى الجهاز — لكن الطرفين ليسا متصلين مباشرة: الخادم هو نقطة النهاية في كل اتجاه. الملف الذي يُقرأ يمرّ عبر ذاكرة الخادم كاملاً قبل أن يصل إلى العميل، وكذلك مخرجات الأوامر واللقطات.</p>
+<p><b>هذا ليس تشفيراً طرفياً (E2E).</b> الخادم يستطيع تقنياً أن يرى المحتوى في لحظة تنفيذ الطلب، ولا شيء في التصميم يمنعه رياضياً. المانع هو السياسة والكود والسجل والاحتفاظ، لا التشفير. ومن يريد ضماناً تقنياً لا يمنحه المشغّل يجب أن يعرف أنه لا يجده هنا.</p>
+<table><colgroup><col style="width:44mm"><col style="width:136mm"></colgroup>
+  <thead><tr><th style="width:24%">ماذا يحدث فعلاً</th><th>التفصيل</th></tr></thead>
+  <tbody>
+    <tr><td>محتوى الملفات ومخرجات الأوامر</td><td>تمرّ عبر الخادم في الذاكرة أثناء تنفيذ الطلب، ولا تُكتب إلى قرص ولا تُحفظ في أي مخزن، لا أثناء الطلب ولا بعده. لا نسخة في قاعدة البيانات ولا في النسخة الاحتياطية.</td></tr>
+    <tr><td>لقطات الشاشة</td><td>لا تُخزَّن: تُعاد في نتيجة الأداة نفسها وتزول مع الطلب. لا ملف على القرص ولا صفّ في القاعدة. القاعدة في 2.6.</td></tr>
+    <tr><td>السجل</td><td>الأداة وشكل الوسائط والنتيجة والمدة والقرار، بلا محتوى وبلا أسرار، 90 يوماً (4.6هـ).</td></tr>
+    <tr><td>الوصول البشري</td><td>لا أحد يفتح محتوى ملفاتك للفضول. الفتح الوحيد المسموح: بطلب منك أنت لحلّ مشكلة، وبإذن مكتوب في المحادثة، ويُسجَّل. وهذا وعد سياسة، لا ضمانة تقنية.</td></tr>
+  </tbody>
+</table>
+<p><b>ما يجب أن يفترضه المستخدم، ويُقال له حرفياً:</b> «افترض أن ما يمرّ في طلب يمكن للخادم رؤيته في تلك اللحظة. لا تضع في مجلد مسموح ما لا تريد أن يمرّ عبر خدمة خارجية.» هذا هو الحدّ الصادق: أفضل من وعد لا يستطيع المنتج الوفاء به، وأوضح من صمت يُفهَم خطأً.</p>
+<div class="box warn">
+  <h4>العبارة التسويقية: لا تُنشر وحدها</h4>
+  <p>عبارة «الملفات لا تُخزَّن على الخادم» صحيحة بمعناها الضيّق وخاطئة إن قُرِئت كتشفير طرفي، وهي أكثر جملة تُفهَم خطأً في هذا النوع من المنتجات. لا تظهر في صفحة ولا إعلان ولا عرض تقديمي بلا التقييد في السطر نفسه: <b>«الملفات لا تُخزَّن على الخادم بعد انتهاء الطلب؛ لكنها تمرّ عبره في الذاكرة أثناء التنفيذ. هذه خدمة مرحّل مستضاف، لا تشفير طرفي.»</b></p>
+</div>
+
+<!-- ============ 11 ============ -->
+<h1 id="s11"><span class="n">11</span>المخاطر والمعالجات</h1>
+<table><colgroup><col style="width:36mm"><col style="width:42mm"><col style="width:18mm"><col style="width:84mm"></colgroup>
+  <thead><tr><th style="width:22%">الخطر</th><th style="width:14%">الأثر</th><th style="width:10%" class="c">الاحتمال</th><th>المعالجة</th></tr></thead>
+  <tbody>
+    <tr><td><b>خادم واحد</b> يتوقف</td><td>انقطاع كامل لكل المستخدمين</td><td class="c">متوسط</td><td>نسخ يومي مُختبَر شهرياً + لقطة جاهزة بكل شيء عبر Docker Compose + TTL للـDNS على 300 ثانية + خطة نقل موثّقة تُنفَّذ في ساعة</td></tr>
+    <tr><td><b>إساءة استخدام</b>: التحكّم بجهاز ليس ملك المستخدم</td><td>مسؤولية قانونية وسمعة</td><td class="c">منخفض</td><td>الاقتران يتطلّب كوداً يُقرأ من الجهاز نفسه لا من الموقع + تحقّق بريدي + حدود لكل حساب + إيقاف فوري + سجل يُقدَّم عند الشكوى</td></tr>
+    <tr><td><b>تغيّر مواصفة MCP/OAuth</b></td><td>كسر التكامل مع عميل</td><td class="c">مرتفع</td><td>تثبيت إصدار المواصفة، اختبار توافق آلي لكل عميل في CI، طبقة تحويل بين النموذج الداخلي والبروتوكول، ومتابعة سجل تغييرات المواصفة أسبوعياً</td></tr>
+    <tr><td><b>قيود المنصّات</b>: ChatGPT للفرق فقط</td><td>سوق أصغر مما يُتوقّع</td><td class="c">مؤكد</td><td>التركيز على Claude أولاً، ومسار ChatGPT كعرض للفرق، وعدم بناء أي وعد تسويقي على عميل واحد</td></tr>
+    <tr><td><b>SmartScreen</b> يخيف المستخدمين</td><td>تسرّب عند أول تجربة</td><td class="c">مرتفع</td><td>شهادة توقيع قبل الدعوة العامة + صفحة تعليمات بلقطات + فيديو 30 ثانية + دعم مباشر لأول عشرة</td></tr>
+    <tr><td><b>عبء الدعم</b> يستهلك وقت البناء</td><td>توقّف التطوير</td><td class="c">مرتفع</td><td>ساعات دعم معلنة مرتين أسبوعياً، صفحة تشخيص ذاتي، زر «تصدير السجلات»، وقوالب ردود جاهزة</td></tr>
+    <tr><td><b>حجم نتائج اللقطات</b> يثقل الاستدعاء</td><td>مهلة أو استهلاك نطاق</td><td class="c">منخفض</td><td>حدّ حجم للصورة، ضغط، وحد أقصى للقطات في الدقيقة لكل جهاز</td></tr>
+    <tr><td><b>حقن أوامر</b> عبر محتوى يقرأه الوكيل</td><td>تنفيذ ما لم يقصده المستخدم</td><td class="c">متوسط</td><td>ما في القسم 4.3: لا صدفة، نطاق تنفيذ صريح، موافقة محلية تعرض سطر الأوامر حرفياً، حدود مسار مفروضة على الجهاز، وسجل مرئي</td></tr>
+    <tr><td><b>الاعتماد على مزوّد واحد</b></td><td>رفع سعر أو تغيّر شروط</td><td class="c">متوسط</td><td>كل شيء في Compose وملفات إعداد؛ الانتقال إلى Hetzner أو Contabo يعني DNS وملف أسرار، لا إعادة كتابة</td></tr>
+  </tbody>
+</table>
+
+<!-- ============ 12 ============ -->
+<h1 id="s12"><span class="n">12</span>ما يحتاجه منك قبل البدء</h1>
+<p>قراراتك محسومة كلها الآن: استضافة VPS رخيصة (Hostinger أولاً)، وبيتا مجانية بلا تسعير، ولغة الوكيل <span class="tok">.NET 10</span>، وبيتا مغلقة بدعوة لخمسة إلى عشرة معروفين (D0a)، ومثبّت غير موقّع في البيتا المغلقة (D0b). لم يبقَ قرار مفتوح في هذه الوثيقة. هذه حالة الخطة بعد إجاباتك:</p>
+<table><colgroup><col style="width:26mm"><col style="width:52mm"><col style="width:62mm"><col style="width:40mm"></colgroup>
+  <thead><tr><th>القرار</th><th>ما استقرّت عليه الخطة</th><th>الثمن / المقايضة</th><th>الحالة</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><b>لغة الوكيل</b></td>
+      <td><span class="tok">.NET 10 LTS</span></span> بنشر مستقل، ملف واحد، مثبّت لكل مستخدم، علبة نظام في جلسة المستخدم، UIA أصلية</td>
+      <td>أبطأ في البناء من Node بأسبوع أو أسبوعين، لكن المستخدم لا يحمل <span class="tok">runtime</span> ولا يرى خطوة إضافية</td>
+      <td><span class="tag">محسوم</span> «الأسهل للمستخدم العادي»</td>
+    </tr>
+    <tr>
+      <td><b>الموقع ومستوى التحكّم</b></td>
+      <td>TypeScript من الطرفين: <span class="tok">Next.js</span> للموقع واللوحة والـAPI، وعملية Node لـ WebSocket ونقطة MCP</td>
+      <td>لغتان لمطوّر واحد. البديل: كل شيء TypeScript مع <span class="tok">runtime</span> مضمّن في المثبّت — لغة واحدة، تجربة مستخدم أضعف</td>
+      <td><span class="tag">محسوم</span> «الأفضل»</td>
+    </tr>
+    <tr>
+      <td><b>توقيع المثبّت</b></td>
+      <td>بلا شهادة في البيتا المغلقة، مع صفحة <span class="tok">SmartScreen</span> مصوّرة؛ والشهادة تُشترى قبل فتح البيتا لمن لا تعرفه (D0b)</td>
+      <td>صفر الآن. $129 + أيام تحقّق قبل الدعوة العامة، ولا بديل عنها حينها</td>
+      <td><span class="tag">محسوم</span> D0b</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>المسارَان، ولماذا اخترنا (ب) الآن</h2>
+<div class="two">
+  <div>
+    <h3>المسار (أ): شهادة الآن</h3>
+    <ul class="small">
+      <li>$129 سنوياً لشهادة IV من SSL.com، تُدفع مرة واحدة سنوياً.</li>
+      <li>أيام تحقّق من الهوية قبل أول بناء موقّع؛ خطّط لها قبل أسبوع الإطلاق لا فيه.</li>
+      <li>المثبّت يظهر باسم ناشر معروف من أول مستخدم، ولا تحتاج صفحة شرح للتحذير.</li>
+      <li>لا يغيّر أي شيء في الكود: خطوة توقيع في البناء فقط.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>المسار (ب): بيتا بلا توقيع <span class="tag">المختار الآن</span></h3>
+    <ul class="small">
+      <li>صفر تكلفة الآن، والبناء أسرع بلا خطوة توقيع.</li>
+      <li>كل مثبّت يمرّ بشاشة «Windows protected your PC»، ويحتاج صفحة تعليمات بلقطات وفيديو 30 ثانية.</li>
+      <li>مقبول لعشرة إلى خمسين شخصاً تعرفهم وتعرفك، غير مقبول لدعوة عامة.</li>
+      <li>يجب شراء الشهادة قبل فتح الباب لأي شخص لا تعرفه.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>ما لا تحتاجه الآن</h2>
+<ul>
+  <li>لا شركة ولا سجل تجاري (إلا إذا أردت شهادة EV لاحقاً).</li>
+  <li>لا حساب Azure ولا أي خدمة سحابية إضافية.</li>
+  <li>لا بوابة دفع ولا نظام فوترة: البيتا مجانية، وأي دفع لاحق يُبنى بعد إثبات الاستخدام.</li>
+  <li>لا فريق: كل ما سبق في هذه الوثيقة نطاق شخص واحد.</li>
+</ul>
+
+<h2>ما نحتاجه للبدء خلال أسبوع</h2>
+<ol>
+  <li>شراء خطة VPS (KVM 2 إن أردت راحة في الذاكرة، KVM 1 تكفي للبيتا) وربط النطاق.</li>
+  <li>سجلّا DNS: <span class="ltr">A</span> للنطاق الرئيسي و<span class="ltr">A</span> للنطاق الفرعي <span class="ltr">api</span> إلى عنوان الخادم.</li>
+  <li>لا قرار توقيع الآن: القرار مُتَّخذ (D0b). المطلوب فقط شراء الشهادة قبل أن تدعو أحداً لا تعرفه، أي قبل أسبوع الإطلاق الخارجي لا قبله.</li>
+  <li>جلسة واحدة (ساعة) لتثبيت الوكيل على جهازك وتجربة أول أداة — أفضل اختبار قبول هو جهازك أنت.</li>
+</ol>
+
+<div class="box">
+  <h4>ما لا تقوله هذه الوثيقة</h4>
+  <p>لا تحتوي أرقام مستخدمين متوقّعة، ولا مقارنات أداء مع منتجات أخرى، ولا وعود نمو. كل رقم فيها إما سعر مقروء من مصدر بتاريخه، أو مدة تقديرية بُنيت على نطاق العمل الموصوف. الأرقام التسويقية تُكتب بعد البيتا، من بيانات حقيقية.</p>
+</div>
+
+<!-- ============ APPENDIX B ============ -->
+<h1 id="sa" class="pb">ملحق <span class="n">A</span>: مخطط قاعدة البيانات</h1>
+<p>هذا ما يُنفَّذ فعلاً في المراحل P1–P4، لا نموذجاً مثالياً. الاصطلاحات: معرّفات UUIDv7 (عشوائية وقابلة للفرز)، وكل الأوقات <span class="mono">timestamptz</span>، وحذف ناعم حيث يلزم، وكل استعلام يمرّ بطبقة وصول واحدة تضيف شرط الحساب. لا نستخدم RLS في v1: العزل بطبقة واحدة + حزمة 4.6(د)؛ وRLS خيار لاحق إن تعدّدت المسارات.</p>
+<table class="split"><colgroup><col style="width:36mm"><col style="width:62mm"><col style="width:42mm"><col style="width:36mm"></colgroup>
+  <thead><tr><th style="width:16%">الجدول</th><th style="width:38%">الأعمدة والأنواع</th><th style="width:25%">المفاتيح والفهارس</th><th>يُشفَّر / يُجزَّأ</th></tr></thead>
+  <tbody>
+    <tr><td><b>accounts</b></td><td><span class="mono">id</span> uuid pk<br><span class="mono">google_sub</span> text unique<br><span class="mono">email</span> citext<br><span class="mono">name</span> text<br><span class="mono">status</span> text<br><span class="mono">created_at</span> timestamptz<br><span class="mono">deleted_at</span> timestamptz</td><td class="small">unique(google_sub)<br>unique(email_hash)</td><td class="small">email مُشفَّر في السكون + email_hash للبحث</td></tr>
+    <tr><td><b>sessions</b></td><td><span class="mono">id</span> uuid pk<br><span class="mono">account_id</span> uuid fk<br><span class="mono">token_hash</span> bytea<br><span class="mono">ua</span> text<br><span class="mono">ip</span> inet<br><span class="mono">expires_at</span> timestamptz<br><span class="mono">revoked_at</span> timestamptz</td><td class="small">unique(token_hash)<br>index(account_id, expires_at)</td><td class="small">token_hash = SHA-256 للرمز؛ الرمز نفسه لا يُخزَّن</td></tr>
+    <tr><td><b>devices</b></td><td><span class="mono">id</span> uuid pk<br><span class="mono">account_id</span> uuid fk<br><span class="mono">name</span> text<br><span class="mono">public_key</span> bytea<br><span class="mono">key_alg</span> text<br><span class="mono">status</span> text<br><span class="mono">last_seen</span> timestamptz<br><span class="mono">agent_version</span> text<br><span class="mono">runtime_version</span> text<br><span class="mono">revoked_at</span> timestamptz</td><td class="small">index(account_id) where status='active'<br>index(last_seen)</td><td class="small">public_key مفتاح عام: يُخزَّن كما هو، لا يُشفَّر</td></tr>
+    <tr><td><b>device_accounts</b></td><td><span class="mono">device_id</span> uuid fk<br><span class="mono">account_id</span> uuid fk<br><span class="mono">role</span> text<br><span class="mono">scope</span> text[]<br><span class="mono">created_at</span> timestamptz</td><td class="small">pk(device_id, account_id)<br>index(account_id)</td><td class="small">—</td></tr>
+    <tr><td><b>pairing_requests</b></td><td><span class="mono">id</span> uuid pk<br><span class="mono">device_id</span> uuid<br><span class="mono">account_id</span> uuid fk<br><span class="mono">public_key</span> bytea<br><span class="mono">status</span> text<br><span class="mono">expires_at</span> timestamptz<br><span class="mono">confirmed_at</span> timestamptz</td><td class="small">index(device_id, status)<br>index(expires_at)</td><td class="small">لا سرّ فيه: الربط يُؤكَّد على الجهاز (6.3ج)</td></tr>
+    <tr><td><b>oauth_clients</b></td><td><span class="mono">client_id</span> text pk<br><span class="mono">name</span> text<br><span class="mono">redirect_uris</span> text[]<br><span class="mono">grant_types</span> text[]<br><span class="mono">auth_method</span> text<br><span class="mono">metadata</span> jsonb</td><td class="small">pk(client_id)</td><td class="small">—</td></tr>
+    <tr><td><b>oauth_tokens</b></td><td><span class="mono">id</span> uuid pk<br><span class="mono">client_id</span> text fk<br><span class="mono">account_id</span> uuid fk<br><span class="mono">device_id</span> uuid<br><span class="mono">access_hash</span> bytea<br><span class="mono">refresh_hash</span> bytea<br><span class="mono">family_id</span> uuid<br><span class="mono">rotated_from</span> uuid<br><span class="mono">scope</span> text[]<br><span class="mono">aud</span> text<br><span class="mono">access_expires_at</span> timestamptz<br><span class="mono">refresh_expires_at</span> timestamptz<br><span class="mono">revoked_at</span> timestamptz</td><td class="small">unique(access_hash)<br>index(family_id)<br>index(account_id, client_id)</td><td class="small">كل الرموز مُجزَّأة SHA-256؛ لا رمز خام في القاعدة</td></tr>
+    <tr><td><b>tool_calls</b></td><td><span class="mono">id</span> uuid pk (request_id)<br><span class="mono">account_id</span> uuid<br><span class="mono">device_id</span> uuid<br><span class="mono">tool</span> text<br><span class="mono">args_shape</span> jsonb<br><span class="mono">args_hash</span> bytea<br><span class="mono">decision</span> text<br><span class="mono">outcome</span> text<br><span class="mono">duration_ms</span> int<br><span class="mono">error_code</span> text<br><span class="mono">action_id</span> text<br><span class="mono">approval</span> text<br><span class="mono">created_at</span> timestamptz</td><td class="small">index(device_id, action_id)<br>index(device_id, created_at desc)</td><td class="small">args_shape أسماء وأنواع فقط، لا قيم (4.6هـ)</td></tr>
+    <tr><td><b>approvals</b></td><td><span class="mono">id</span> uuid pk<br><span class="mono">tool_call_id</span> uuid fk<br><span class="mono">account_id</span> uuid<br><span class="mono">device_id</span> uuid<br><span class="mono">decided_at</span> timestamptz<br><span class="mono">decision</span> text<br><span class="mono">reason_code</span> text</td><td class="small">index(device_id, decided_at desc)<br>index(tool_call_id)</td><td class="small">الموافقة تُنتَج على الجهاز؛ هذا الصفّ يوثّق قرارها فقط، ولا صفّ «معلّق» على الخادم</td></tr>
+    <tr><td><b>audit_events</b></td><td><span class="mono">id</span> uuid pk<br><span class="mono">account_id</span> uuid<br><span class="mono">actor</span> text<br><span class="mono">action</span> text<br><span class="mono">subject_type</span> text<br><span class="mono">subject_id</span> uuid<br><span class="mono">ip</span> inet<br><span class="mono">meta</span> jsonb<br><span class="mono">created_at</span> timestamptz</td><td class="small">index(account_id, created_at desc)<br>index(action, created_at)</td><td class="small">meta منقّح بـredaction قبل الكتابة</td></tr>
+  </tbody>
+</table>
+<div class="box">
+  <h4>قواعد التنفيذ</h4>
+  <p><b>التشفير في السكون:</b> بريد الحساب، و<span class="mono">meta</span> في سجل التدقيق، وعنوان IP حيث يُخزَّن. المفتاح في <span class="mono">.env</span> أو خدمة مفاتيح، ويُدوَّر كل 90 يوماً مع إعادة تشفير تدريجية.</p>
+  <p><b>التجزئة فقط:</b> كل رمز وصول أو تحديث، ورمز الجلسة، وكود الاقتران. لا يوجد في القاعدة ما يكفي لانتحال جلسة إن سُرِّبت نسخة احتياطية.</p>
+  <p><b>التدوير:</b> صف جديد لكل رمز تحديث مُدوَّر مع <span class="mono">rotated_from</span> و<span class="mono">family_id</span>؛ إعادة استخدام رمز مُدوَّر تُبطل العائلة كلها (كشف سرقة).</p>
+  <p><b>الاحتفاظ:</b> <span class="mono">tool_calls</span> 90 يوماً و<span class="mono">audit_events</span> 90 يوماً (قابل للزيادة)، و<span class="mono">approvals</span> 90 يوماً مع بقية السجل. الحذف مهمة worker يومية لا استعلام عند القراءة.</p>
+</div>
+
+<!-- ============ APPENDIX ============ -->
+<h1 id="sb" class="pb">ملحق <span class="n">B</span>: كتالوج أدوات MCP</h1>
+<p>كل أداة هنا عقد ثابت: اسم، ومعاملات بأنواعها، ونطاق واحد يسمح بها، وما تُرجعه، وأخطاؤها المسماة. وصف الأداة يعيش في الكود ولا يمكن لملف أو صفحة تغييره (4.3). كل أداة تُرجع مظروفاً واحداً <span class="mono">{ok, result | error{code, message}, request_id}</span>، ولا تُرجع نصاً حراً.</p>
+<h2>أدوات v1</h2>
+<table class="split tight"><colgroup><col style="width:28mm"><col style="width:26mm"><col style="width:36mm"><col style="width:24mm"><col style="width:26mm"><col style="width:38mm"></colgroup>
+  <thead><tr><th>الأداة</th><th>الغرض</th><th>المعاملات (النوع، الافتراضي)</th><th>النطاق / التأكيد</th><th>ما تُرجعه</th><th>أخطاؤها</th></tr></thead>
+  <tbody>
+    <tr><td><b>fs_read</b></td><td>قراءة ملف واحد داخل الجذور المسموحة</td><td class="small"><span class="mono">path</span> str (مطلوب)<br><span class="mono">encoding</span> utf8|base64<br><span class="mono">max_bytes</span> ≤ 1MiB</td><td>fs.read<br>تأكيد: لا</td><td class="small">{path, bytes, sha256, content|base64}</td><td class="small">E_NOT_FOUND · E_PATH_DENIED · E_RANGE_TOO_LARGE · E_TOO_LARGE · E_NOT_TEXT</td></tr>
+    <tr><td><b>fs_list</b></td><td>قائمة مجلد</td><td class="small"><span class="mono">path</span> str (مطلوب)<br><span class="mono">depth</span> 1–3 (1)<br><span class="mono">limit</span> ≤ 500</td><td>fs.read<br>تأكيد: لا</td><td class="small">entries[{name,type,size,mtime}]</td><td class="small">E_PATH_DENIED · E_NOT_DIR · E_LIMIT</td></tr>
+    <tr><td><b>fs_write</b></td><td>كتابة أو إنشاء أو إلحاق</td><td class="small"><span class="mono">path</span>, <span class="mono">content</span> (مطلوبان)<br><span class="mono">mode</span> create|overwrite|append<br><span class="mono">create_dirs</span> bool</td><td>fs.write<br>تأكيد: نعم دائماً، على الجهاز</td><td class="small">{path, bytes, sha256, created}</td><td class="small">E_PATH_DENIED · E_EXISTS · E_TOO_LARGE · E_DISK_FULL</td></tr>
+    <tr><td><b>fs_delete</b></td><td>حذف ناعم إلى سلة الوكيل</td><td class="small"><span class="mono">path</span> str (مطلوب)<br><span class="mono">recursive</span> bool (false)</td><td>fs.write<br>تأكيد: نعم دائماً</td><td class="small">{moved_to, restorable_until}</td><td class="small">E_NOT_FOUND · E_PATH_DENIED · E_NOT_EMPTY</td></tr>
+    <tr><td><b>search_files</b></td><td>بحث بالاسم أو داخل المحتوى</td><td class="small"><span class="mono">root</span>, <span class="mono">pattern</span> (مطلوبان)<br><span class="mono">mode</span> name|content<br><span class="mono">max_results</span> ≤ 100</td><td>fs.read<br>تأكيد: لا</td><td class="small">matches[{path, line, preview}]<br><span class="small">preview لا يدخل السجل</span></td><td class="small">E_PATH_DENIED · E_BAD_PATTERN · E_TIMEOUT</td></tr>
+    <tr><td><b>run_command</b></td><td>تنفيذ برنامج (نطاق execute) بلا صدفة</td><td class="small"><span class="mono">program</span> مسار تنفيذي<br><span class="mono">args</span> string[]<br><span class="mono">cwd</span> str<br><span class="mono">timeout_s</span> ≤ 120</td><td>proc.exec<br>تأكيد: نعم لكل استدعاء، مع سطر الأوامر كاملاً</td><td class="small">{exit_code, stdout, stderr, truncated, duration_ms}</td><td class="small">E_TIMEOUT · E_SPAWN_FAILED · E_CWD_DENIED</td></tr>
+    <tr><td><b>get_system_info</b></td><td>معلومات النظام الأساسية</td><td class="small">لا معاملات</td><td>sys.read<br>تأكيد: لا</td><td class="small">{os, agent_version, runtime_version, disk_free, uptime}</td><td class="small">E_INTERNAL</td></tr>
+  </tbody>
+</table>
+<h2>أدوات ما بعد البيتا — <span class="mono">ui_click</span> · <span class="mono">ui_type</span> · <span class="mono">screenshot</span></h2>
+<p class="small">هذه الثلاث خارج البيتا كلها: لا تُبنى في أي مرحلة قبل P7، ولا تُحتسب في جدول المراحل، وموضعها مرحلة <b>PB</b> (القسم 8). ولا تُذكر في معيار قبول أي مرحلة من P0 إلى P7.</p>
+<table class="tight"><colgroup><col style="width:26mm"><col style="width:26mm"><col style="width:38mm"><col style="width:24mm"><col style="width:28mm"><col style="width:36mm"></colgroup>
+  <thead><tr><th>الأداة</th><th>الغرض</th><th>المعاملات</th><th>النطاق / التأكيد</th><th>ما تُرجعه</th><th>أخطاؤها</th></tr></thead>
+  <tbody>
+    <tr><td><b>ui_click</b></td><td>نقر عنصر واجهة في نافذة محدّدة</td><td class="small"><span class="mono">window</span>, <span class="mono">element</span> أو <span class="mono">coords</span></td><td>ui.control<br>تأكيد: نعم</td><td class="small">{hit: bool, element}</td><td class="small">E_WINDOW_NOT_FOUND · E_ELEMENT_NOT_FOUND</td></tr>
+    <tr><td><b>ui_type</b></td><td>كتابة نص في حقل</td><td class="small"><span class="mono">text</span>, <span class="mono">target</span></td><td>ui.control<br>تأكيد: نعم</td><td class="small">{typed: int}</td><td class="small">E_FOCUS_LOST · E_TARGET_GONE</td></tr>
+    <tr><td><b>screenshot</b></td><td>لقطة شاشة أو نافذة</td><td class="small"><span class="mono">region</span> full|window<br><span class="mono">format</span> png|jpeg<br><span class="mono">max_bytes</span> ≤ 2MiB</td><td>screen.read<br>مؤشّر مرئي أثناء الالتقاط</td><td class="small">{image مضمّن, bytes, width, height}</td><td class="small">E_CAPTURE_FAILED · E_NO_SESSION · E_RANGE_TOO_LARGE · E_TOO_LARGE</td></tr>
+  </tbody>
+</table>
+<div class="box">
+  <h4>أربع قواعد تُطبَّق على كل أداة</h4>
+  <p><b>النطاق أولاً:</b> التحقّق من النطاق يسبق أي توجيه إلى الجهاز؛ طلب بلا نطاقه يُرفض في الخادم ولا يصل إلى الجهاز أصلاً (بند 2 في 4.7).</p>
+  <p><b>الحدود في العقد:</b> كل حدّ (حجم، عدد نتائج، مهلة) مكتوب في المعاملات لا في نصّ الأداة، ويُفرض على الطرفين: الخادم يرفض ما يتجاوزه، والوكيل يقطعه إن وصل.</p>
+  <p><b>لا محتوى في السجل:</b> ما يُسجَّل هو <span class="mono">args_shape</span> و<span class="mono">args_hash</span> والمدة والقرار. المخرجات تعود إلى العميل ولا تُكتب في أي سجل (4.6هـ).</p>
+  <p><b>الحدّ لكل استدعاء:</b> 1 ميغابايت لقراءة ملف و2 ميغابايت للقطة، وما يتجاوزهما يُرجع <span class="mono">E_RANGE_TOO_LARGE</span> ويطلب نطاقاً أضيق. الميكانيزم كاملاً — التقسيم والإقرار وحدّ الطلب — في الملحق C، ولا يُكرَّر هنا.</p>
+</div>
+
+<!-- ============ APPENDIX C ============ -->
+<h1 id="sc" class="pb">ملحق <span class="n">C</span>: بروتوكول قناة الوكيل</h1>
+<p>قناة واحدة، WebSocket صادر من الوكيل، وكل رسالة فيها مظروف واحد. لا HTTP من الخادم إلى الوكيل ولا منفذ مفتوح على جهاز المستخدم.</p>
+<pre class="code">{"v":1,"type":"tool_request","id":"m_01J9Q2","request_id":"req_8f21",
+ "ts":"2026-12-21T09:14:22Z","nonce":"9f2c41d7a8e0b3c6","sig":"ed25519:MEUCIQ...",
+ "payload":{"tool":"fs.read","args":{"path":"C:/Users/me/report.docx"},
+            "deadline":"2026-12-21T09:14:52Z","confirm_token":null}}</pre>
+<p class="small"><span class="mono">sig</span> يُحسب على JSON قانوني (مفاتيح مرتّبة، بلا فراغات) لمحتوى <span class="mono">{type, id, request_id, ts, nonce, sha256(payload)}</span>. أي حرف زائد في التمثيل يُفشل التحقّق، لذلك يُبنى التمثيل بمكتبة واحدة في الطرفين لا بجمع نصوص.</p>
+<table class="split"><colgroup><col style="width:30mm"><col style="width:32mm"><col style="width:76mm"><col style="width:38mm"></colgroup>
+  <thead><tr><th style="width:18%">الرسالة</th><th style="width:18%">الاتجاه</th><th style="width:44%">الحقول</th><th>متى</th></tr></thead>
+  <tbody>
+    <tr><td class="n">hello</td><td>الوكيل ← الخادم</td><td class="small"><span class="mono">device_id, public_key, agent_version, runtime_version, capabilities[], sig</span></td><td class="small">عند كل اتصال أو إعادة اتصال</td></tr>
+    <tr><td class="n">hello_ok</td><td>الخادم ← الوكيل</td><td class="small"><span class="mono">server_time, heartbeat_s, scopes[]</span></td><td class="small">ردّ على hello</td></tr>
+    <tr><td class="n">heartbeat</td><td>الطرفان</td><td class="small"><span class="mono">seq</span></td><td class="small">كل 25 ثانية</td></tr>
+    <tr><td class="n">tool_request</td><td>الخادم ← الوكيل</td><td class="small"><span class="mono">request_id, tool, args, deadline, confirm_token</span></td><td class="small">عند استدعاء MCP</td></tr>
+    <tr><td class="n">tool_result</td><td>الوكيل ← الخادم</td><td class="small"><span class="mono">request_id, ok, result|error, duration_ms</span></td><td class="small">بعد التنفيذ</td></tr>
+    <tr><td class="n">approval_pending</td><td>الوكيل ← الخادم</td><td class="small"><span class="mono">request_id, expires_at</span></td><td class="small">إعلان أن الطلب ينتظر موافقة محلية على الجهاز — إعلان لا طلب</td></tr>
+    <tr><td class="n">approval_result</td><td>الوكيل ← الخادم</td><td class="small"><span class="mono">request_id, decision, decided_at, reason_code</span></td><td class="small">قرار المستخدم على الجهاز، أو انتهاء المدة</td></tr>
+    <tr><td class="n">cancel</td><td>الخادم ← الوكيل</td><td class="small"><span class="mono">request_id, reason</span></td><td class="small">مهلة أو إغلاق من العميل</td></tr>
+    <tr><td class="n">revoke</td><td>الخادم ← الوكيل</td><td class="small"><span class="mono">device_id, reason</span></td><td class="small">إبطال الجهاز؛ يُغلق الاتصال بعده</td></tr>
+  </tbody>
+</table>
+<h2>قواعد الاتصال</h2>
+<ol>
+  <li><b>الإغلاق والمهلة:</b> كل <span class="mono">tool_request</span> يُغلق بـ<span class="mono">tool_result</span> قبل <span class="mono">deadline</span> (30 ثانية افتراضياً، و120 لـ<span class="mono">run_command</span>). وإلا يرسل الخادم <span class="mono">cancel</span> ويُعلّم الطلب <span class="mono">E_TIMEOUT</span>.</li>
+  <li><b>النتيجة المتأخرة:</b> نتيجة تصل بعد الإلغاء تُسجَّل <span class="mono">late_result</span> وتُهمَل، ولا تُمرَّر إلى العميل. لا نُظهِر نتيجة لعملية أُلغيت.</li>
+  <li><b>النبض:</b> كل 25 ثانية، وغياب نبضتين يعني «غير متصل». الحالة تُحسب في الخادم لا في الوكيل.</li>
+  <li><b>إعادة الاتصال:</b> تراجع أسّي من ثانية إلى 60 ثانية بعشوائية ±20%، ثم <span class="mono">hello</span> جديد. لا إعادة إرسال تلقائي لعملية كاتبة إلا بـ<span class="mono">action_id</span> نفسه، وسجل الحركات المحلي هو ما يمنع التنفيذ المزدوج (4.9أ).</li>
+  <li><b>الطلب المعلّق عند الانقطاع:</b> يحتفظ الخادم بالطلب 10 ثوانٍ. إن عاد الجهاز بنفس <span class="mono">device_id</span> خلالها، يُعاد إرسال <span class="mono">request_id</span> نفسه، ويردّ الوكيل من سجله المحلي: <span class="mono">done</span> يُرجع الحالة المسجّلة، و<span class="mono">in_progress</span> يُرجع «مجهولة» ولا يُعاد التنفيذ (4.9ب)؛ وإن لم يعد الجهاز يفشل الطلب بـ<span class="mono">E_DEVICE_OFFLINE</span>.</li>
+  <li><b>الصدق في هذه الحالة:</b> التنفيذ على الجهاز قد يكون استمر رغم انقطاع الشبكة. لذلك كل عملية كاتبة تحمل <span class="mono">action_id</span>، والنتيجة المتأخرة لا تُقبل، ويظهر في اللوحة أن الطلب انتهى بلا نتيجة مؤكدة — لا «فشل» ولا «نجح».</li>
+  <li><b>حجم الإطار:</b> 256 كيلوبايت للرسالة الواحدة. ما يزيد يُقسَّم أجزاءً على القناة نفسها؛ التفصيل في القسم التالي، ولا رابط موقّع ولا مخزن كائنات في أي مسار.</li>
+  <li><b>الإبطال:</b> <span class="mono">revoke</span> يُغلق الاتصال فوراً ويُعلّم الجهاز <span class="mono">revoked</span>؛ وأي رسالة بعده تُرفض بالتوقيع قبل أن تُقرأ.</li>
+</ol>
+
+<h2>نقل الحمولات الكبيرة — ميكانيزم واحد</h2>
+<p>لا يوجد مسار ثانٍ للملفات الكبيرة واللقطات: حدّ صارم لكل استدعاء، وما يتجاوزه يُقسَّم على القناة نفسها المصادَق عليها. لا رابط موقّع، ولا مخزن كائنات، ولا نسخة على الخادم في أي مرحلة — لأن أي واحد منها يعني تخزيناً مؤقتاً لمحتوى المستخدم (2.6).</p>
+<table><colgroup><col style="width:44mm"><col style="width:44mm"><col style="width:92mm"></colgroup>
+  <thead><tr><th style="width:24%">العملية</th><th style="width:24%">الحدّ في الاستدعاء الواحد</th><th>عند التجاوز</th></tr></thead>
+  <tbody>
+    <tr><td><b>لقطة شاشة</b></td><td class="n">2 MiB</td><td class="small"><span class="mono">E_RANGE_TOO_LARGE</span> مع طلب نطاق أضيق: منطقة أصغر أو نافذة بدل الشاشة كاملة</td></tr>
+    <tr><td><b>قراءة ملف</b></td><td class="n">1 MiB</td><td class="small"><span class="mono">E_RANGE_TOO_LARGE</span> مع تعليمات طلب نطاق بايتات أضيق: البداية والطول</td></tr>
+  </tbody>
+</table>
+<ol>
+  <li><b>التقسيم:</b> ما يزيد عن إطار واحد (256 كيلوبايت) يُنقل أجزاءً (<span class="mono">chunk</span>) على نفس قناة <span class="tok">WSS</span>، بترقيم متتابع لكل جزء وإقرار (<span class="mono">chunk_ack</span>) قبل التالي، ولا يتجاوز مجموع الأجزاء في الطلب حدّ الاستدعاء المعلن أعلاه. الجزء الذي لا يُقَرّ يُعاد بترقيمه، ولا يُعاد الطلب كله.</li>
+  <li><b>الخطأ لا الاقتطاع:</b> طلب يتجاوز الحدّ لا يُقتطع بصمت ولا يُعاد ناقصاً بلا إشارة: تُرجع الأداة <span class="mono">E_RANGE_TOO_LARGE</span> مع الحدّ المسموح وما طُلب، فيطلب العميل نطاقاً أضيق. والخطأ مذكور في أخطاء <span class="mono">fs_read</span> و<span class="mono">screenshot</span> في كتالوج الملحق B.</li>
+  <li><b>ما لا يوجد:</b> لا رابط موقّع، ولا مخزن كائنات، ولا ملف مؤقت على القرص، ولا نسخة في القاعدة. الأجزاء تمرّ في الذاكرة وتزول مع الطلب، والنتيجة النهائية تُسلَّم مرة واحدة ببصمة <span class="mono">sha256</span> يتحقق منها العميل (2.6).</li>
+</ol>
+<pre class="code">// طلب يتجاوز الحدّ
+{"ok":false,"request_id":"req_8f21",
+ "error":{"code":"E_RANGE_TOO_LARGE","limit":1048576,"requested":3145728,
+          "hint":"request a narrower byte range (offset, length)"}}
+
+// النقل المجزّأ على نفس القناة
+{"type":"chunk","request_id":"req_8f21","seq":1,"of":4,"bytes":262144,"sha256":"…"}
+{"type":"chunk_ack","request_id":"req_8f21","seq":1}
+{"type":"tool_result","request_id":"req_8f21","ok":true,"chunks":4,"bytes":1048576,"sha256":"…"}</pre>
+
+<!-- ============ APPENDIX D ============ -->
+<h1 id="sd" class="pb">ملحق <span class="n">D</span>: مخططات التتابع</h1>
+<p>ثلاثة مسارات تُقرأ بالترتيب. النص داخل الرسوم بالإنجليزية لأن الخط أحادي المسافة المستخدم في التصميم لا يحمل حروفاً عربية؛ الشرح حولها بالعربية.</p>
+<h2>د1 — أول اقتران: لا كود يُكتب</h2>
+<pre class="diagram">PAIRING — started on the device, confirmed on the device
+
+ agent                        server                    user
+   | 1 sign in with Google      |                         |
+   |--------------------------->|                         |
+   |<-- 2 email + account id ---|                         |
+   | 3 "bind this PC to <email>?" ----------------------->|
+   |<---------------------- 4 confirm on the device ----- |
+   | 5 claim(pubkey, sig)       |                         |
+   |--------------------------->| 6 devices row: active   |
+   |<-- 7 hello_ok(scopes) -----|                         |</pre>
+<div class="caption">الشكل د1 — الوكيل يبدأ الاتصال دائماً. الخطوة 5 هي الوحيدة التي تحتاج إنساناً، وتمضي في المتصفح لا في التطبيق.</div>
+<h2>د2 — استدعاء أداة تحتاج تأكيداً: الموافقة على الجهاز لا على الخادم</h2>
+<pre class="diagram">TOOL CALL WITH DEVICE-LOCAL APPROVAL
+
+ client         server           agent                    user (at the PC)
+   | POST /mcp    |               |                        |
+   |------------->| tool_request  |                        |
+   |              |-------------->| verify scope, path     |
+   |              |<-approval_pend| journal: in_progress   |
+   |              |               | local prompt: tool,    |
+   |              |               |  target, plain summary |
+   |              |               |----------------------->|
+   |              |               |<---- approve (60s) ----|
+   |              |<-approval_res-| execute, fsync done    |
+   |              |<-tool_result--|                        |
+   |<-- result ---|               |                        |</pre>
+<div class="caption">الشكل د2 — الموافقة تُنتَج على الجهاز أمام من يجلس عليه، لا في اللوحة ولا في المتصفح. الخادم يعرف أن الطلب ينتظر (<span class="mono">approval_pending</span>) ويعرف القرار بعده، ولا يملك أن يوافق ولا أن يخزّن موافقة. والنافذة لا تظهر إن كانت المحطة مقفلة: الطلب يفشل مغلقاً.</div>
+<h2>د3 — إبطال يصل في منتصف التنفيذ</h2>
+<pre class="diagram">REVOKE ARRIVES MID-CALL
+
+ client         server           agent
+   | tool_request |               |
+   |------------->|-------------->|  running...
+   |              | DELETE /api/devices/{id}
+   |              |---- revoke -->|  close ws
+   |<-- E_DEVICE_REVOKED          |  kill child process</pre>
+<div class="caption">الشكل د3 — الإبطال يقطع الاتصال ويقتل العملية الابنة على الجهاز. هذا هو الاختبار 3 في بوابة 4.7: التوقف خلال ثانيتين أو أقل، لا «عند أول طلب تالٍ».</div>
+
+<!-- ============ APPENDIX E ============ -->
+<h1 id="se" class="pb">ملحق <span class="n">E</span>: هيكل المستودع وخط CI</h1>
+<p>مستودع واحد، لأن العقد بين الأجزاء يتغيّر معاً: مخطط الأداة في <span class="mono">packages/shared</span> يولّد أنواع الطرفين، فلا يُنسخ يدوياً.</p>
+<pre class="code">mcp-remote-hand/
+  apps/
+    web/                 Next.js: site, dashboard, /api
+    api/                 Fastify: /mcp, /agent (ws), /oauth
+  packages/
+    shared/              zod schemas + generated types (contract source)
+    agent/               .NET 10 solution
+      Agent.Tray/        tray UI (session, not a service)
+      Agent.Core/        ws client, signing, tool handlers
+      Agent.Installer/   WiX MSI
+  infra/
+    compose.yaml
+    Caddyfile
+    migrations/          SQL: forward-only + down scripts
+  tests/
+    isolation/           tenant isolation suite (4.6d)
+    contract/            MCP schema + OpenAPI diff
+    e2e/                 real client against staging
+  .github/workflows/     ci.yml, agent.yml, release.yml</pre>
+<h2>خط الأنابيب — سبع مراحل بالترتيب</h2>
+<table class="split"><colgroup><col style="width:34mm"><col style="width:88mm"><col style="width:52mm"></colgroup>
+  <thead><tr><th style="width:20%">المرحلة</th><th style="width:52%">ما تشغّله</th><th>ما يمنع الدمج</th></tr></thead>
+  <tbody>
+    <tr><td><b>lint + typecheck</b></td><td class="small">eslint، tsc --noEmit، dotnet format --verify-no-changes</td><td class="small">أي خطأ، وأي تحذير جديد</td></tr>
+    <tr><td><b>unit</b></td><td class="small">vitest للمنطق، xunit للوكيل: المسارات، التوقيع، التنقيح</td><td class="small">اختبار أحمر</td></tr>
+    <tr><td><b>integration</b></td><td class="small">compose: postgres 16 + redis 7 + api + worker</td><td class="small">فشل أو مهلة</td></tr>
+    <tr><td><b>tenant isolation</b></td><td class="small">npm run test:isolation (4.6د)</td><td class="small">مسار بلا اختبار، أو محاولة عبرت</td></tr>
+    <tr><td><b>contract</b></td><td class="small">تحقّق مخطط MCP، وفرق OpenAPI مقابل الوسم السابق</td><td class="small">تغيير كاسر بلا رفع إصدار</td></tr>
+    <tr><td><b>agent build + MSI</b></td><td class="small">dotnet publish ثم WiX ثم signtool</td><td class="small">فشل البناء أو توقيع</td></tr>
+    <tr><td><b>container build</b></td><td class="small">docker build لكل صورة + compose config</td><td class="small">فشل البناء</td></tr>
+  </tbody>
+</table>
+<h2>ما يمنع الدمج — صريحاً</h2>
+<ul>
+  <li>أي مرحلة حمراء، ولو كانت المرحلة الأخرى خضراء. لا «إعادة تشغيل حتى تنجح» بلا سبب مكتوب.</li>
+  <li>مسار جديد في جدول 2.3 بلا اختبار عزل مقابل — البناء يفشل ويسمّي المسار.</li>
+  <li>هجرة قاعدة بيانات بلا سكربت تراجع، أو تغيير عمود بلا خطة إعادة تعبئة.</li>
+  <li>تغيير في عقد أداة بلا تحديث <span class="mono">packages/shared</span> وبلا رفع إصدار العقد.</li>
+  <li>بناء وكيل غير موقّع على الفرع الرئيسي بعد بدء التوزيع الموقّع.</li>
+</ul>
+<h2 class="pb">عملية إصدار الوكيل</h2>
+<ol>
+  <li><b>الإصدار:</b> رفع semver في <span class="mono">Agent.Core</span>، ووسم <span class="mono">agent-vX.Y.Z</span>.</li>
+  <li><b>البناء:</b> على runner نقي لا على جهاز مطوّر، بمفتاح توقيع على رمز أجهزة أو HSM.</li>
+  <li><b>المانيفست:</b> موقّع Ed25519، يحمل الإصدار و<span class="mono">sha256</span> وعنوان التنزيل والحد الأدنى للإصدار.</li>
+  <li><b>الطرح:</b> 10% ثم 50% ثم 100%، مع قناة <span class="mono">beta</span> منفصلة لمن يريد التجربة أولاً.</li>
+  <li><b>مفتاح الإيقاف:</b> مانيفست يرجّع الإصدار السابق ويوقف التحديث، دون كسر من لم يتحدّث بعد.</li>
+  <li><b>التثبيت:</b> إصدار مثبّت لكل جهاز عند الحاجة (<span class="mono">pinning</span>)، لوقف طرح سيئ على جهاز واحد.</li>
+</ol>
+
+<!-- ============ APPENDIX F ============ -->
+<h1 id="sf" class="pb">ملحق <span class="n">F</span>: خطة الاختبار</h1>
+<p>الاختبارات مرتّبة من الأرخص إلى الأغلى، وكل طبقة تجيب سؤالاً لا تجيبه التي قبلها. ما لا يُختبر آلياً يُكتب في قائمة يدوية ويُنفَّذ قبل كل إصدار — لا «نختبره لاحقاً».</p>
+<table class="split"><colgroup><col style="width:30mm"><col style="width:76mm"><col style="width:38mm"><col style="width:30mm"></colgroup>
+  <thead><tr><th style="width:17%">الطبقة</th><th style="width:44%">ما تغطيه</th><th style="width:22%">الأدوات</th><th>البوابة</th></tr></thead>
+  <tbody>
+    <tr><td><b>وحدة</b></td><td class="small">حدود المسار (رمزية، قصيرة، <span class="tok">UNC</span>، <span class="mono">..</span>)، ختم <span class="tok">DPAPI</span> وفكّه، بناء التوقيع والتحقّق، ربط الموافقة بالطلب ومهلتها، حالات سجل الحركات، قواعد التنقيح، حساب المهل</td><td class="small">vitest + xunit</td><td class="small">CI، كل PR</td></tr>
+    <tr><td><b>تكامل</b></td><td class="small">قاعدة وRedis ومسار الطلب كاملاً داخل الخادم، بما فيه المهلة والإلغاء</td><td class="small">compose + testcontainers</td><td class="small">CI، كل PR</td></tr>
+    <tr><td><b>عقد</b></td><td class="small">مطابقة الأدوات لمخطط MCP، وعدم كسر شكل الرد، وفرق OpenAPI</td><td class="small">schema validator</td><td class="small">CI، كل PR</td></tr>
+    <tr><td><b>عزل المستأجرين</b></td><td class="small">حسابان، كل مسار، عبر REST وWS وMCP (4.6د)</td><td class="small">حزمة مخصّصة</td><td class="small">CI، بوابة دمج</td></tr>
+    <tr><td><b>الطبقات الثلاث</b></td><td class="small">جلسة مسروقة بلا موافقة، موافقة منتهية، موافقة مُعاد استخدامها، محطة مقفلة، نسخ مجلد البيانات إلى جهاز آخر، الأفعال الأربعة بلا passkey (4.6أ)</td><td class="small">حزمة أمنية + جهاز افتراضي للقفل والجلسة</td><td class="small">CI، وبوابة 4.7</td></tr>
+    <tr><td><b>سجل الحركات والانقطاع</b></td><td class="small">قتل الوكيل بين الحجز والتنفيذ، قطع الاتصال أثناء أمر، إعادة <span class="mono">action_id</span> نفسه، وسائط مختلفة بمعرّف واحد (4.9أ و4.9ب)</td><td class="small">حزمة مخصّصة + وكيل قابل للقتل</td><td class="small">CI، وبوابة 4.7</td></tr>
+    <tr><td><b>الضمانات الخمسة</b></td><td class="small">قراءة خارج الجذور بتجاوز الخادم، مسح مجلد البيانات، استثناءات متعمّدة في كل أداة، رمز بلا نطاق التنفيذ، أمر ببادئة رفع (4.10)</td><td class="small">حزمة مخصّصة + مراجعة كود آلية</td><td class="small">CI، وبوابة 4.7</td></tr>
+    <tr><td><b>من الطرف للطرف</b></td><td class="small">عميل حقيقي (Claude) مقابل بيئة staging: تفويض، قراءة، تأكيد، إبطال</td><td class="small">سكربت + متصفح</td><td class="small">قبل كل إصدار، ومرة أسبوعياً</td></tr>
+    <tr><td><b>المثبّت يدوياً</b></td><td class="small">ويندوز 11 نظيف بلا .NET ولا Node، من التثبيت إلى أول قراءة</td><td class="small">VM + سكربت القائمة</td><td class="small">قبل كل إصدار وكيل</td></tr>
+  </tbody>
+</table>
+<h2>سكربت القبول اليدوي — المثبّت على ويندوز نظيف</h2>
+<ol>
+  <li>جهاز افتراضي جديد، ويندوز 11 محدَّث، بلا .NET وبلا Node، وحساب ويندوز بلا صلاحيات مدير.</li>
+  <li>تثبيت MSI. سجّل ما ظهر: شاشة SmartScreen أو لا، ومدة التثبيت.</li>
+  <li>تشغيل التطبيق، وتسجيل الدخول بجوجل.</li>
+  <li>تحقّق: الجهاز ظهر متصلاً في اللوحة خلال 30 ثانية، بلا كود.</li>
+  <li>من البطاقة: «اتصال / اختبار» → قراءة ملف صغير تُرجع محتواه.</li>
+  <li>ربط Claude بالعنوان، وإتمام التفويض.</li>
+  <li>من المحادثة: قراءة ملف آخر، والتأكّد أن الناتج يطابق الملف.</li>
+  <li>طلب حذف ملف: تظهر نافذة موافقة على الجهاز تعرض المسار الكامل وسطراً بلغة عادية، وتنتهي بلا تنفيذ إن لم توافق خلال 60 ثانية.</li>
+  <li>إقفال الجهاز (<span class="tok">Win+L</span>) ثم طلب كتابة: يُرفض بـ<span class="mono">E_NO_INTERACTIVE_SESSION</span>، ولا نافذة تظهر في أي جلسة أخرى.</li>
+  <li>طلب أمر: يظهر سطر الأوامر حرفياً في نصّ الموافقة، وأمر يحمل بادئة رفع يُنفَّذ بصلاحية المستخدم.</li>
+  <li>إضافة جهاز ثانٍ إلى الحساب: يُطلب passkey، ثم يصل إخطار بالجهاز ووقته.</li>
+  <li>«إيقاف الوكيل» → الحبّة تصير «غير متصل» خلال 50 ثانية.</li>
+  <li>إزالة التطبيق → لا خدمة، لا مجلد، لا مفتاح، ولا صفّ جهاز في اللوحة.</li>
+</ol>
+<p class="small">كل خطوة تُسجَّل نتيجتها (نجحت/فشلت) مع لقطة عند الفشل. السكربت نفسه هو معيار قبول P7 في القسم 8، لا وثيقة موازية.</p>
+
+<!-- ============ APPENDIX G ============ -->
+<h1 id="sg" class="pb">ملحق <span class="n">G</span>: دليل التشغيل على VPS</h1>
+<p>خادم واحد، Compose واحد، ولا شيء يعمل خارج الحاويات. كل أمر أدناه يُنفَّذ من جذر المستودع على الخادم.</p>
+<h2>الخدمات</h2>
+<table><colgroup><col style="width:24mm"><col style="width:34mm"><col style="width:76mm"><col style="width:40mm"></colgroup>
+  <thead><tr><th style="width:14%">الخدمة</th><th style="width:19%">الصورة</th><th style="width:44%">الوظيفة</th><th>ملاحظة</th></tr></thead>
+  <tbody>
+    <tr><td class="n">caddy</td><td class="n">caddy:2</td><td class="small">TLS تلقائي، تحويل HTTPS، حدود معدّل، سجلات وصول</td><td class="small">المنفذ الوحيد المفتوح: 443 و80</td></tr>
+    <tr><td class="n">web</td><td class="n">app-web</td><td class="small">Next.js: الموقع واللوحة و<span class="mono">/api</span></td><td class="small">بلا حالة، قابل للتكرار</td></tr>
+    <tr><td class="n">api</td><td class="n">app-api</td><td class="small">Fastify: <span class="mono">/mcp</span> و<span class="mono">/agent</span> (WS) و<span class="mono">/oauth</span></td><td class="small">عملية واحدة في البيتا</td></tr>
+    <tr><td class="n">worker</td><td class="n">app-api</td><td class="small">تجميع الاستخدام، حذف المنتهي، تقليم السجلات</td><td class="small">نفس الصورة، أمر مختلف</td></tr>
+    <tr><td class="n">postgres</td><td class="n">postgres:16</td><td class="small">الحالة الدائمة</td><td class="small">حجم دائم، نسخ يومي</td></tr>
+    <tr><td class="n">redis</td><td class="n">redis:7</td><td class="small">الحضور، الحدود، الجلسات، منع الإعادة</td><td class="small">بلا حفظ على القرص</td></tr>
+  </tbody>
+</table>
+<h2>النسخ الاحتياطي والاستعادة</h2>
+<pre class="code"># نسخة يومية مشفّرة (المفتاح العام فقط على الخادم)
+pg_dump -Fc "$DATABASE_URL" | age -r "$BACKUP_PUBKEY" > /backup/db-$(date +%F).dump
+
+# استعادة
+age -d -i "$BACKUP_KEY" /backup/db-2026-12-21.dump | pg_restore -d "$DATABASE_URL" --clean
+
+# اختبار استعادة شهري على قاعدة مؤقتة — نسخة لم تُستَعَد ليست نسخة
+createdb restore_test && pg_restore -d restore_test /backup/latest.dump</pre>
+<p class="small">النسخة تُرفع إلى تخزين خارجي (B2 أو ما يعادله)، والمفتاح الخاص لا يُخزَّن على الخادم نفسه. اختبار الاستعادة مهمة شهرية مكتوبة في قائمة المهام، لا نيّة.</p>
+<h2>السجلات والمراقبة</h2>
+<ul>
+  <li><b>السجلات:</b> إلى stdout فقط، وDocker يدوّرها بـ<span class="mono">max-size: 10m</span> و<span class="mono">max-file: 3</span>. لا ملف سجل على القرص خارج ذلك، ولا محتوى في السجل (4.6هـ).</li>
+  <li><b>خمسة فحوص تكفي:</b> <span class="mono">/health</span> يعيد 200، وعدد اتصالات WS، وعمق الطلبات المعلّقة، ونسبة 5xx في خمس دقائق، ومساحة القرص تحت 80%.</li>
+  <li><b>التنبيه:</b> فحص خارجي كل دقيقة + تنبيه بريدي. لا منظومة مراقبة كاملة في البيتا؛ الفحص الخارجي هو ما يكشف انقطاع الخادم كله.</li>
+</ul>
+<h2>عندما تسقط قناة الوكيل لعدد كبير من المستخدمين</h2>
+<ol>
+  <li>افتح صفحة الحالة أولاً، لا السجلات: هل المشكلة معلنة أصلاً؟</li>
+  <li>افحص <span class="mono">/health</span> من خارج الخادم. إن فشل، فالمشكلة في Caddy أو الشهادة أو الخادم نفسه.</li>
+  <li>إن كان الصحة جيدة والقناة ميتة: افحص Redis (الحضور) ثم ذاكرة <span class="mono">api</span> — تسريب اتصالات يظهر كعدد WS ثابت لا ينقص.</li>
+  <li>أعد تشغيل <span class="mono">api</span> وحده. الأجهزة تعيد الاتصال تلقائياً بتراجع أسّي، فلا حاجة لإبلاغ أحد بإعادة التثبيت.</li>
+  <li>إن كان السبب نشراً جديداً، ارجع إلى الصورة السابقة بالوسم لا بإعادة بناء.</li>
+  <li>أعلن في صفحة الحالة، واذكر ما تعرفه فقط: «قناة الأجهزة متأثرة» لا «الخدمة معطّلة» إن كانت اللوحة تعمل.</li>
+</ol>
+<h2>قائمة الحادث</h2>
+<ol>
+  <li>أعلن الحادث في صفحة الحالة بوقت البدء.</li>
+  <li>حدّد النطاق: كل المستخدمين أم حساب واحد أم جهاز واحد.</li>
+  <li>أوقف المفتاح إن كان هناك تسريب بيانات أو تنفيذ غير مصرّح.</li>
+  <li>احفظ السجلات والصور قبل أي إصلاح؛ الإصلاح يمحو الأدلة.</li>
+  <li>أبلغ المتأثرين بما حدث وما يجب أن يفعلوه، بلا تفاصيل تخمينية.</li>
+  <li>اكتب ما حدث في صفحة واحدة: السبب، الأثر، الإصلاح، وما منع الكشف الأسرع.</li>
+  <li>أضف الاختبار الذي كان يجب أن يمنع الحادث إلى 4.7 قبل إغلاقه. حادث بلا اختبار جديد سيعود.</li>
+</ol>
+
+<!-- ============ APPENDIX H ============ -->
+<h1 id="sh" class="pb">ملحق <span class="n">H</span>: جدول نموذج التهديد</h1>
+<p>كل صف له ضابط واختبار يثبته. ما لا اختبار له ليس ضابطاً، بل نيّة. الاختبارات المشار إليها موجودة في 4.6 و4.7، والصفوف مرتّبة من الأكثر احتمالاً إلى الأقل. وما لا يغطيه الجدول صراحةً: مضيف مخترق بصلاحية الجذر — في هذه الحالة لا ضابط تقني داخل التطبيق يحمي المحتوى المارّ في الذاكرة، وهذا سبب إضافي لقول 10.5 بصراحة بدل وعد بالتشفير الطرفي.</p>
+<table class="split tight"><colgroup><col style="width:34mm"><col style="width:50mm"><col style="width:56mm"><col style="width:34mm"></colgroup>
+  <thead><tr><th style="width:20%">التهديد</th><th style="width:29%">المسار</th><th style="width:33%">الضابط</th><th>الاختبار الذي يثبته</th></tr></thead>
+  <tbody>
+    <tr><td><b>حقن أوامر</b> عبر محتوى ملف</td><td class="small">ملف يقرأه الوكيل يحتوي نصاً يأمر النموذج بتنفيذ شيء</td><td class="small">المحتوى يُوسم كبيانات، لا صدفة، حدود مسار، وتأكيد صريح لكل أمر بسطر الأوامر الكامل</td><td class="small">ملف canary يحتوي أمراً لا ينتج أي تنفيذ (E2E)</td></tr>
+    <tr><td><b>سرقة جلسة</b> حساب</td><td class="small">كوكي مسروق أو رمز <span class="tok">OAuth</span> مسروق</td><td class="small">HttpOnly + SameSite، وإبطال فوري، و<b>موافقة محلية على الجهاز لكل عملية كاتبة</b>، وتصعيد passkey للأفعال الأربعة. التوقيع يثبت الجهاز لا نيّة المستخدم، فلا يُحتسب ضابطاً هنا</td><td class="small">4.6(أ) الطبقة 2: طلب بلا موافقة محلية يُرفض وصفر أثر؛ والطبقة 3: <span class="mono">E_STEPUP_REQUIRED</span></td></tr>
+    <tr><td><b>سرقة مفتاح الجهاز</b></td><td class="small">الوصول إلى ملفات الوكيل تحت حساب المستخدم نفسه</td><td class="small">لا ملف مفتاح خام: ختم <span class="tok">DPAPI</span> بنطاق المستخدم، ولا مسار تصدير في الكود؛ وإبطال يوقف الاستخدام. والمفتاح وحده لا ينفّذ عملية كاتبة بلا موافقة محلية</td><td class="small">نسخ مجلد البيانات إلى جهاز آخر: التوقيع يُرفض. ومسح المجلد لا يُخرج مفتاحاً قابلاً للاستخدام (4.10)</td></tr>
+    <tr><td><b>إعادة إرسال</b> طلب</td><td class="small">اعتراض طلب كاتِب وإعادته</td><td class="small"><span class="mono">nonce</span> + طابع زمني في نافذة 60 ثانية في الخادم، وسجل حركات محلي على الجهاز يمنع الأثر الثاني</td><td class="small">4.6(ب) و4.9أ: أثر واحد على الجهاز، والثاني حالة مسجّلة لا تنفيذ</td></tr>
+    <tr><td><b>عبور بين المستأجرين</b></td><td class="small">تخمين معرّف جهاز أو مسار غير محمي</td><td class="small">UUIDv7، طبقة وصول واحدة، 404 لا 403</td><td class="small">4.6(د): الحزمة على كل مسار</td></tr>
+    <tr><td><b>تحديث وكيل خبيث</b></td><td class="small">استبدال الحزمة أو المانيفست</td><td class="small">توقيع Ed25519 يُتحقّق منه قبل التنزيل وبعده، وبصمة مطابقة</td><td class="small">البند 4 في 4.7</td></tr>
+    <tr><td><b>حساب مخترق</b></td><td class="small">سيطرة على حساب جوجل</td><td class="small">لا فعل كاتِب بلا موافقة محلية، ولا فعل حسابي (إضافة جهاز، نطاقات، إبطال، تصدير) بلا passkey، ومفتاح إيقاف وإخطار</td><td class="small">دخول بحساب مخترق: صفر تنفيذ كاتِب، وصفر تغيير في الحساب، وإخطار واحد عند محاولة الإضافة</td></tr>
+    <tr><td><b>عميل MCP خبيث</b></td><td class="small">عميل يطلب نطاقات أوسع أو يخفي العملية الحقيقية</td><td class="small">موافقة صريحة على النطاقات، <span class="mono">aud</span> مربوط بالمورد، تأكيد للخطرة</td><td class="small">البند 2 في 4.7</td></tr>
+    <tr><td><b>تسريب عبر السجلات</b></td><td class="small">سجل يكتب محتوى أو مخرجات</td><td class="small">تنقيح في طبقة واحدة، بلا محتوى في أي سجل</td><td class="small">4.6(هـ): canary لا يظهر في أي مخزن</td></tr>
+    <tr><td><b>ربط جهاز بحساب غيره</b></td><td class="small">تسجيل دخول على جهاز شخص آخر، أو محاولة ربط عن بُعد</td><td class="small">مسار 4.8: لا سرّ يعبر بين شخصين، والتأكيد على الجهاز بالبريد المعروض، وإضافة جهاز لحساب قائم تحتاج passkey وإخطاراً</td><td class="small">جهاز يسجّل الدخول بحساب آخر ولا يؤكّد: لا ارتباط ولا تنفيذ</td></tr>
+      <tr><td><b>موافقة قديمة</b> أو معادة</td><td class="small">موافقة صادرة لطلب، تُقدَّم لطلب آخر أو بعد مهلتها</td><td class="small">الموافقة مربوطة بمعرّف الطلب والـ<span class="mono">nonce</span>، ومهلتها 60 ثانية، ولا تُخزَّن ولا تُعمَّم</td><td class="small">4.6(أ) الطبقة 2: <span class="mono">E_APPROVAL_EXPIRED</span> و<span class="mono">E_APPROVAL_MISMATCH</span></td></tr>
+    <tr><td><b>خادم مخترق</b> يتجاوز سياسة المسارات</td><td class="small">طلب قراءة أو كتابة خارج الجذور، يُرسل إلى الجهاز مباشرة</td><td class="small">تحقّق حدود المسار داخل الوكيل، لا في الخادم فقط</td><td class="small">4.10: <span class="mono">E_PATH_DENIED</span> وصفر بايت</td></tr>
+    <tr><td><b>رفع إداري من نصّ الأمر</b></td><td class="small">أمر عادي يحمل بادئة تُحوِّله إلى أمر مدير</td><td class="small">لا بادئة رفع في المنتج؛ الرفع مسار واحد عبر الوسيط وبعد موافقة محلية</td><td class="small">4.9د: البادئة تُنفَّذ بصلاحية المستخدم وتظهر حرفياً في نصّ الموافقة</td></tr>
+    <tr><td><b>تنفيذ مزدوج</b> بعد انقطاع</td><td class="small">انقطاع القناة بين التنفيذ والردّ، ثم إعادة المحاولة</td><td class="small">سجل حركات محلي يُحجز بـ<span class="mono">fsync</span> قبل الأثر، والفشل المُغلَق يمنع الإعادة التلقائية</td><td class="small">4.9أ و4.9ب: أثر واحد، والحالة «مجهولة» لا «ناجحة»</td></tr>
+  </tbody>
+</table>
+
+<!-- ============ APPENDIX A ============ -->
+<h1 id="s13" class="pb">ملحق <span class="n">I</span>: المصادر وتواريخ التحقّق</h1>
+<p class="small">كل الأسعار والقيود التقنية والإصدارات أدناه قُرِئت من هذه الصفحات في 21 ديسمبر 2026. الصفحات تتغيّر؛ أعد التحقّق قبل الشراء.</p>
+<table class="src" style="break-inside: auto"><colgroup><col style="width:38mm"><col style="width:74mm"><col style="width:68mm"></colgroup>
+  <thead><tr><th style="width:26%">المصدر</th><th style="width:46%">الرابط</th><th>ما أُخذ منه</th></tr></thead>
+  <tbody>
+    <tr><td>Hostinger — VPS</td><td class="u"><a href="https://www.hostinger.com/vps-hosting">https://www.hostinger.com/vps-hosting</a></td><td>KVM 1: $6.49 عرضاً، $155.76 لـ24 شهراً، تجديد $11.99. KVM 2: $8.99، $210.96، تجديد $14.99. نسخ أسبوعية مضمّنة.</td></tr>
+    <tr><td>Hetzner — Cloud</td><td class="u"><a href="https://www.hetzner.com/cloud/">https://www.hetzner.com/cloud/</a></td><td>خوادم مشتركة «من €5.49/شهر» بدون ضريبة؛ بعض الفئات ظهرت «غير متاحة».</td></tr>
+    <tr><td>Contabo — VPS</td><td class="u"><a href="https://contabo.com/en/vps/">https://contabo.com/en/vps/</a></td><td>Cloud VPS 4: €5.76/شهر لأول 24 شهراً، €6.40 أساسي.</td></tr>
+    <tr><td>RackNerd — العروض</td><td class="u"><a href="https://www.racknerd.com/specials/">https://www.racknerd.com/specials/</a></td><td>2GB/2vCPU/35GB: $35.99 سنوياً.</td></tr>
+    <tr><td>DigitalOcean — Droplets</td><td class="u"><a href="https://www.digitalocean.com/pricing/droplets">https://www.digitalocean.com/pricing/droplets</a></td><td>Basic 2GB: $12/شهر؛ 512MB: $4؛ 1GB: $6.</td></tr>
+    <tr><td>Backblaze B2</td><td class="u"><a href="https://www.backblaze.com/cloud-storage/pricing">https://www.backblaze.com/cloud-storage/pricing</a></td><td>$6.95 لكل تيرابايت/شهر، أول 10GB مجاناً.</td></tr>
+    <tr><td>SSL.com — توقيع الكود</td><td class="u"><a href="https://www.ssl.com/certificates/code-signing/">https://www.ssl.com/certificates/code-signing/</a></td><td>أربعة أنواع (IV/OV/EV SP/EV)، تخزين المفتاح على رمز أو HSM سحابي.</td></tr>
+    <tr><td>SSL.com — IV</td><td class="u"><a href="https://www.ssl.com/products/software-integrity/code-signing/iv/">https://www.ssl.com/products/software-integrity/code-signing/iv/</a></td><td>IV: $129/سنة، بلا كيان تجاري.</td></tr>
+    <tr><td>SSL.com — OV</td><td class="u"><a href="https://www.ssl.com/products/software-integrity/code-signing/ov/">https://www.ssl.com/products/software-integrity/code-signing/ov/</a></td><td>OV: $129/سنة (خصم للسنوات المتعددة).</td></tr>
+    <tr><td>Microsoft — Artifact Signing</td><td class="u"><a href="https://azure.microsoft.com/en-us/pricing/details/trusted-signing/">https://azure.microsoft.com/en-us/pricing/details/trusted-signing/</a></td><td>Basic $9.99/شهر و5,000 توقيع؛ Premium $99.99.</td></tr>
+    <tr><td>Microsoft — شروط التحقّق</td><td class="u"><a href="https://techcommunity.microsoft.com/blog/microsoft-security-blog/trusted-signing-public-preview-update/4399713">https://techcommunity.microsoft.com/blog/microsoft-security-blog/trusted-signing-public-preview-update/4399713</a></td><td>الطرح الأولي للمؤسسات بسجل يمكن التحقّق منه (3 سنوات)، ومؤسسات أمريكية/كندية.</td></tr>
+    <tr><td>MCP — التفويض</td><td class="u"><a href="https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization">https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization</a></td><td><span class="tok">OAuth 2.1</span>، RFC 9728، RFC 8414، RFC 7591، ومعامل resource (RFC 8707).</td></tr>
+    <tr><td>Claude — الموصلات المخصّصة</td><td class="u"><a href="https://support.claude.com/en/articles/11175166">https://support.claude.com/en/articles/11175166</a></td><td>الإتاحة على كل الخطط، منفذ 443، عنوان العودة، خيارات OAuth، رموز التحديث وoffline_access.</td></tr>
+    <tr><td>Microsoft .NET Blog — نهاية دعم 8 و9</td><td class="u"><a href="https://devblogs.microsoft.com/dotnet/dotnet-8-9-end-of-support/">https://devblogs.microsoft.com/dotnet/dotnet-8-9-end-of-support/</a></td><td>29 يونيو 2026: <span class="tok">.NET 8</span> و<span class="tok">.NET 9</span> ينتهي دعمهما 10 نوفمبر 2026، ولا تحديثات أمنية بعده، والتوصية بالانتقال إلى <span class="tok">.NET 10</span>.</td></tr>
+    <tr><td>Microsoft — سياسة دعم .NET</td><td class="u"><a href="https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core">https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core</a></td><td>محدَّثة 8 ديسمبر 2026: <span class="tok">.NET 10</span> صدر 11 نوفمبر 2025، <span class="tok">LTS</span>، نهايته 14 نوفمبر 2028؛ <span class="tok">.NET 11</span> STS صدر 10 نوفمبر 2026؛ <span class="tok">.NET 8</span> و9 خارج الدعم.</td></tr>
+    <tr><td><span class="tok">Node.js</span> — جدول الإصدارات</td><td class="u"><a href="https://github.com/nodejs/Release">https://github.com/nodejs/Release</a></td><td>Node 22: <span class="tok">Maintenance LTS</span> حتى 30 أبريل 2027. Node 24 حتى أبريل 2028. Node 26: <span class="tok">Active LTS</span>.</td></tr>
+    <tr><td><span class="tok">PostgreSQL</span> — سياسة الإصدارات</td><td class="u"><a href="https://www.postgresql.org/support/versioning/">https://www.postgresql.org/support/versioning/</a></td><td><span class="tok">PostgreSQL 16</span> مدعوم حتى 9 نوفمبر 2028.</td></tr>
+    <tr><td>IETF — <span class="tok">RFC 9421</span></td><td class="u"><a href="https://www.rfc-editor.org/rfc/rfc9421.html">https://www.rfc-editor.org/rfc/rfc9421.html</a></td><td>توقيع رسائل HTTP: الأساس الذي يُبنى عليه توقيع كل طلب من الوكيل (4.6أ).</td></tr>
+    <tr><td>OpenAI — خوادم MCP المخصّصة</td><td class="u"><a href="https://help.openai.com/en/articles/12584461">https://help.openai.com/en/articles/12584461</a></td><td>الإتاحة لمساحات Business وEnterprise/Edu، الإضافة كإضافة (Plugin) بلا وضع مطوّر، شرط رموز التحديث.</td></tr>
+  </tbody>
+</table>
+<h2 style="font-size:11pt">تراخيص المكوّنات المستخدمة (تحقّق 21 ديسمبر 2026)</h2>
+<table class="src" style="break-inside:auto"><colgroup><col style="width:52mm"><col style="width:34mm"><col style="width:92mm"></colgroup>
+  <thead><tr><th style="width:28%">المكوّن</th><th style="width:18%">الترخيص</th><th>الرابط</th></tr></thead>
+  <tbody>
+    <tr><td>MCP TypeScript SDK</td><td>Apache-2.0 (منتقل من MIT)</td><td class="u"><a href="https://github.com/modelcontextprotocol/typescript-sdk">github.com/modelcontextprotocol/typescript-sdk</a></td></tr>
+    <tr><td>MCP C# SDK</td><td>Apache-2.0 (منتقل من MIT)</td><td class="u"><a href="https://github.com/modelcontextprotocol/csharp-sdk">github.com/modelcontextprotocol/csharp-sdk</a></td></tr>
+    <tr><td>better-auth</td><td>MIT</td><td class="u"><a href="https://github.com/better-auth/better-auth">github.com/better-auth/better-auth</a></td></tr>
+    <tr><td>Auth.js (بديل)</td><td>ISC</td><td class="u"><a href="https://github.com/nextauthjs/next-auth">github.com/nextauthjs/next-auth</a></td></tr>
+    <tr><td>Fastify / ws</td><td>MIT / MIT</td><td class="u"><a href="https://github.com/fastify/fastify">github.com/fastify/fastify</a></td></tr>
+    <tr><td>Drizzle ORM</td><td>Apache-2.0</td><td class="u"><a href="https://github.com/drizzle-team/drizzle-orm">github.com/drizzle-team/drizzle-orm</a></td></tr>
+    <tr><td>Prisma (بديل)</td><td>Apache-2.0</td><td class="u"><a href="https://github.com/prisma/prisma">github.com/prisma/prisma</a></td></tr>
+    <tr><td>Caddy</td><td>Apache-2.0</td><td class="u"><a href="https://github.com/caddyserver/caddy">github.com/caddyserver/caddy</a></td></tr>
+    <tr><td>Docker Compose</td><td>Apache-2.0</td><td class="u"><a href="https://github.com/docker/compose">github.com/docker/compose</a></td></tr>
+    <tr><td>BullMQ</td><td>MIT</td><td class="u"><a href="https://github.com/taskforcesh/bullmq">github.com/taskforcesh/bullmq</a></td></tr>
+    <tr><td>Uptime Kuma / Beszel</td><td>MIT / MIT</td><td class="u"><a href="https://github.com/louislam/uptime-kuma">github.com/louislam/uptime-kuma</a></td></tr>
+    <tr><td>Umami</td><td>MIT</td><td class="u"><a href="https://github.com/umami-software/umami">github.com/umami-software/umami</a></td></tr>
+    <tr><td>FlaUI</td><td>MIT</td><td class="u"><a href="https://github.com/FlaUI/FlaUI">github.com/FlaUI/FlaUI</a></td></tr>
+    <tr><td>Playwright for .NET</td><td>MIT</td><td class="u"><a href="https://github.com/microsoft/playwright-dotnet">github.com/microsoft/playwright-dotnet</a></td></tr>
+    <tr><td>PuppeteerSharp (بديل)</td><td>MIT</td><td class="u"><a href="https://github.com/hardkoded/puppeteer-sharp">github.com/hardkoded/puppeteer-sharp</a></td></tr>
+    <tr><td>Velopack</td><td>MIT</td><td class="u"><a href="https://github.com/velopack/velopack">github.com/velopack/velopack</a></td></tr>
+    <tr><td>WiX Toolset</td><td>MS-RL</td><td class="u"><a href="https://github.com/wixtoolset/wix">github.com/wixtoolset/wix</a></td></tr>
+    <tr><td>Serilog</td><td>Apache-2.0</td><td class="u"><a href="https://github.com/serilog/serilog">github.com/serilog/serilog</a></td></tr>
+    <tr><td>H.NotifyIcon</td><td>MIT</td><td class="u"><a href="https://github.com/HavenDV/H.NotifyIcon">github.com/HavenDV/H.NotifyIcon</a></td></tr>
+    <tr><td>GitHub Actions — الحصص</td><td>مجاني/مدفوع بالدقيقة</td><td class="u"><a href="https://docs.github.com/en/billing/reference/product-usage-included">docs.github.com/en/billing/reference/product-usage-included</a></td></tr>
+    <tr><td>Sentry — الأسعار</td><td>طبقة مجانية</td><td class="u"><a href="https://sentry.io/pricing/">sentry.io/pricing</a></td></tr>
+    <tr><td>Resend — الأسعار</td><td>طبقة مجانية</td><td class="u"><a href="https://resend.com/pricing">resend.com/pricing</a></td></tr>
+    <tr><td>Cloudflare — الخطة المجانية</td><td>مجانية</td><td class="u"><a href="https://www.cloudflare.com/plans/free/">cloudflare.com/plans/free</a></td></tr>
+    <tr><td>Let's Encrypt</td><td>مجانية</td><td class="u"><a href="https://letsencrypt.org/about/">letsencrypt.org/about</a></td></tr>
+  </tbody>
+</table>
+<p class="small" style="margin-top:6mm">أُعِدَّت هذه الوثيقة بمسودة عربية أصلية، ومصدرها القابل للتعديل ملف HTML/ CSS في المجلد نفسه. لتحديث الأسعار لاحقاً: عدّل جدول القسم 9 والملحق فقط، وأعد التوليد.</p>
+
+</body>
+</html>

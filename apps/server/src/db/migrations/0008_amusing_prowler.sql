@@ -1,0 +1,1 @@
+ALTER TABLE "step_ups" ADD COLUMN "used_for_at" timestamp with time zone;
