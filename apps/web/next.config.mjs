@@ -1,5 +1,12 @@
-﻿/** @type {import('next').NextConfig} */
+﻿import path from 'node:path';
+
+/** @type {import('next').NextConfig} */
 const nextConfig = {
+  // The container runs the standalone server rather than `next start` over the repository: the
+  // build emits exactly the files the app needs, and tracing from the monorepo root is what brings
+  // the workspace package it imports into that output.
+  output: 'standalone',
+  outputFileTracingRoot: path.resolve(process.cwd(), '../../'),
   reactStrictMode: true,
   // The protocol package is built to dist before the web app builds; transpiling it keeps
   // the app's own type imports working in dev without a second build step.

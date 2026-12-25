@@ -193,6 +193,19 @@ jobs:
         id: web
         run: docker build -f apps/web/Dockerfile -t regency-web:ci .
 
+      - name: The web image is the standalone build and it serves the landing page
+        id: weblayout
+        run: |
+          docker run --rm regency-web:ci sh -c 'test -f /app/apps/web/server.js'
+          docker image inspect regency-web:ci --format '{{.Size}}' | awk '{ printf "web image: %.1f MB\\n", $1/1048576 }'
+          docker run -d --name regency-web-ci -p 3000:3000 regency-web:ci
+          for i in $(seq 1 40); do
+            if curl -fsS http://localhost:3000 >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://localhost:3000 | grep -q Regency
+          docker rm -f regency-web-ci
+
       - name: The server image answers its own health check
         id: health
         run: |

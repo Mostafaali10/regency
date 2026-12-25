@@ -1,7 +1,5 @@
 # Build the web app from the monorepo root:
 #   docker build -f apps/web/Dockerfile .
-# TODO(regency): the image copies the whole repo and keeps the workspace install; trim it with
-# `pnpm deploy` once the deploy layout is settled. Not built in CI yet.
 FROM node:24-alpine AS build
 RUN corepack enable
 WORKDIR /repo
@@ -12,9 +10,12 @@ RUN pnpm install --frozen-lockfile=false
 RUN pnpm --filter "@regency/web..." build
 
 FROM node:24-alpine AS run
-RUN corepack enable
-WORKDIR /repo
+WORKDIR /app
 ENV NODE_ENV=production
-COPY --from=build /repo ./
+# Next's standalone output is the app and the files it actually imports, with the monorepo root
+# traced so the workspace package comes along. Copying the repository instead shipped every app,
+# the tests and the dev dependencies into an image that serves one site.
+COPY --from=build /repo/apps/web/.next/standalone ./
+COPY --from=build /repo/apps/web/.next/static ./apps/web/.next/static
 EXPOSE 3000
-CMD ["pnpm", "--filter", "@regency/web", "start"]
+CMD ["node", "apps/web/server.js"]
