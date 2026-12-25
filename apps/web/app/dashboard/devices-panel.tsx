@@ -9,7 +9,32 @@ type Device = {
   status: string;
   last_seen: string | null;
   agent_version: string | null;
+  scopes: string[];
 };
+
+/**
+ * The three grants the server accepts, said the way a person would say them.
+ *
+ * The device grant is the ceiling for every token issued to this machine, so this list is the only
+ * place a person can narrow what a client may do without revoking the machine outright.
+ */
+const SCOPE_LABELS: { scope: string; label: string; hint: string }[] = [
+  {
+    scope: "fs.read",
+    label: "read files",
+    hint: "Read text files in the folders this machine allows.",
+  },
+  {
+    scope: "fs.write",
+    label: "change files",
+    hint: "Create, overwrite and delete files. Includes reading.",
+  },
+  {
+    scope: "fs.execute",
+    label: "run programs",
+    hint: "Run a command on this machine. Includes reading.",
+  },
+];
 
 /**
  * `active` means the person approved this machine. It does not mean the machine is running: only
@@ -91,6 +116,29 @@ export function DevicesPanel() {
     [load],
   );
 
+  const setScopes = useCallback(
+    async (id: string, scopes: string[]) => {
+      setBusy(id);
+      try {
+        const response = await fetch(`/api/devices/${id}/scopes`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ scopes }),
+        });
+        if (!response.ok) {
+          throw new Error(String(response.status));
+        }
+        const list = await load();
+        if (list) setDevices(list);
+      } catch {
+        setError("Could not change what this machine allows. Reload the page and try again.");
+      } finally {
+        setBusy(null);
+      }
+    },
+    [load],
+  );
+
   if (error) {
     return <p className="muted">{error}</p>;
   }
@@ -121,6 +169,36 @@ export function DevicesPanel() {
               {statusLabel(device.status, device.last_seen)} · {lastSeenLabel(device.last_seen)}
               {device.agent_version ? ` · v${device.agent_version}` : ""}
             </span>
+          </p>
+          <p>
+            {SCOPE_LABELS.map(({ scope, label, hint }) => {
+              const on = device.scopes.includes(scope);
+              // Write and execute imply read, so the server would turn a cleared read straight back
+              // on. A checkbox it silently undoes is a lie about what the machine allows, so read
+              // stays shown as on, and fixed, whenever either of the others is on.
+              const implied =
+                scope === "fs.read" &&
+                (device.scopes.includes("fs.write") || device.scopes.includes("fs.execute"));
+
+              return (
+                <label key={scope} style={{ marginRight: 16 }} title={hint}>
+                  <input
+                    type="checkbox"
+                    checked={on || implied}
+                    disabled={busy === device.id || implied}
+                    onChange={() => {
+                      const next = on
+                        ? device.scopes.filter((entry) => entry !== scope)
+                        : [...device.scopes, scope];
+                      // A machine with no grant at all cannot even be read, which is a state nobody
+                      // means to choose; clearing everything means "back to read only".
+                      void setScopes(device.id, next.length === 0 ? ["fs.read"] : next);
+                    }}
+                  />{" "}
+                  {label}
+                </label>
+              );
+            })}
           </p>
           <p>
             {device.status === "pending" ? (

@@ -24,6 +24,18 @@ public sealed class FsTools
 
     private readonly string[] _roots;
 
+    /// <summary>How many file digests are remembered. A cache, not a store.</summary>
+    private const int MaxRememberedDigests = 32;
+
+    /// <summary>
+    /// Whole-file digests, keyed by path and remembered until the file's length or write time
+    /// changes. Recomputing it on every range meant a hundred ranges of a hundred-megabyte file
+    /// read ten gigabytes to answer a hundred small questions.
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<
+        string,
+        (long Length, DateTime ModifiedUtc, string Sha256)> _digests = new(StringComparer.OrdinalIgnoreCase);
+
     public FsTools(IEnumerable<string> roots)
     {
         ArgumentNullException.ThrowIfNull(roots);
@@ -371,45 +383,34 @@ public sealed class FsTools
 
             var take = (int)Math.Min(maxBytes, length - start);
             var buffer = new byte[take];
+
+            // Read the window, not the file. Reading from zero every time to hash the whole thing is
+            // what made a range cost a full pass; the digest is a separate, remembered question.
+            stream.Seek(start, SeekOrigin.Begin);
+
             var filled = 0;
-            long position = 0;
-
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var block = new byte[64 * 1024];
-
-            while (true)
+            while (filled < take)
             {
-                var read = await stream.ReadAsync(block.AsMemory(), cancellationToken).ConfigureAwait(false);
+                var read = await stream
+                    .ReadAsync(buffer.AsMemory(filled, take - filled), cancellationToken)
+                    .ConfigureAwait(false);
+
                 if (read == 0)
                 {
                     break;
                 }
 
-                // Every byte is hashed; only the part inside the window is kept. The digest has to
-                // describe the file, not the range, or two ranges could not be proved to belong to
-                // the same file.
-                hash.AppendData(block, 0, read);
-
-                var from = Math.Max(position, start);
-                var to = Math.Min(position + read, start + take);
-
-                if (to > from)
-                {
-                    Array.Copy(block, (int)(from - position), buffer, (int)(from - start), (int)(to - from));
-                    filled += (int)(to - from);
-                }
-
-                position += read;
+                filled += read;
             }
 
-            if (position != length || filled != take)
+            if (filled != take || stream.Length != length)
             {
                 // The file changed while it was being read. Returning what was read with the digest
                 // of something else would be a lie about the content.
-                return (false, "E_FILE_CHANGED", resolved, null, position, null);
+                return (false, "E_FILE_CHANGED", resolved, null, length, null);
             }
 
-            var sha256 = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+            var sha256 = await WholeFileDigestAsync(resolved, length, cancellationToken).ConfigureAwait(false);
 
             return (true, null, resolved, buffer, length, sha256);
         }
@@ -424,6 +425,73 @@ public sealed class FsTools
         catch (UnauthorizedAccessException)
         {
             return (false, "E_PATH_DENIED", resolved, null, 0, null);
+        }
+    }
+
+    /// <summary>
+    /// The digest of the whole file, from the cache when the file has not changed since it was last
+    /// asked for, and from one streaming pass when it has. Null when the file changed under the
+    /// read: a digest of something else is worse than no digest.
+    /// </summary>
+    private async Task<string?> WholeFileDigestAsync(string resolved, long length, CancellationToken cancellationToken)
+    {
+        var modified = File.GetLastWriteTimeUtc(resolved);
+
+        if (_digests.TryGetValue(resolved, out var cached)
+            && cached.Length == length
+            && cached.ModifiedUtc == modified)
+        {
+            return cached.Sha256;
+        }
+
+        try
+        {
+            await using var stream = new FileStream(
+                resolved,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 64 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var block = new byte[64 * 1024];
+            long total = 0;
+
+            while (true)
+            {
+                var read = await stream.ReadAsync(block.AsMemory(), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                hash.AppendData(block, 0, read);
+                total += read;
+            }
+
+            if (total != length)
+            {
+                return null;
+            }
+
+            var digest = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+
+            if (_digests.Count >= MaxRememberedDigests)
+            {
+                _digests.Clear();
+            }
+
+            _digests[resolved] = (length, modified, digest);
+            return digest;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 

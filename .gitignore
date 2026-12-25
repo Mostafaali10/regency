@@ -25,3 +25,7 @@ Thumbs.db
 # nested reverse-engineering project, not part of this repo
 /Rea/
 .commitmsg
+
+# Scratch from reviewing and running the stack by hand.
+review/
+yourhand-tools.txt

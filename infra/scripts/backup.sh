@@ -22,13 +22,16 @@ echo "dumping to $DUMP"
 pg_dump --dbname="$DATABASE_URL" --format=custom --file="$DUMP"
 
 if [[ -z "$BACKUP_REMOTE" ]]; then
-  echo "WARNING: BACKUP_REMOTE is not set." >&2
+  echo "ERROR: BACKUP_REMOTE is not set." >&2
   echo "  $DUMP is a local staging copy, not a backup." >&2
   echo "  Set BACKUP_REMOTE to an rclone remote, for example r2:regency-backups." >&2
-  if [[ "${REQUIRE_OFFBOX:-0}" == "1" ]]; then
-    echo "  REQUIRE_OFFBOX=1, so this run is a failure." >&2
+  # Fail closed. A run that exits 0 with the off-box copy missing is the one discovered after the
+  # disk dies, so the default is a failure and a deliberately local dump says so out loud.
+  if [[ "${REQUIRE_OFFBOX:-1}" == "1" ]]; then
+    echo "  Set REQUIRE_OFFBOX=0 for a deliberately local dump." >&2
     exit 67
   fi
+  echo "  REQUIRE_OFFBOX=0, so this run staged a local copy and nothing else." >&2
 else
   TARGET="$BACKUP_REMOTE/regency-$STAMP.dump"
   echo "uploading to $TARGET"

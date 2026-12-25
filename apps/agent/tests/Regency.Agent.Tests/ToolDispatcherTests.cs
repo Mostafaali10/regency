@@ -104,6 +104,54 @@ public sealed class ToolDispatcherTests : IDisposable
         Assert.Equal("E_RANGE_TOO_LARGE", outcome.ErrorCode);
     }
 
+    [Fact]
+    public async Task ARangesDigestIsTheFilesDigestAndFollowsAChange()
+    {
+        var path = Path.Combine(_root, "digest.bin");
+        var bytes = new byte[FsTools.MaxReadBytes + 16];
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            bytes[i] = (byte)(i % 97);
+        }
+        File.WriteAllBytes(path, bytes);
+
+        var expected = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))
+            .ToLowerInvariant();
+
+        var whole = await _dispatcher.ExecuteAsync(
+            "fs_read", Args(new { path, encoding = "base64", offset = 0 }), "action-digest-1", null, CancellationToken.None);
+        Assert.True(whole.Ok);
+        var firstJson = JsonDocument.Parse(JsonSerializer.Serialize(whole.Result)).RootElement;
+
+        // The digest describes the file, not the range, and it is the real SHA-256 of the bytes.
+        Assert.Equal(expected, firstJson.GetProperty("sha256").GetString());
+
+        // A second range is answered from the remembered digest. If that memory were wrong, this is
+        // the call that would show it.
+        var second = await _dispatcher.ExecuteAsync(
+            "fs_read", Args(new { path, encoding = "base64", offset = 8 }), "action-digest-2", null, CancellationToken.None);
+        Assert.True(second.Ok);
+        Assert.Equal(
+            expected,
+            JsonDocument.Parse(JsonSerializer.Serialize(second.Result)).RootElement.GetProperty("sha256").GetString());
+
+        // Same length, different bytes. A digest remembered by length alone would be stale here, so
+        // the write time has to be part of what the cache is keyed on.
+        bytes[0] ^= 0xFF;
+        File.WriteAllBytes(path, bytes);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
+
+        var changed = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+        Assert.NotEqual(expected, changed);
+
+        var third = await _dispatcher.ExecuteAsync(
+            "fs_read", Args(new { path, encoding = "base64", offset = 0 }), "action-digest-3", null, CancellationToken.None);
+        Assert.True(third.Ok);
+        Assert.Equal(
+            changed,
+            JsonDocument.Parse(JsonSerializer.Serialize(third.Result)).RootElement.GetProperty("sha256").GetString());
+    }
+
     private static JsonElement Args(object value) =>
         JsonSerializer.SerializeToElement(value);
 

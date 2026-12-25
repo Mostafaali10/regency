@@ -56,6 +56,20 @@ const REQUEST_TIMEOUT_MS = 200_000;
  * timer, and nothing about it can become legitimate later.
  */
 const AUTH_DEADLINE_MS = 10_000;
+/**
+ * The largest frame the channel accepts.
+ *
+ * The biggest legitimate message is a tool result carrying a megabyte of base64, which this leaves
+ * room for. Without a bound, a socket is a way to make the server hold whatever a stranger sends.
+ */
+const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
+/**
+ * How many sockets may sit unauthenticated at once.
+ *
+ * A device proves its key within ten seconds, so a pile of sockets that never do is a flood rather
+ * than a client, and each one costs a file descriptor and a timer until the deadline closes it.
+ */
+const MAX_UNAUTHENTICATED_SOCKETS = 64;
 
 export interface ChannelRequest {
   tool: string;
@@ -160,7 +174,8 @@ function approvalKey(deviceId: string, actionId: string): string {
  * signature verification exists, so an unauthenticated socket can never reach a tool.
  */
 export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): AgentChannel {
-  const wss = new WebSocketServer({ server, path: CHANNEL_PATH });
+  const wss = new WebSocketServer({ server, path: CHANNEL_PATH, maxPayload: MAX_MESSAGE_BYTES });
+  let unauthenticated = 0;
   const pending = new Map<string, PendingRequest>();
   const approvals = new Map<string, RecordedApproval>();
   // The row a prompt is being written to. The device can answer before that write lands, so the
@@ -186,6 +201,14 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
   wss.on('close', () => clearInterval(approvalSweeper));
 
   wss.on('connection', (socket, request) => {
+    if (unauthenticated >= MAX_UNAUTHENTICATED_SOCKETS) {
+      socket.close(4429, 'too many unauthenticated connections');
+      return;
+    }
+
+    unauthenticated += 1;
+    let stillUnauthenticated = true;
+
     const log = deps.log.child({ channel: 'agent', remote: request.socket.remoteAddress });
     const nonce = randomBytes(32).toString('base64url');
     // Set only when a device proves its key. Every other handler refuses without it.
@@ -283,6 +306,10 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             }
 
             deviceId = row.id;
+            if (stillUnauthenticated) {
+              stillUnauthenticated = false;
+              unauthenticated -= 1;
+            }
             deviceSockets.set(row.id, socket);
             clearTimeout(authDeadline);
             send(socket, 'auth_ok', { session_id: randomUUID() });
@@ -509,6 +536,11 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
     socket.on('close', (code) => {
       clearInterval(heartbeat);
       clearTimeout(authDeadline);
+
+      if (stillUnauthenticated) {
+        stillUnauthenticated = false;
+        unauthenticated -= 1;
+      }
       if (deviceId && deviceSockets.get(deviceId) === socket) {
         // Only drop the entry if it is still this socket: a replacement connection may already
         // own it, and deleting on the old socket's close would make the device look offline.

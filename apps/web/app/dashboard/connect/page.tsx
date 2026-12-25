@@ -1,8 +1,14 @@
 import { PROTOCOL_VERSION } from '@regency/protocol';
 
-// TODO(regency): read the server URL from the live endpoint config instead of a constant,
-// and render the OAuth steps only for the clients that work today.
-const SERVER_URL = 'https://regency.example.com';
+/**
+ * Where a client points.
+ *
+ * This used to be a constant reading https://regency.example.com, on a page that also said the
+ * endpoint answered 501: both were true before the transport existed and neither has been since.
+ * The address comes from the deployment now (NEXT_PUBLIC_ is inlined into the bundle), and the
+ * steps are the ones that actually work against it.
+ */
+const SERVER_URL = process.env.NEXT_PUBLIC_MCP_URL ?? 'https://mcp.wolfx.store';
 
 export default function ConnectPage() {
   return (
@@ -15,23 +21,27 @@ export default function ConnectPage() {
           <code>{SERVER_URL}/mcp</code>
         </p>
         <p className="muted">
-          The endpoint answers 501 until the MCP transport is wired. The URL shape is the one the
-          plan fixes: one host, <code>/mcp</code> for clients, <code>/agent-ws</code> for agents.
+          The endpoint speaks OAuth 2.1. Your client registers itself, sends you here to sign in
+          and approve it, and comes back with an access token bound to this server.
         </p>
       </div>
 
       <h2>Steps</h2>
       <ol>
         <li>Install the agent on the Windows machine and approve it locally.</li>
-        <li>Add this server URL to your AI client.</li>
-        <li>Authorise the client in the browser when it asks.</li>
-        <li>Ask the client to list files in an allowed folder to confirm it works.</li>
+        <li>
+          Add <code>{SERVER_URL}/mcp</code> as a custom connector in your client.
+        </li>
+        <li>Sign in here when the client opens the browser, and approve the connection.</li>
+        <li>Ask the client to list the files in an allowed folder to confirm it works.</li>
       </ol>
 
       <p className="muted">
-        Channel protocol version: v{PROTOCOL_VERSION}. OAuth discovery, the numbered copy-paste
-        prompt and the per-client notes are still to be written.
+        A client that answers 401 is asking you to finish step 3: the token it holds is not one
+        this server issued, or it has expired and the client has not refreshed it yet.
       </p>
+
+      <p className="muted">Channel protocol version: v{PROTOCOL_VERSION}.</p>
 
       <p>
         <a href="/dashboard">Back to devices</a>

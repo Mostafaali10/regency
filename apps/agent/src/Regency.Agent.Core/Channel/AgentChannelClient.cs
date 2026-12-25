@@ -60,6 +60,12 @@ public sealed class AgentChannelClient : IAsyncDisposable
     /// </summary>
     private static readonly TimeSpan AwaitingApprovalInterval = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// The largest message this agent will assemble. The server sends a bounded frame, so a message
+    /// that passes this is not a result: it is a peer that will not stop, and the socket goes.
+    /// </summary>
+    private const int MaxMessageBytes = 8 * 1024 * 1024;
+
     private static readonly TimeSpan[] Backoff =
     [
         TimeSpan.FromSeconds(2),
@@ -271,6 +277,11 @@ public sealed class AgentChannelClient : IAsyncDisposable
                         return Classify(socket.CloseStatus);
                     }
                     received.AddRange(buffer.AsSpan(0, result.Count).ToArray());
+
+                    if (received.Count > MaxMessageBytes)
+                    {
+                        throw new WebSocketException("message larger than the agent will assemble");
+                    }
                 }
                 while (!result.EndOfMessage);
 
