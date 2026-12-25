@@ -4,7 +4,8 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
-import { PROTOCOL_VERSION } from '@regency/protocol';
+import { MessageSchema, PROTOCOL_VERSION } from '@regency/protocol';
+import { readFileSync } from 'node:fs';
 import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
@@ -493,6 +494,98 @@ describe('P2 agent channel authentication', () => {
       socket.on('error', () => done({ ok: false }));
     });
   }
+
+  it('D05 D10 accepts the Windows stop controls in the shared protocol', () => {
+    const source = readFileSync(new URL('../../../packages/protocol/StopMessages.cs', import.meta.url), 'utf8');
+    const names = [...source.matchAll(/const string \w+ = "(\w+)"/g)].map(match => match[1]!);
+    expect(names).toEqual(['pause', 'revoke', 'stop_ack']);
+    for (const type of names) MessageSchema.parse(JSON.parse(envelope(type, {})));
+  });
+
+  it.each(['pause', 'revoke'] as const)('D05 D10 %s cancels pending calls and waits for the matching acknowledgement', async action => {
+    await revokeAllDevices();
+    const device = await activate('Stop PC');
+    const server = createServer();
+    const channel = attachAgentChannel(server, { log: app.log, database: database.db });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { socket, authed } = await connectAndAuth((server.address() as AddressInfo).port, device.deviceId, device.key.privateKeyPem);
+      expect(await authed).toBe(true);
+      const started = Promise.withResolvers<string>();
+      const cancelled: string[] = [];
+      let acknowledged = false;
+      socket.on('message', raw => {
+        const message = JSON.parse(raw.toString());
+        if (message.type === 'request') started.resolve(message.id);
+        if (message.type === 'cancel') cancelled.push(message.payload.request_id);
+        if (message.type === action) {
+          socket.send(envelope('stop_ack', {}));
+          setTimeout(() => {
+            acknowledged = true;
+            if (socket.readyState === WebSocket.OPEN) {
+              socket.send(JSON.stringify({ ...JSON.parse(envelope('stop_ack', {})), id: message.id }));
+            }
+          }, 80);
+        }
+      });
+      const running = channel.request(device.deviceId, {
+        accountId, tool: 'fs_read', args: { path: 'notes.txt' }, actionId: randomUUID(), scopes: ['read'],
+      }).catch(error => error.code);
+      const id = await started.promise;
+      const proof = action === 'revoke' ? await passkey.confirm(app, sessionCookie, 'device.revoke', device.deviceId) : '';
+      const stop = await app.inject({ method: 'POST',
+        url: action === 'pause' ? '/api/pause' : '/api/devices/' + device.deviceId + '/revoke',
+        headers: { cookie: sessionCookie, 'x-regency-step-up': proof },
+        payload: action === 'pause' ? { paused: true } : undefined,
+      });
+      expect(stop.statusCode, stop.body).toBe(200);
+      expect(acknowledged).toBe(true);
+      expect(cancelled).toEqual([id]);
+      expect(await running).toBe('E_CANCELLED');
+      if (action === 'pause') {
+        await expect(channel.request(device.deviceId, {
+          accountId, tool: 'fs_read', args: {}, actionId: randomUUID(), scopes: ['read'],
+        })).rejects.toBeDefined();
+        const resume = (token: string) => app.inject({ method: 'POST', url: '/api/pause',
+          headers: { cookie: sessionCookie, 'x-regency-step-up': token }, payload: { paused: false } });
+        expect((await resume('')).statusCode).toBe(428);
+        const token = await passkey.confirm(app, sessionCookie, 'account.resume');
+        expect((await resume(token)).statusCode).toBe(200);
+        expect((await resume(token)).statusCode).toBe(428);
+      }
+    } finally {
+      await database.db.update(accounts).set({ pausedAt: null }).where(eq(accounts.id, accountId));
+      channel.close();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
+
+  it('D10 bounds a silent revoke and keeps the device revoked without claiming success', async () => {
+    await revokeAllDevices();
+    const device = await activate('Silent PC');
+    const server = createServer();
+    const channel = attachAgentChannel(server, { log: app.log, database: database.db });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { authed } = await connectAndAuth((server.address() as AddressInfo).port, device.deviceId, device.key.privateKeyPem);
+      expect(await authed).toBe(true);
+      const proof = await passkey.confirm(app, sessionCookie, 'device.revoke', device.deviceId);
+      const start = performance.now();
+      const response = await app.inject({ method: 'POST', url: '/api/devices/' + device.deviceId + '/revoke',
+        headers: { cookie: sessionCookie, 'x-regency-step-up': proof } });
+      const elapsed = performance.now() - start;
+      console.info('D10 silent revoke ms', Math.round(elapsed));
+      expect(response.statusCode).toBe(504);
+      expect(response.json().code).toBe('E_STOP_UNCONFIRMED');
+      expect(elapsed).toBeLessThan(3500);
+      expect(channel.isConnected(device.deviceId)).toBe(false);
+      const [row] = await database.db.select().from(devices).where(eq(devices.id, device.deviceId));
+      expect(row!.status).toBe('revoked');
+    } finally {
+      channel.close();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
 
   function openSocket(port: number): Promise<WebSocket> {
     return new Promise((resolve, reject) => {

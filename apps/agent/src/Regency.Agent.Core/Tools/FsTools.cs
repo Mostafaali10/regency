@@ -130,6 +130,7 @@ public sealed class FsTools
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (createDirectories && !Directory.Exists(resolvedParent))
             {
                 Directory.CreateDirectory(resolvedParent);
@@ -248,6 +249,7 @@ public sealed class FsTools
             return (false, "E_NOT_EMPTY", null);
         }
 
+        if (cancellationToken.IsCancellationRequested) return (false, "E_CANCELLED", null);
         Directory.CreateDirectory(quarantineDirectory);
 
         var target = Path.Combine(
@@ -261,47 +263,48 @@ public sealed class FsTools
             return (false, "E_CANCELLED", null);
         }
 
-        try
+        // A cross-volume File.Move can copy and delete internally. Keep the
+        // source intact until the entire quarantine copy is ready.
+        if (OnAnotherVolume(resolved, target))
         {
-            if (isFile)
-            {
-                File.Move(resolved, target);
-            }
-            else
-            {
-                Directory.Move(resolved, target);
-            }
-
-            return (true, null, target);
-        }
-        catch (IOException) when (OnAnotherVolume(resolved, target))
-        {
-            // A move cannot cross a volume, and the quarantine folder sits on the profile drive while
-            // the person's files may sit on another one. Copying and then deleting keeps the same
-            // promise, the bytes are in quarantine and the original is gone, instead of failing.
+            var copy = target + "-" + Guid.NewGuid().ToString("N");
+            var committed = false;
             try
             {
-                if (isFile)
-                {
-                    File.Copy(resolved, target, overwrite: false);
-                    File.Delete(resolved);
-                }
-                else
-                {
-                    CopyDirectory(resolved, target);
-                    Directory.Delete(resolved, recursive: true);
-                }
+                if (isFile) CopyFile(resolved, copy, cancellationToken);
+                else CopyDirectory(resolved, copy, cancellationToken);
 
-                return (true, null, target);
+                cancellationToken.ThrowIfCancellationRequested();
+                // From here the backup must survive even a partially failed removal.
+                committed = true;
+                if (isFile) File.Delete(resolved);
+                else Directory.Delete(resolved, recursive: true);
+                return (true, null, copy);
             }
-            catch (IOException)
+            catch (OperationCanceledException) { return (false, "E_CANCELLED", null); }
+            catch (IOException) { return (false, "E_QUARANTINE_FAILED", null); }
+            catch (UnauthorizedAccessException) { return (false, "E_PATH_DENIED", null); }
+            finally
             {
-                return (false, "E_QUARANTINE_FAILED", null);
+                if (!committed)
+                {
+                    if (isFile) TryDelete(copy);
+                    else
+                    {
+                        try { Directory.Delete(copy, recursive: true); }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                    }
+                }
             }
-            catch (UnauthorizedAccessException)
-            {
-                return (false, "E_PATH_DENIED", null);
-            }
+        }
+
+        try
+        {
+            if (cancellationToken.IsCancellationRequested) return (false, "E_CANCELLED", null);
+            if (isFile) File.Move(resolved, target);
+            else Directory.Move(resolved, target);
+            return (true, null, target);
         }
         catch (IOException)
         {
@@ -629,7 +632,7 @@ public sealed class FsTools
         {
             if (File.Exists(resolved))
             {
-                File.Copy(resolved, temporary, overwrite: false);
+                CopyFile(resolved, temporary, cancellationToken);
             }
 
             await using (var stream = new FileStream(
@@ -674,19 +677,38 @@ public sealed class FsTools
     }
 
     /// <summary>A tree copy, for a quarantine move that cannot be a move.</summary>
-    private static void CopyDirectory(string source, string destination)
+    private void CopyDirectory(string source, string destination, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
+            throw new UnauthorizedAccessException();
         Directory.CreateDirectory(destination);
 
         foreach (var file in Directory.EnumerateFiles(source))
         {
-            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: false);
+            CopyFile(file, Path.Combine(destination, Path.GetFileName(file)), token);
         }
 
         foreach (var directory in Directory.EnumerateDirectories(source))
         {
-            CopyDirectory(directory, Path.Combine(destination, Path.GetFileName(directory)));
+            CopyDirectory(directory, Path.Combine(destination, Path.GetFileName(directory)), token);
         }
+    }
+
+    private void CopyFile(string source, string destination, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var input = File.OpenRead(source);
+        if (!IsHandleAllowed(input.SafeFileHandle, source, out _)) throw new UnauthorizedAccessException();
+        using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        var buffer = new byte[64 * 1024];
+        int count;
+        while ((count = input.Read(buffer)) > 0)
+        {
+            token.ThrowIfCancellationRequested();
+            output.Write(buffer, 0, count);
+        }
+        token.ThrowIfCancellationRequested();
     }
 
     private static void TryDelete(string path)

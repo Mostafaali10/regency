@@ -230,6 +230,9 @@ internal sealed class TrayContext : ApplicationContext
 
                 // A caller that gives up must not leave the window standing: the person would be
                 // answering a question nobody is waiting for any more.
+                // Force handle creation before registering. Otherwise a cancellation
+                // between registration and ShowDialog can miss the window entirely.
+                _ = form.Handle;
                 if (prompt.Cancellation.CanBeCanceled)
                 {
                     prompt.Cancellation.Register(() =>
@@ -255,6 +258,11 @@ internal sealed class TrayContext : ApplicationContext
                     });
                 }
 
+                if (prompt.Cancellation.IsCancellationRequested)
+                {
+                    answer.TrySetResult(false);
+                    return;
+                }
                 var result = form.ShowDialog();
                 answer.TrySetResult(result == DialogResult.OK);
             },

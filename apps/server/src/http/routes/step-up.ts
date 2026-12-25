@@ -7,7 +7,7 @@ import { accounts, deviceAccounts, devices, passkeys, stepUps } from '../../db/s
 import type { SessionAccount } from '../../lib/session-account.js';
 
 export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
-export const actions = z.enum(['device.add', 'device.scopes', 'device.revoke', 'audit.export', 'passkey.add', 'passkey.remove']);
+export const actions = z.enum(['device.add', 'device.scopes', 'device.revoke', 'audit.export', 'passkey.add', 'passkey.remove', 'account.resume']);
 type Action = z.infer<typeof actions>;
 export type Intent = { action: Action; resourceId?: string; scopes?: unknown; name?: unknown };
 
@@ -41,6 +41,11 @@ export async function bindingFor(tx: Transaction, account: SessionAccount, inten
   const bind = (resource: string, payload: unknown) =>
     sessionTag(account) + digest([action, resource, payload]);
   if (action === 'audit.export') return bind(account.id, {});
+  if (action === 'account.resume') {
+    const [row] = await tx.select({ since: accounts.pausedAt }).from(accounts).where(eq(accounts.id, account.id));
+    if (!row?.since) refuse(428, 'E_STEP_UP_REQUIRED', 'No current pause to resume.');
+    return bind(account.id, { paused: false, since: row.since });
+  }
   if (action === 'passkey.add') return bind(account.id, keyName(intent.name));
   if (!id || !z.uuid().safeParse(id).success) refuse(404, 'E_NOT_FOUND', 'No such resource.');
   if (action === 'passkey.remove') {

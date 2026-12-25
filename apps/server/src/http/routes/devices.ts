@@ -3,7 +3,7 @@ import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { auditEvents, deviceAccounts, devices } from '../../db/schema.js';
 import type { Config } from '../../lib/config.js';
-import { disconnectDevice } from '../../ws/channel.js';
+import { ordered, stopAgents } from '../../ws/channel.js';
 import type { Auth } from '../../lib/auth.js';
 import { accountForRequest } from '../../lib/session-account.js';
 import type { AgentChannel } from '../../ws/channel.js';
@@ -247,26 +247,32 @@ export const deviceRoutes: FastifyPluginAsync<{
   });
 
   for (const operation of ['approve', 'revoke'] as const) {
-    app.post('/api/devices/:id/' + operation, async request => {
+    app.post('/api/devices/:id/' + operation, async (request, reply) => {
       const account = await accountForRequest(options.auth, options.database, options.config, request.headers);
       if (!account) refuse(401, 'E_UNAUTHENTICATED', 'Sign-in required.');
       const { id } = request.params as { id: string };
       const approve = operation === 'approve';
       const action = approve ? 'device.add' : 'device.revoke';
-      const result = await authorized(options.database, account, request, { action, resourceId: id }, async tx => {
-        const [device] = await tx.update(devices)
-          .set(approve ? { status: 'active' } : { status: 'revoked', revokedAt: new Date() })
-          .where(and(eq(devices.id, id), eq(devices.accountId, account.id), isNull(devices.revokedAt)))
-          .returning({ id: devices.id, status: devices.status });
-        if (!device) refuse(404, 'E_NOT_FOUND', 'No such device.');
-        await tx.insert(auditEvents).values({
-          accountId: account.id, actor: 'user', action: approve ? 'device.approved' : 'device.revoked',
-          subjectType: 'device', subjectId: id, ip: request.ip,
+      return ordered(account.id, async () => {
+        const result = await authorized(options.database, account, request, { action, resourceId: id }, async tx => {
+          const [device] = await tx.update(devices)
+            .set(approve ? { status: 'active' } : { status: 'revoked', revokedAt: new Date() })
+            .where(and(eq(devices.id, id), eq(devices.accountId, account.id), isNull(devices.revokedAt)))
+            .returning({ id: devices.id, status: devices.status });
+          if (!device) refuse(404, 'E_NOT_FOUND', 'No such device.');
+          await tx.insert(auditEvents).values({
+            accountId: account.id, actor: 'user', action: approve ? 'device.approved' : 'device.revoked',
+            subjectType: 'device', subjectId: id, ip: request.ip,
+          });
+          return device;
         });
-        return device;
+        if (approve) return result;
+        const stop = await stopAgents(account.id, result.id);
+        if (stop === 'unconfirmed') {
+          return reply.code(504).send({ code: 'E_STOP_UNCONFIRMED', message: 'Device revoked. The agent did not confirm it stopped.' });
+        }
+        return { ...result, stop };
       });
-      if (!approve) disconnectDevice(result.id);
-      return result;
     });
   }
 

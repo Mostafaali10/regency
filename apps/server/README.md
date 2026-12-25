@@ -14,7 +14,9 @@ Fastify service. Three responsibilities: the REST API the dashboard uses, the lo
 |---|---|---|
 | GET | `/api/devices` | Scoped to the account |
 | POST | `/api/devices/pair` | Starts pairing; returns nothing a third party could reuse |
-| DELETE | `/api/devices/:id` | Revokes; kills the live socket immediately |
+| POST | `/api/devices/:id/revoke` | Revoke with a passkey and stop the selected agent |
+| GET | `/api/pause` | Read the account pause state |
+| POST | `/api/pause` | Pause with a session or resume with a single-use passkey proof |
 | GET | `/api/usage` | Metadata only |
 | GET | `/.well-known/oauth-protected-resource` | MCP discovery |
 | GET | `/.well-known/oauth-authorization-server` | MCP discovery |
@@ -70,3 +72,9 @@ A fully compromised server still cannot approve a write, a delete or a command. 
 - Scopes: `read`, `write`, `execute`, `privileged`. Nothing executes without the scope that permits it.
 - Path roots are narrowed here and enforced in the agent. The server may narrow a root; it may never widen one.
 - Rate limits per account and per device; every call logged as metadata.
+
+Pause and revoke persist before waiting up to two seconds for connected
+agents in parallel. The response reports `stop: acknowledged` or `stop: offline`
+when no agent was connected. A missing acknowledgement from a connected agent
+returns HTTP 504 with `E_STOP_UNCONFIRMED` and drops the socket. Access stays
+blocked. Check that machine directly before assuming its work stopped.

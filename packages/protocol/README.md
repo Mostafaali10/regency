@@ -19,8 +19,16 @@ Every message between the server and the agent is defined here once. The server 
 | `response` | agent -> server | `{ ok, result?, error?, elapsed_ms, approval_id? }` |
 | `approval_pending` | agent -> server | `{ request_id, action_id, expires_at }` |
 | `approval_result` | agent -> server | `{ request_id, action_id, decision, approval_id? }` |
-| `cancel` | server -> agent | `{ request_id }` |
+| `cancel` | server -> agent | `{ request_id, reason? }` |
+| `pause` | server -> agent | `{}` |
 | `revoke` | server -> agent | `{}` |
+| `stop_ack` | agent -> server | `{}` |
+
+The server sends a cancel for each pending request, followed by pause or revoke.
+The agent cancels all remaining work on that connection and waits for workers
+to finish before echoing the control envelope ID in stop_ack. Pause leaves the
+connection available for later dispatch. Revoke ends the connection. A wrong
+ID or a different socket cannot acknowledge the stop.
 
 ## Approval is not a field in the request
 There is no `approval` field on `request`, and there must never be one. The server cannot produce an approval, so a field for it would only ever be a way to smuggle a bypass through the wire format.

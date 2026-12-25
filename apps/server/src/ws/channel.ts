@@ -99,12 +99,13 @@ export interface AgentChannel {
 }
 
 interface PendingRequest {
+  socket: WebSocket;
   deviceId: string;
   tool: string;
   actionId: string;
   /** The audit row this call is logged under, if the caller keeps one. */
   toolCallId?: string;
-  accountId?: string;
+  accountId: string;
   resolve: (payload: Response['payload']) => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
@@ -150,15 +151,36 @@ export interface AgentChannelDeps {
  */
 const deviceSockets = new Map<string, WebSocket>();
 
-/** Close a device's live socket, if it has one. Returns whether one was open. */
-export function disconnectDevice(deviceId: string, reason = 'device revoked'): boolean {
-  const socket = deviceSockets.get(deviceId);
-  if (!socket) {
-    return false;
+// One process owns all sockets. Queue the send boundary and response delivery with
+// the account change, never the wait for a tool result.
+const queues = new Map<string, Promise<void>>();
+export async function ordered<T>(accountId: string, work: () => Promise<T>): Promise<T> {
+  const previous = queues.get(accountId);
+  let release!: () => void;
+  const current = new Promise<void>(resolve => { release = resolve; });
+  queues.set(accountId, current);
+  await previous;
+  try {
+    return await work();
+  } finally {
+    if (queues.get(accountId) === current) queues.delete(accountId);
+    release();
   }
-  deviceSockets.delete(deviceId);
-  socket.close(4403, reason);
-  return true;
+}
+
+type Stop = 'pause' | 'revoke';
+const controls = new Map<WebSocket, {
+  accountId: string;
+  deviceId: string;
+  stop: (type: Stop) => Promise<boolean>;
+}>();
+
+export async function stopAgents(accountId: string, deviceId?: string) {
+  const targets = [...controls.values()].filter(agent =>
+    agent.accountId === accountId && (!deviceId || agent.deviceId === deviceId));
+  if (!targets.length) return 'offline';
+  const results = await Promise.all(targets.map(agent => agent.stop(deviceId ? 'revoke' : 'pause')));
+  return results.every(Boolean) ? 'acknowledged' : 'unconfirmed';
 }
 
 function approvalKey(deviceId: string, actionId: string): string {
@@ -234,6 +256,38 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
       send(socket, 'heartbeat', { seq: missedHeartbeats });
     }, HEARTBEAT_INTERVAL_MS);
 
+    let acknowledgement: { id: string; finish: (ok: boolean) => void } | undefined;
+    function stop(type: Stop): Promise<boolean> {
+      for (const [id, call] of pending) {
+        if (call.socket !== socket) continue;
+        clearTimeout(call.timer);
+        pending.delete(id);
+        const key = approvalKey(call.deviceId, call.actionId);
+        approvals.delete(key);
+        approvalWrites.delete(key);
+        call.reject(new ProtocolError('E_CANCELLED'));
+        send(socket, 'cancel', { request_id: id, reason: type });
+      }
+      if (socket.readyState !== WebSocket.OPEN) return Promise.resolve(false);
+      const id = randomUUID();
+      return new Promise(resolve => {
+        const timer = setTimeout(() => finish(false), 2000);
+        function finish(ok: boolean) {
+          clearTimeout(timer);
+          acknowledgement = undefined;
+          if (!ok || type === 'revoke') {
+            controls.delete(socket);
+            if (deviceId && deviceSockets.get(deviceId) === socket) deviceSockets.delete(deviceId);
+            if (ok) socket.close(4403, 'revoked');
+            else socket.terminate();
+          }
+          resolve(ok);
+        }
+        acknowledgement = { id, finish };
+        send(socket, type, {}, id);
+      });
+    }
+
     socket.on('message', (raw) => {
       const message = parseEnvelope(raw.toString());
 
@@ -255,6 +309,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
                 publicKey: devices.publicKey,
                 status: devices.status,
                 accountStatus: accounts.status,
+                accountId: accounts.id,
               })
               .from(devices)
               .innerJoin(accounts, eq(accounts.id, devices.accountId))
@@ -309,6 +364,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
               unauthenticated -= 1;
             }
             deviceSockets.set(row.id, socket);
+            controls.set(socket, { deviceId: row.id, accountId: row.accountId, stop });
             clearTimeout(authDeadline);
             send(socket, 'auth_ok', { session_id: randomUUID() });
             await deps.database
@@ -392,6 +448,11 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
           return;
         }
 
+        case 'stop_ack': {
+          if (acknowledgement?.id === message.id) acknowledgement.finish(true);
+          return;
+        }
+
         case 'approval_pending': {
           // The device is showing a prompt; nothing has run. The device owns the 25 second
           // window, so the server only records that the action is waiting.
@@ -400,7 +461,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             'device is waiting for a local approval',
           );
           const waiting = pending.get(message.payload.request_id);
-          if (waiting?.toolCallId) {
+          if (waiting?.socket === socket && waiting.actionId === message.payload.action_id && waiting.toolCallId) {
             approvalWrites.set(
               approvalKey(waiting.deviceId, message.payload.action_id),
               recordPendingApproval({
@@ -429,6 +490,8 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             request_id: requestId,
           } = message.payload;
 
+          const waiting = pending.get(requestId);
+          if (waiting?.socket !== socket || waiting.actionId !== actionId) return;
           // An automatic approval is the machine's policy, and it authorises a result exactly the
           // way a click does; only the record of who decided differs.
           if ((decision === 'approved' || decision === 'auto') && approvalId) {
@@ -470,7 +533,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
 
           // The answer must come from the device the request went to. Without this, any
           // authenticated device could answer another device's request by guessing its id.
-          if (waiter && waiter.deviceId !== deviceId) {
+          if (waiter && waiter.socket !== socket) {
             log.warn({ requestId: message.id }, 'response from a device the request was not sent to');
             return;
           }
@@ -481,41 +544,45 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             return;
           }
 
-          clearTimeout(waiter.timer);
-          pending.delete(message.id);
+          void ordered(waiter.accountId, async () => {
+            if (pending.get(message.id) !== waiter) return;
+            clearTimeout(waiter.timer);
+            pending.delete(message.id);
 
-          // A mutating call is relayed only when the device reported an approval for this
-          // action_id and the result carries the same approval_id. Otherwise the result dies
-          // here: the client learns the call did not complete, and nothing ran unapproved.
-          if (requiresApproval(waiter.tool)) {
-            const key = approvalKey(waiter.deviceId, waiter.actionId);
-            const recorded = approvals.get(key);
-            // Consumed on the way through: one approval authorises one result, so a replayed
-            // response cannot ride on the approval the person already gave.
-            approvals.delete(key);
-            const consumedRow = approvalWrites.get(key);
-            if (consumedRow) {
-              approvalWrites.delete(key);
-              void markApprovalConsumed({ database: deps.database, log, row: consumedRow });
+            // A mutating call is relayed only when the device reported an approval for this
+            // action_id and the result carries the same approval_id. Otherwise the result dies
+            // here: the client learns the call did not complete, and nothing ran unapproved.
+            if (requiresApproval(waiter.tool)) {
+              const key = approvalKey(waiter.deviceId, waiter.actionId);
+              const recorded = approvals.get(key);
+              // Consumed on the way through: one approval authorises one result, so a replayed
+              // response cannot ride on the approval the person already gave.
+              approvals.delete(key);
+              const consumedRow = approvalWrites.get(key);
+              if (consumedRow) {
+                approvalWrites.delete(key);
+                void markApprovalConsumed({ database: deps.database, log, row: consumedRow });
+              }
+
+              const usable =
+                recorded !== undefined &&
+                recorded.approvalId === message.payload.approval_id &&
+                recorded.requestId === message.id &&
+                recorded.expiresAt > Date.now();
+
+              if (!usable) {
+                log.warn(
+                  { requestId: message.id, actionId: waiter.actionId },
+                  'mutating result without a matching, current device approval, refusing to relay',
+                );
+                waiter.reject(new ProtocolError('E_APPROVAL_REQUIRED'));
+                return;
+              }
             }
 
-            const usable =
-              recorded !== undefined &&
-              recorded.approvalId === message.payload.approval_id &&
-              recorded.requestId === message.id &&
-              recorded.expiresAt > Date.now();
+            waiter.resolve(message.payload);
+          });
 
-            if (!usable) {
-              log.warn(
-                { requestId: message.id, actionId: waiter.actionId },
-                'mutating result without a matching, current device approval, refusing to relay',
-              );
-              waiter.reject(new ProtocolError('E_APPROVAL_REQUIRED'));
-              return;
-            }
-          }
-
-          waiter.resolve(message.payload);
           return;
         }
 
@@ -524,7 +591,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
           // now, instead of waiting out the whole deadline for a result that is never coming.
           const abandoned = pending.get(message.id);
 
-          if (abandoned && abandoned.deviceId === deviceId) {
+          if (abandoned && abandoned.socket === socket) {
             clearTimeout(abandoned.timer);
             pending.delete(message.id);
             abandoned.reject(new ProtocolError('E_CANCELLED'));
@@ -583,6 +650,8 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
     });
 
     socket.on('close', (code) => {
+      controls.delete(socket);
+      acknowledgement?.finish(false);
       clearInterval(heartbeat);
       clearTimeout(authDeadline);
 
@@ -600,7 +669,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
       // A dropped channel fails closed: this device's pending requests are rejected, never
       // retried, and the caller learns the outcome is unknown rather than successful.
       for (const [id, waiter] of pending) {
-        if (waiter.deviceId !== deviceId) {
+        if (waiter.socket !== socket) {
           continue;
         }
         clearTimeout(waiter.timer);
@@ -610,7 +679,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
 
       // Approvals this device recorded are worthless once it is gone, and the action ids they are
       // keyed by will never come back.
-      if (deviceId) {
+      if (deviceId && !deviceSockets.has(deviceId)) {
         const prefix = `${deviceId}\u0000`;
         for (const key of approvals.keys()) {
           if (key.startsWith(prefix)) {
@@ -648,65 +717,70 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
         return Promise.reject(new ProtocolError('E_SCOPE_DENIED'));
       }
 
-      // The route may have waited for audit I/O. Recheck access and socket identity
-      // after that wait, leaving no further await before transmission.
-      const current = await activeGrant(deps.database, deviceId, message.clientId);
-      if (!current || current.accountId !== message.accountId || current.pausedAt ||
-          deviceSockets.get(deviceId) !== socket || socket.readyState !== WebSocket.OPEN) {
-        throw new ProtocolError('E_DEVICE_OFFLINE');
-      }
-      const allowed = scopesFromGrant(current.grant);
-      const scopes = message.scopes.filter(scope => allowed.includes(scope) &&
-        (message.clientId === undefined || current.consent?.includes(scope)));
-      if (!can(scopes, message.tool)) {
-        throw new ProtocolError('E_SCOPE_DENIED');
-      }
-
-      let outstanding = 0;
-      for (const waiter of pending.values()) {
-        if (waiter.deviceId === deviceId) {
-          outstanding += 1;
+      const { result } = await ordered(message.accountId, async () => {
+        // The route may have waited for audit I/O. Recheck access and socket identity
+        // after that wait, leaving no further await before transmission.
+        const current = await activeGrant(deps.database, deviceId, message.clientId);
+        if (!current || current.accountId !== message.accountId || current.pausedAt ||
+            deviceSockets.get(deviceId) !== socket || socket.readyState !== WebSocket.OPEN) {
+          throw new ProtocolError('E_DEVICE_OFFLINE');
         }
-      }
+        const allowed = scopesFromGrant(current.grant);
+        const scopes = message.scopes.filter(scope => allowed.includes(scope) &&
+          (message.clientId === undefined || current.consent?.includes(scope)));
+        if (!can(scopes, message.tool)) {
+          throw new ProtocolError('E_SCOPE_DENIED');
+        }
 
-      if (outstanding >= MAX_PENDING_PER_DEVICE) {
-        return Promise.reject(new ProtocolError('E_DEVICE_BUSY'));
-      }
+        let outstanding = 0;
+        for (const waiter of pending.values()) {
+          if (waiter.deviceId === deviceId) {
+            outstanding += 1;
+          }
+        }
 
-      const id = randomUUID();
+        if (outstanding >= MAX_PENDING_PER_DEVICE) {
+          throw new ProtocolError('E_DEVICE_BUSY');
+        }
 
-      return new Promise<Response['payload']>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          // The approval the device recorded for this action has nothing left to authorise once
-          // the request is gone, and no response is coming to consume it.
-          approvals.delete(approvalKey(deviceId, message.actionId));
-          send(socket, 'cancel', { request_id: id, reason: 'deadline' });
-          reject(new ProtocolError('E_TIMEOUT'));
-        }, REQUEST_TIMEOUT_MS);
+        const id = randomUUID();
 
-        pending.set(id, {
-          deviceId,
-          tool: message.tool,
-          actionId: message.actionId,
-          toolCallId: message.toolCallId,
-          accountId: message.accountId,
-          resolve,
-          reject,
-          timer,
-        });
+        const result = new Promise<Response['payload']>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            pending.delete(id);
+            // The approval the device recorded for this action has nothing left to authorise once
+            // the request is gone, and no response is coming to consume it.
+            approvals.delete(approvalKey(deviceId, message.actionId));
+            send(socket, 'cancel', { request_id: id, reason: 'deadline' });
+            reject(new ProtocolError('E_TIMEOUT'));
+          }, REQUEST_TIMEOUT_MS);
 
-        send(
-          socket,
-          'request',
-          {
+          pending.set(id, {
+            socket,
+            deviceId,
             tool: message.tool,
-            args: message.args,
-            action_id: message.actionId,
-          },
-          id,
-        );
+            actionId: message.actionId,
+            toolCallId: message.toolCallId,
+            accountId: message.accountId,
+            resolve,
+            reject,
+            timer,
+          });
+
+          send(
+            socket,
+            'request',
+            {
+              tool: message.tool,
+              args: message.args,
+              action_id: message.actionId,
+            },
+            id,
+          );
+        });
+        return { result };
       });
+      return result;
     },
 
     close() {

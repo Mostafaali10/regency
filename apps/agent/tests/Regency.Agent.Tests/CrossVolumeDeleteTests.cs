@@ -34,10 +34,13 @@ public sealed class CrossVolumeDeleteTests
 
             try
             {
-                var probe = Path.Combine(drive.RootDirectory.FullName, $"regency-probe-{Guid.NewGuid():N}");
+                var basePath = string.Equals(drive.Name, Path.GetPathRoot(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase)
+                    ? AppContext.BaseDirectory
+                    : drive.RootDirectory.FullName;
+                var probe = Path.Combine(basePath, $"regency-probe-{Guid.NewGuid():N}");
                 Directory.CreateDirectory(probe);
                 Directory.Delete(probe);
-                return drive.RootDirectory.FullName;
+                return basePath;
             }
             catch (IOException)
             {

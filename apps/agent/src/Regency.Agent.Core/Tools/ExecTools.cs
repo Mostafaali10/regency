@@ -99,91 +99,32 @@ public sealed class ExecTools
     {
         var started = System.Diagnostics.Stopwatch.StartNew();
 
-        var info = new System.Diagnostics.ProcessStartInfo
-        {
-            FileName = request.Program,
-            WorkingDirectory = request.WorkingDirectory,
-            // No shell: the program and its arguments stay separate values, so a semicolon or a
-            // pipe inside an argument is an argument and never a second command.
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-            CreateNoWindow = true,
-        };
-
-        foreach (var argument in request.Args)
-        {
-            info.ArgumentList.Add(argument);
-        }
-
-        // Nothing has started yet, so a cancel that arrived while the approval was on screen can
-        // still stop this here. After Start() the program is running and the machine has changed.
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return ExecResult.Denied("E_CANCELLED");
-        }
-
-        using var process = new System.Diagnostics.Process { StartInfo = info };
-
-        try
-        {
-            if (!process.Start())
-            {
-                return ExecResult.Denied("E_SPAWN_FAILED");
-            }
-        }
-        catch (Exception)
-        {
-            return ExecResult.Denied("E_SPAWN_FAILED");
-        }
-
-        // Nothing to type into: a program waiting on stdin must not hang the call.
-        try
-        {
-            process.StandardInput.Close();
-        }
-        catch (IOException)
-        {
-            // Already gone; the exit code says what happened.
-        }
-
         var stdout = new CappedBuffer(MaxStreamChars);
         var stderr = new CappedBuffer(MaxStreamChars);
-
-        var readOut = stdout.PumpAsync(process.StandardOutput, cancellationToken);
-        var readErr = stderr.PumpAsync(process.StandardError, cancellationToken);
-
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(request.TimeoutSeconds));
-
+        int exitCode;
         try
         {
-            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            exitCode = await CommandJob.RunAsync(request,
+                reader => stdout.PumpAsync(reader, timeout.Token),
+                reader => stderr.PumpAsync(reader, timeout.Token), timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            try
-            {
-                // The whole tree: a program that spawned children is still this call's doing.
-                process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-                // Already exited between the timeout and the kill.
-            }
-
-            await Task.WhenAll(readOut, readErr).ConfigureAwait(false);
-
-            return new ExecResult(false, "E_TIMEOUT", -1, stdout.Text, stderr.Text, started.ElapsedMilliseconds);
+            return new ExecResult(false, cancellationToken.IsCancellationRequested ? "E_CANCELLED" : "E_TIMEOUT",
+                -1, stdout.Text, stderr.Text, started.ElapsedMilliseconds);
         }
-
-        await Task.WhenAll(readOut, readErr).ConfigureAwait(false);
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or ArgumentException)
+        {
+            // Fail closed if this machine cannot apply process containment.
+            return ExecResult.Denied("E_SPAWN_FAILED");
+        }
 
         return new ExecResult(
             true,
             null,
-            process.ExitCode,
+            exitCode,
             stdout.Text + (stdout.Truncated ? "\n[stdout truncated]" : string.Empty),
             stderr.Text + (stderr.Truncated ? "\n[stderr truncated]" : string.Empty),
             started.ElapsedMilliseconds);

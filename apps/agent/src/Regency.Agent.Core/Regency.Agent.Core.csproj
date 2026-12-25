@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Regency.Agent.Journal\Regency.Agent.Journal.csproj" />
+    <Compile Include="../../../../packages/protocol/StopMessages.cs" Link="Channel/StopMessages.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- The key tests need the seed to prove it never reaches the disk unsealed. Nothing else does. -->

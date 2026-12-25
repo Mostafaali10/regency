@@ -4,7 +4,7 @@ type Intent =
   | { action: "device.add" | "device.revoke" | "passkey.remove"; resourceId: string }
   | { action: "device.scopes"; resourceId: string; scopes: string[] }
   | { action: "passkey.add"; name: string }
-  | { action: "audit.export" };
+  | { action: "audit.export" | "account.resume" };
 
 function post(path: string, payload: object, headers: Record<string, string> = {}) {
   return fetch(path, {

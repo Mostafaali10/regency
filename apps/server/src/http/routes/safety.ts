@@ -5,15 +5,14 @@ import { accounts, auditEvents, toolCalls } from '../../db/schema.js';
 import type { Config } from '../../lib/config.js';
 import type { Auth } from '../../lib/auth.js';
 import { accountForRequest } from '../../lib/session-account.js';
-import { authorized } from './step-up.js';
+import { authorized, lockAccount, type Transaction } from './step-up.js';
+import { ordered, stopAgents } from '../../ws/channel.js';
 
 /**
  * The stop switch.
  *
- * Everything an AI client does on a machine passes through one account, so one column decides
- * whether any of it happens. It is deliberately boring: no confirmation round trip, no delay, no
- * half state. A person who wants their computer left alone should not have to revoke tokens one
- * at a time and hope they found them all.
+ * Pause blocks new dispatch before waiting for connected agents to stop.
+ * Resume requires a fresh passkey proof for the current pause.
  *
  * The switch is stored, not held in memory: a restart must not quietly un-stop an account, and
  * the audit trail has to show who stopped it and when.
@@ -46,14 +45,7 @@ export const safetyRoutes: FastifyPluginAsync<{
     };
   });
 
-  /**
-   * Stop, or start again.
-   *
-   * Both directions are one call, because resuming is the same decision as stopping and a
-   * separate endpoint would invite a UI that can only ever do one of them. The audit row is
-   * written in the same request as the change: a switch nobody can see the history of is a
-   * switch people stop trusting.
-   */
+  // Stopping never needs a credential. Resuming authorizes this particular pause.
   app.post('/api/pause', async (request, reply) => {
     const account = await whoami(request);
     if (!account) {
@@ -67,37 +59,38 @@ export const safetyRoutes: FastifyPluginAsync<{
 
     const paused = body.paused;
     const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
-    const now = new Date();
-
-    await options.database
-      .update(accounts)
-      .set({ pausedAt: paused ? now : null, pausedReason: paused ? reason || null : null })
-      .where(eq(accounts.id, account.id));
-
-    await options.database.insert(auditEvents).values({
-      accountId: account.id,
-      actor: 'user',
-      action: paused ? 'account.paused' : 'account.resumed',
-      subjectType: 'account',
-      subjectId: account.id,
-      ip: request.ip,
-      // The reason is the person's own words about their own account, not a tool argument, so it
-      // is the one free-text field the trail keeps.
-      meta: { reason: reason || null },
+    return ordered(account.id, async () => {
+      const now = new Date();
+      const change = async (tx: Transaction) => {
+        await tx.update(accounts)
+          .set({ pausedAt: paused ? now : null, pausedReason: paused ? reason || null : null })
+          .where(eq(accounts.id, account.id));
+        await tx.insert(auditEvents).values({
+          accountId: account.id, actor: 'user', action: paused ? 'account.paused' : 'account.resumed',
+          subjectType: 'account', subjectId: account.id, ip: request.ip,
+          meta: { reason: paused ? reason || null : null },
+        });
+      };
+      if (paused) {
+        await options.database.transaction(async tx => {
+          await lockAccount(tx, account);
+          await change(tx);
+        });
+      } else {
+        await authorized(options.database, account, request, { action: 'account.resume' }, change);
+      }
+      const stop = paused ? await stopAgents(account.id) : undefined;
+      if (stop === 'unconfirmed') {
+        return reply.code(504).send({ code: 'E_STOP_UNCONFIRMED', message: 'Account paused. An agent did not confirm it stopped.' });
+      }
+      return { paused, reason: paused ? reason || null : null, since: paused ? now.toISOString() : null, stop };
     });
-
-    return {
-      paused,
-      reason: paused ? reason || null : null,
-      since: paused ? now.toISOString() : null,
-    };
   });
-
 
   /**
    * The whole trail, as a file.
    *
-   * This is the one read that leaves with everything in it, which is why it is one of the four
+   * This is the one read that leaves with everything in it, which is why it is one of the
    * actions that ask for a passkey: an audit log is worth stealing precisely because it says what
    * happened and when, and a session cookie is not a person.
    */

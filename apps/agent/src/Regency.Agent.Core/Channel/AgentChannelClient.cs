@@ -1,3 +1,4 @@
+using Regency.Protocol;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -89,7 +90,9 @@ public sealed class AgentChannelClient : IAsyncDisposable
     /// waiting or the deadline passed; without this map the call would keep running and, once
     /// writes exist, keep changing the machine for a client that has gone.
     /// </summary>
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _inflight = new();
+    private sealed record Call(CancellationTokenSource Source, TaskCompletionSource Finished);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Call> _inflight = new();
+    private bool _revoked;
 
     /// <summary>
     /// One send at a time. A heartbeat and a response can be produced at the same instant, and
@@ -286,6 +289,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
                 while (!result.EndOfMessage);
 
                 await HandleMessageAsync(socket, received.ToArray(), connectionToken).ConfigureAwait(false);
+                if (_revoked) return ConnectionOutcome.Refused;
             }
         }
         finally
@@ -372,19 +376,35 @@ public sealed class AgentChannelClient : IAsyncDisposable
                 // cancel that arrives when the caller gives up. The element is cloned because the
                 // document it came from is disposed at the end of this iteration.
                 var request = root.Clone();
-                _ = Task.Run(
-                    async () =>
+                var id = request.GetProperty("id").GetString();
+                if (string.IsNullOrEmpty(id)) return;
+                // Register on the receive loop. A cancel can be the next frame, before
+                // the worker has had any opportunity to run.
+                var call = new Call(CancellationTokenSource.CreateLinkedTokenSource(cancellationToken),
+                    new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+                if (!_inflight.TryAdd(id, call))
+                {
+                    call.Source.Dispose();
+                    return;
+                }
+                _ = Task.Run(async () =>
+                {
+                    try
                     {
-                        try
-                        {
-                            await HandleRequestAsync(socket, request, cancellationToken).ConfigureAwait(false);
-                        }
-                        catch (Exception error)
-                        {
-                            System.Diagnostics.Debug.WriteLine($"request failed: {error}");
-                        }
-                    },
-                    CancellationToken.None);
+                        if (!call.Source.IsCancellationRequested)
+                            await HandleRequestAsync(socket, request, call.Source, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception error)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"request failed: {error}");
+                    }
+                    finally
+                    {
+                        _inflight.TryRemove(id, out _);
+                        call.Source.Dispose();
+                        call.Finished.TrySetResult();
+                    }
+                }, CancellationToken.None);
                 break;
             }
 
@@ -397,22 +417,21 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
                 if (cancelId is not null && _inflight.TryGetValue(cancelId, out var source))
                 {
-                    Cancel(source);
+                    Cancel(source.Source);
                 }
 
                 break;
             }
 
-            case "revoke":
+            case StopMessages.Pause:
+            case StopMessages.Revoke:
             {
-                // The device is no longer wanted. Stop everything that is running, then drop the
-                // socket: the server closes it too, and both sides agreeing is not a race.
-                foreach (var source in _inflight.Values)
-                {
-                    Cancel(source);
-                }
-
-                await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "device revoked", CancellationToken.None).ConfigureAwait(false);
+                _revoked = typeElement.GetString() == StopMessages.Revoke;
+                var calls = _inflight.Values.ToArray();
+                foreach (var call in calls) Cancel(call.Source);
+                await Task.WhenAll(calls.Select(call => call.Finished.Task)).WaitAsync(cancellationToken).ConfigureAwait(false);
+                var id = root.GetProperty("id").GetString() ?? throw new JsonException("missing stop id");
+                await SendAsync(socket, StopMessages.Acknowledged, new { }, id, cancellationToken).ConfigureAwait(false);
                 break;
             }
 
@@ -444,7 +463,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
     /// in its pending map, and an approval is bound to it too. Answering with a fresh id would
     /// leave the caller waiting until its timeout.
     /// </summary>
-    private async Task HandleRequestAsync(ClientWebSocket socket, JsonElement root, CancellationToken cancellationToken)
+    private async Task HandleRequestAsync(ClientWebSocket socket, JsonElement root, CancellationTokenSource callCancellation, CancellationToken cancellationToken)
     {
         var requestId = root.TryGetProperty("id", out var idElement) ? idElement.GetString() : null;
 
@@ -459,10 +478,6 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
         var started = System.Diagnostics.Stopwatch.StartNew();
 
-        // Registered before anything can wait: a cancel that arrives while the person is still
-        // deciding has to find this request, or the window keeps waiting for a caller that left.
-        using var callCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _inflight[requestId] = callCancellation;
 
         if (_dispatcher is null)
         {
@@ -471,7 +486,6 @@ public sealed class AgentChannelClient : IAsyncDisposable
                 requestId,
                 new { ok = false, error = new { code = "E_NOT_IMPLEMENTED", message = "This agent has no tool dispatcher." }, elapsed_ms = 0L },
                 cancellationToken).ConfigureAwait(false);
-            _inflight.TryRemove(requestId, out _);
             return;
         }
 
@@ -506,7 +520,6 @@ public sealed class AgentChannelClient : IAsyncDisposable
                         elapsed_ms = started.ElapsedMilliseconds,
                     },
                     cancellationToken).ConfigureAwait(false);
-                _inflight.TryRemove(requestId, out _);
                 return;
             }
 
@@ -522,7 +535,6 @@ public sealed class AgentChannelClient : IAsyncDisposable
                         elapsed_ms = started.ElapsedMilliseconds,
                     },
                     cancellationToken).ConfigureAwait(false);
-                _inflight.TryRemove(requestId, out _);
                 return;
             }
 
@@ -556,10 +568,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
             catch (OperationCanceledException)
             {
                 // The caller gave up while the window was open. Say so, and run nothing: the
-                // approval token below is never created. The entry has to go with it: this source
-                // is disposed at the end of the method, and a revoke that later walked into it
-                // would be cancelling something that no longer exists.
-                _inflight.TryRemove(requestId, out _);
+                // approval token below is never created.
 
                 await SendResponseAsync(
                     socket,
@@ -596,7 +605,6 @@ public sealed class AgentChannelClient : IAsyncDisposable
                         elapsed_ms = started.ElapsedMilliseconds,
                     },
                     cancellationToken).ConfigureAwait(false);
-                _inflight.TryRemove(requestId, out _);
                 return;
             }
 
@@ -633,7 +641,6 @@ public sealed class AgentChannelClient : IAsyncDisposable
         {
             // Cancelled by the server: answer with the documented code rather than silence, so the
             // caller learns the call did not run to completion.
-            _inflight.TryRemove(requestId, out _);
             await SendResponseAsync(
                 socket,
                 requestId,
@@ -646,11 +653,8 @@ public sealed class AgentChannelClient : IAsyncDisposable
                 cancellationToken).ConfigureAwait(false);
             return;
         }
-        finally
-        {
-            _inflight.TryRemove(requestId, out _);
-        }
 
+        if (callCancellation.IsCancellationRequested && outcome.Ok) return;
         object response = outcome.Ok
             ? new { ok = true, result = outcome.Result, elapsed_ms = started.ElapsedMilliseconds, approval_id = approvalId }
             : new

@@ -50,8 +50,7 @@ function when(iso: string): string {
  *
  * The switch is the one control on this page that a person reaches for in a hurry, so it is a
  * single button with an optional reason, and the state it is in is stated in words rather than
- * shown as a toggle that has to be read twice. Stopping takes effect on the next request, not on a
- * schedule, which is what the copy promises.
+ * shown as a toggle that has to be read twice. Pausing also cancels calls already in flight.
  */
 export function SafetyPanel() {
   const router = useRouter();
@@ -121,11 +120,18 @@ export function SafetyPanel() {
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch("/api/pause", {
+      const send = (headers: Record<string, string>) => fetch("/api/pause", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { ...headers, "content-type": "application/json" },
         body: JSON.stringify({ paused, reason: paused ? reason : undefined }),
       });
+      const response = paused ? await send({}) : await sendWithStepUp({ action: "account.resume" }, send);
+      if (paused && response.status === 504 && (await response.json()).code === "E_STOP_UNCONFIRMED") {
+        const current = await load();
+        if (current) setState(current.state);
+        setError("Paused. An agent did not confirm it stopped. Check the machine directly.");
+        return;
+      }
       if (response.status === 401) {
         router.replace("/signin");
         return;
@@ -133,7 +139,9 @@ export function SafetyPanel() {
       if (!response.ok) {
         throw new Error(String(response.status));
       }
-      setState((await response.json()) as State);
+      const updated = await response.json();
+      setState(updated);
+      if (updated.stop === "offline") setError("Paused. No machine was online to confirm a stop.");
       setReason("");
       const refreshed = await load();
       if (refreshed) setActivity(refreshed.activity);
@@ -156,8 +164,7 @@ export function SafetyPanel() {
     <div className="panel">
       {state.paused ? (
         <p>
-          <strong>Stopped.</strong> Nothing reaches your machines right now, whatever a client
-          asks for.
+          <strong>Paused.</strong> New tool calls are blocked on all your machines.
           {state.reason ? <> You said: {state.reason}.</> : null}
           {state.since ? <> Since {when(state.since)}.</> : null}
         </p>
@@ -170,7 +177,7 @@ export function SafetyPanel() {
       {state.paused ? (
         <p className="actions">
           <button type="button" className="button" onClick={() => flip(false)} disabled={busy}>
-            {busy ? "Starting…" : "Start again"}
+            {busy ? "Starting…" : "Start again with a passkey"}
           </button>
         </p>
       ) : (

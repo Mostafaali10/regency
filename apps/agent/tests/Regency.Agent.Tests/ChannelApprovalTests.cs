@@ -24,12 +24,179 @@ public sealed class ChannelApprovalTests : IDisposable
     private readonly ActionJournal _journal;
     private readonly ToolDispatcher _dispatcher;
 
-    public ChannelApprovalTests()
+    private readonly Xunit.Abstractions.ITestOutputHelper _output;
+
+    public ChannelApprovalTests(Xunit.Abstractions.ITestOutputHelper output)
     {
+        _output = output;
         _root = Directory.CreateTempSubdirectory("regency-channel-").FullName;
         _fs = new FsTools(new[] { _root });
         _journal = new ActionJournal(Path.Combine(_root, ".journal"));
         _dispatcher = new ToolDispatcher(_fs, _journal);
+    }
+
+    [Fact]
+    public async Task D10_CancelDuringAppendDiscardsStagedBytes()
+    {
+        var path = Path.Combine(_root, "keep.txt");
+        const long size = 64 * 1024 * 1024;
+        using (var file = File.Create(path)) file.SetLength(size);
+        using var cancel = new CancellationTokenSource();
+        var write = Task.Run(() => _fs.WriteAsync(path, "extra", "append", false, cancel.Token));
+        var staged = SpinWait.SpinUntil(
+            () => Directory.EnumerateFiles(_root, "*.tmp").Any() || write.IsCompleted,
+            TimeSpan.FromSeconds(5));
+        cancel.Cancel();
+        var result = await write;
+        Assert.True(staged);
+        Assert.Equal("E_CANCELLED", result.ErrorCode);
+        Assert.Equal(size, new FileInfo(path).Length);
+        Assert.Empty(Directory.EnumerateFiles(_root, "*.tmp"));
+    }
+
+    [Theory]
+    [InlineData("pause")]
+    [InlineData("revoke")]
+    public async Task D05_D10_StopDrainsPromptsBeforeAcknowledging(string control)
+    {
+        var (listener, endpoint) = Listen();
+        using var owned = listener;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var opened = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var path = Path.Combine(_root, "waiting.txt");
+        File.WriteAllText(path, "original");
+        await using var client = new AgentChannelClient(endpoint, "device-1", DeviceKey.Generate(), "test",
+            TimeSpan.FromMinutes(5), (_, _) => { }, _dispatcher, prompt =>
+            {
+                opened.TrySetResult(prompt.Cancellation);
+                return new TaskCompletionSource<bool>().Task;
+            });
+        var run = client.RunAsync(stop.Token);
+        try
+        {
+            using var socket = await AcceptAsync(listener).WaitAsync(stop.Token);
+            await SendAsync(socket, "challenge", new { nonce = "pause-test" });
+            await ReceiveAsync(socket);
+            await SendAsync(socket, "auth_ok", new { session_id = Guid.NewGuid() });
+            await ReceiveAsync(socket);
+            await SendAsync(socket, "request", new { tool = "fs_write",
+                args = new { path, content = "unexpected", mode = "overwrite" }, action_id = "wait" });
+            var window = await opened.Task.WaitAsync(stop.Token);
+            var id = Guid.NewGuid().ToString();
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            await SendAsync(socket, control, new { }, id);
+            while (true)
+            {
+                var message = await ReceiveAsync(socket).WaitAsync(TimeSpan.FromSeconds(2));
+                if (message.GetProperty("type").GetString() != "stop_ack") continue;
+                Assert.Equal(id, message.GetProperty("id").GetString());
+                Assert.True(window.IsCancellationRequested);
+                Assert.Equal("original", File.ReadAllText(path));
+                _output.WriteLine($"{control} to drained prompt acknowledgement: {elapsed.ElapsedMilliseconds} ms");
+                Assert.True(elapsed.ElapsedMilliseconds < 2000);
+                break;
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            await Swallow(run);
+        }
+    }
+
+    [Fact]
+    public async Task D10_RevocationStopsDescendantsEvenWhenTheirParentAlreadyExited()
+    {
+        var marker = Path.Combine(_root, "child.pid");
+        var program = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        var command = "$p = Start-Process ping.exe -ArgumentList '-n 15 127.0.0.1' -WindowStyle Hidden -PassThru; " +
+            "[IO.File]::WriteAllText((Join-Path $pwd 'child.pid'), [string]$p.Id)";
+        var request = new ExecRequest("req", "action", program,
+            new[] { "-NoProfile", "-NonInteractive", "-Command", command }, _root, 20);
+        using var revoke = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var approval = new ApprovalToken("local", "req", "action", DateTimeOffset.UtcNow.AddMinutes(1));
+        var running = new ExecTools(_fs).RunAsync(request, approval, revoke.Token);
+        await running.WaitAsync(TimeSpan.FromSeconds(8));
+        var childId = int.Parse(File.ReadAllText(marker), System.Globalization.CultureInfo.InvariantCulture);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        revoke.Cancel();
+        System.Diagnostics.Process? child;
+        try { child = System.Diagnostics.Process.GetProcessById(childId); }
+        catch (ArgumentException) { return; }
+        using (child)
+        {
+            Assert.True(child.WaitForExit(1500), $"descendant survived {timer.ElapsedMilliseconds} ms");
+        }
+    }
+
+    [Fact]
+    public async Task D10_RevokeAcknowledgesOnlyAfterParentAndChildExit()
+    {
+        var (listener, endpoint) = Listen();
+        using var owned = listener;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var client = new AgentChannelClient(endpoint, "device-1", DeviceKey.Generate(), "test",
+            TimeSpan.FromMinutes(5), (_, _) => { }, _dispatcher, _ => Task.FromResult(true));
+        var run = client.RunAsync(stop.Token);
+        try
+        {
+            using var socket = await AcceptAsync(listener).WaitAsync(stop.Token);
+            await SendAsync(socket, "challenge", new { nonce = "tree" });
+            await ReceiveAsync(socket);
+            await SendAsync(socket, "auth_ok", new { session_id = Guid.NewGuid() });
+            await ReceiveAsync(socket);
+            var program = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            var command = "$p = Start-Process ping.exe -ArgumentList '-n 15 127.0.0.1' -WindowStyle Hidden -PassThru; " +
+                "[IO.File]::WriteAllText((Join-Path $pwd 'tree.pid'), [string]$PID + ',' + [string]$p.Id); " +
+                "Start-Sleep -Seconds 15";
+            await SendAsync(socket, "request", new { tool = "run_command", action_id = "tree",
+                args = new { program, args = new[] { "-NoProfile", "-NonInteractive", "-Command", command },
+                    cwd = _root, timeout_s = 20 } });
+            var marker = Path.Combine(_root, "tree.pid");
+            while (!File.Exists(marker) || new FileInfo(marker).Length == 0) await Task.Delay(20, stop.Token);
+            var ids = File.ReadAllText(marker).Split(',');
+            using var parent = System.Diagnostics.Process.GetProcessById(int.Parse(ids[0]));
+            using var child = System.Diagnostics.Process.GetProcessById(int.Parse(ids[1]));
+            Assert.False(parent.HasExited);
+            Assert.False(child.HasExited);
+
+            var id = Guid.NewGuid().ToString();
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            await SendAsync(socket, "revoke", new { }, id);
+            while (true)
+            {
+                var message = await ReceiveAsync(socket).WaitAsync(TimeSpan.FromSeconds(2));
+                if (message.GetProperty("type").GetString() != "stop_ack") continue;
+                Assert.Equal(id, message.GetProperty("id").GetString());
+                break;
+            }
+            _output.WriteLine($"Revoke to drained process tree acknowledgement: {timer.ElapsedMilliseconds} ms");
+            Assert.True(parent.HasExited);
+            Assert.True(child.HasExited);
+            Assert.True(timer.ElapsedMilliseconds < 2000);
+        }
+        finally
+        {
+            stop.Cancel();
+            await Swallow(run);
+        }
+    }
+
+    [Fact]
+    public async Task D10_PreCancelledFileCallsDoNotCreateDirectories()
+    {
+        var parent = Path.Combine(_root, "cancelled");
+        var quarantine = Path.Combine(_root, "trash");
+        var path = Path.Combine(_root, "keep.txt");
+        File.WriteAllText(path, "original");
+        var cancelled = new CancellationToken(true);
+        var write = await _fs.WriteAsync(Path.Combine(parent, "child.txt"), "value", "create", true, cancelled);
+        var delete = _fs.Delete(path, false, quarantine, cancelled);
+        Assert.Equal("E_CANCELLED", write.ErrorCode);
+        Assert.Equal("E_CANCELLED", delete.ErrorCode);
+        Assert.False(Directory.Exists(parent));
+        Assert.False(Directory.Exists(quarantine));
+        Assert.Equal("original", File.ReadAllText(path));
     }
 
     public void Dispose()

@@ -94,7 +94,9 @@ export const CancelPayload = z.object({
   reason: z.string().optional(),
 });
 
-/** server -> agent. The device is revoked; the connection closes right after. */
+/** A stop acknowledgement echoes the pause or revoke envelope id after all calls drain. */
+export const PauseMessage = envelopeFor('pause', z.object({}));
+export const StopAckMessage = envelopeFor('stop_ack', z.object({}));
 export const RevokePayload = z.object({});
 
 export const ChallengeMessage = envelopeFor('challenge', ChallengePayload);
@@ -121,6 +123,8 @@ export const MessageSchema = z.discriminatedUnion('type', [
   ApprovalPendingMessage,
   ApprovalResultMessage,
   CancelMessage,
+  PauseMessage,
+  StopAckMessage,
   RevokeMessage,
 ]);
 

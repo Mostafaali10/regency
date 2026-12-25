@@ -22,6 +22,8 @@ export const MessageType = z.enum([
   'approval_pending',
   'approval_result',
   'cancel',
+  'pause',
+  'stop_ack',
   'revoke',
 ]);
 

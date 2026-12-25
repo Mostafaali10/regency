@@ -34,9 +34,11 @@ Scope: this log covers the Regency **product** only. The personal build is a sep
 ## D22 — Mandatory passkeys for beta activation
 
 Owner approved the D01 revision on 2026-12-25. Sign-in allows setup. Beta tool
-access requires an enrolled passkey. Device approval, scope changes, revocation
-and audit export each require a fresh, single-use passkey confirmation even
+access requires an enrolled passkey. Device approval, scope changes, revocation,
+account resume and audit export each require a fresh, single-use passkey confirmation even
 when the account has no key. Without a key those actions remain locked.
+Pausing needs only an authenticated session. A resume proof is bound to the
+current pause so it cannot restart work after a later stop.
 Every new pairing starts pending, including the first and any replacement
 after revocation. Approval names the exact pending device and public key.
 

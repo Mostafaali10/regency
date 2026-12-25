@@ -86,8 +86,13 @@ export function DevicesPanel() {
         const response = await sendWithStepUp({ action: stepUp, resourceId: id }, headers =>
           fetch(`/api/devices/${id}/${action}`, { method: "POST", headers }),
         );
-        if (!response.ok) {
+        if (action === "revoke" && response.status === 504 && (await response.json()).code === "E_STOP_UNCONFIRMED") {
+          setError("Revoked. The agent did not confirm it stopped. Check the machine directly.");
+        } else if (!response.ok) {
           throw new Error(String(response.status));
+        }
+        if (action === "revoke" && response.ok && (await response.json()).stop === "offline") {
+          setError("Revoked. The machine was offline, so it couldn’t confirm a stop.");
         }
         const list = await load();
         if (list) setDevices(list);

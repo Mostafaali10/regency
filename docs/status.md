@@ -44,6 +44,27 @@ Physical authenticator and browser interaction remain unverified. Notifications
 are in the dashboard only. Recovery without a replacement key is unavailable.
 Batch 4 D06 still needs an owner decision on D19.
 
+## Audit batch 3 (local verification only)
+
+D05 and D10 serialize dispatch, response acceptance and stops per account in
+the server process that owns the sockets. Pause covers the account. Revoke
+targets one device. Resume requires a passkey confirmation for this pause.
+A connected agent has two seconds to acknowledge cancellation. If it drops
+or times out, the access block remains in force and the dashboard warns the
+owner. An offline machine cannot confirm a stop. Multiple server processes
+would require coordination across socket owners.
+
+Windows commands start inside a non-breakaway job. The agent stops remaining
+descendants even on ordinary parent exit. File writes and cross-volume
+quarantine copies check cancellation before replacement or source removal.
+A stop cannot undo a committed change or roll back a deletion already underway.
+
+Local tests in `pairing.test.ts` and `ChannelApprovalTests.cs` cover pending
+calls, prompt cancellation, resume proof reuse, mismatched and missing
+acknowledgements, staged append cancellation and process-tree exit. One
+Windows run measured 21 ms from revoke to acknowledgement with both processes
+gone. Timing depends on the machine. Prompt tests use a simulated approval UI.
+
 ## Components
 
 What actually works today, and what only looks like it does. `AGENTS.md` forbids claiming a
@@ -65,7 +86,7 @@ executed).
 | Account email at rest | implemented | AES-256-GCM with a versioned envelope (`v1:iv:tag:data`), key from `EMAIL_ENCRYPTION_KEY`; a test reads the row back and proves the address is not stored in plain text. Lookups still go through `email_hash`, so encryption cannot break a query. Losing the key makes every stored address unreadable: it belongs with the backups |
 | Invite allowlist CLI | implemented | `pnpm --filter @regency/server invite someone@example.com` inserts the SHA-256 of the normalised address and reports whether it was new. It cannot list who is invited, by design: only hashes are stored |
 | P2 device pairing | implemented | The agent in-app Google sign-in, then a loopback redirect carrying a one-time pair code, then the device public key. No code is ever shown by the site for typing on the machine, and no invitation link exists: the device generates its key and its owner confirms on the device (plan 4.8). The device row, its device_accounts row and its pairing_requests row are written in one transaction that locks the account, so the two-device cap cannot be beaten by two confirmations arriving together. 13 cases in test/pairing.test.ts |
-| P2 device approval and revoke | implemented | Each new device stays `pending` until the owner approves it with a passkey. The account is capped at two. Revoke marks the row and drops the live socket immediately |
+| P2 device approval and revoke | implemented | Each new device stays `pending` until the owner approves it with a passkey. The account is capped at two. Revoke persists the block, cancels calls and waits for a bounded acknowledgement |
 | Sign-in rate limit | implemented | 20 sign-in starts per IP per five minutes on the unauthenticated endpoint that makes Google do work. In memory, so it is per process: a shared store is a P6 decision |
 | `TRUST_PROXY` | implemented | Config flag, default false. Behind the compose Caddy it must be true, otherwise every request carries the proxy's address and the rate limit treats the whole internet as one caller |
 | Agent WebSocket channel auth | implemented | A socket has ten seconds to prove a key or it is closed; a heartbeat or any other message before authentication closes it; one live socket per device, with a replacement closing the older one (4409); a response is accepted only from the device the request went to; and a revoke that lands during authentication still ends the socket. Verified with real sockets. |
@@ -174,9 +195,8 @@ executed).
 - **Stop switch.** `accounts.paused_at` / `paused_reason` (migration 0006). While set, `/mcp`
   answers 423 `E_PAUSED` before it even chooses a device, and the dashboard's own read route
   refuses the same way, so stopping is one decision rather than a hunt through tokens. Stored, not
-  in memory: a restart must not quietly start an account again. `GET`/`POST /api/pause` flips it
-  and writes the audit row in the same request. Verified in production by the owner, both
-  directions. `6a9ddae`.
+  in memory: a restart must not quietly start an account again. `GET /api/pause` reads it. `POST /api/pause` records changes and audits them atomically.
+  See Batch 3 above for local stop and resume verification.
 - **Activity on the dashboard.** `GET /api/audit` merges tool calls and account events, metadata
   only, and the panel under the device list shows the switch and the last 25 entries. The
   duplicate event per tool call is dropped where the list is built. `6a6dda3`, `39985a8`.
