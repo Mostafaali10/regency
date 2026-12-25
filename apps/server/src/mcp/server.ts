@@ -8,6 +8,7 @@ import type { Database } from '../db/client.js';
 import { accounts, auditEvents, deviceAccounts, devices, toolCalls } from '../db/schema.js';
 import type { createAuth } from '../lib/auth.js';
 import type { Config } from '../lib/config.js';
+import { createRateLimiter } from '../lib/rate-limit.js';
 import { Scope, can, requiresApproval } from '../policy/scopes.js';
 import type { AgentChannel } from '../ws/channel.js';
 
@@ -86,13 +87,17 @@ function rpcResult(id: JsonRpcId, result: unknown): Record<string, unknown> {
   return { jsonrpc: '2.0', id, result };
 }
 
-/** The bearer token a request carried, or null. */
-function bearerToken(request: Request): string | null {
-  const header = request.headers.get('authorization');
+/** The token inside an Authorization header value, or null. */
+function parseBearer(header: string | null | undefined): string | null {
   if (!header || !header.toLowerCase().startsWith('bearer ')) {
     return null;
   }
   return header.slice('bearer '.length).trim() || null;
+}
+
+/** The bearer token a web request carried, or null. */
+function bearerToken(request: Request): string | null {
+  return parseBearer(request.headers.get('authorization'));
 }
 
 /**
@@ -788,13 +793,40 @@ export function createOAuthMcpHandler(
   };
 }
 
+/**
+ * How many JSON-RPC requests one credential may make in a minute.
+ *
+ * A client in a loop is the normal way this endpoint gets hammered: a prompt that keeps calling a
+ * tool costs a round trip to a real machine each time, and the person watching sees a computer
+ * that will not stop. This is high enough for real work and low enough that a runaway loop is
+ * refused instead of draining the device.
+ */
+const MCP_REQUESTS_PER_MINUTE = 120;
+
 export async function registerMcpRoute(
   app: FastifyInstance,
   options: McpOptions & { auth: Auth },
 ): Promise<void> {
   const handler = createOAuthMcpHandler(options.auth, { ...options, log: app.log });
 
-  app.post(MCP_PATH, async (request, reply) =>
-    fromWebResponse(await handler(toWebRequest(request, options.config.PUBLIC_BASE_URL)), reply),
-  );
+  // Keyed by the credential rather than the address: every caller arrives through the same tunnel,
+  // so an address-keyed limit would be one budget shared by the whole internet. A caller with no
+  // credential falls back to the address, which is what stops an unauthenticated flood from
+  // spending the process on signature checks.
+  const limiter = createRateLimiter({ windowMs: 60_000, max: MCP_REQUESTS_PER_MINUTE });
+
+  app.post(MCP_PATH, async (request, reply) => {
+    if (!limiter.check(parseBearer(request.headers.authorization) ?? request.ip)) {
+      reply.header('retry-after', '60');
+      return reply.code(429).send({
+        code: 'E_RATE_LIMITED',
+        message: 'Too many MCP requests. Try again in a minute.',
+      });
+    }
+
+    return fromWebResponse(
+      await handler(toWebRequest(request, options.config.PUBLIC_BASE_URL)),
+      reply,
+    );
+  });
 }

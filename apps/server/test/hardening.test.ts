@@ -148,3 +148,27 @@ describe('requests that used to break the server', () => {
     }
   });
 });
+
+describe('rate limit on the MCP endpoint', () => {
+  it('refuses a caller that keeps going after the minute budget is spent', async () => {
+    // Keyed by credential, and this suite has its own app, so the token below gets a budget of its
+    // own. The 121st request is the one that must be refused, before any OAuth check runs.
+    const call = () =>
+      app.inject({
+        method: 'POST',
+        url: '/mcp',
+        headers: { authorization: 'Bearer hardening-rate-limit-token' },
+        payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+      });
+
+    let last = await call();
+    for (let i = 0; i < 120; i += 1) {
+      last = await call();
+    }
+
+    expect(last.statusCode, last.body).toBe(429);
+    expect(last.headers['retry-after']).toBe('60');
+    expect(last.json()).toMatchObject({ code: 'E_RATE_LIMITED' });
+  });
+});
+
