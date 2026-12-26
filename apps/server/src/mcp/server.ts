@@ -232,45 +232,51 @@ function decisionFor(tool: string, ok: boolean, errorCode: string | null): strin
 export async function finishToolCall(
   input: ToolCallTrail & {
     toolCallId: string | null;
-    outcome: 'ok' | 'failed';
+    claim?: MutationClaim | null;
+    outcome: 'ok' | 'failed' | 'unknown';
     errorCode: string | null;
     durationMs: number;
     decision?: string;
   },
-): Promise<void> {
+): Promise<unknown> {
   try {
-    if (input.toolCallId) {
-      await input.database
-        .update(toolCalls)
-        .set({
+    return await input.database.transaction(async tx => {
+      if (input.toolCallId) {
+        const [updated] = await tx
+          .update(toolCalls)
+          .set({
+            outcome: input.outcome,
+            errorCode: input.errorCode,
+            durationMs: input.durationMs,
+            ...(input.decision ? { decision: input.decision } : {}),
+          })
+          .where(eq(toolCalls.id, input.toolCallId)).returning({ id: toolCalls.id });
+        if (!updated) throw new Error('Action audit unavailable');
+      }
+
+      await tx.insert(auditEvents).values({
+        accountId: input.accountId,
+        actor: 'agent',
+        action: 'tool.call',
+        subjectType: 'tool_call',
+        subjectId: input.toolCallId,
+        ip: input.ip,
+        meta: {
+          tool: input.tool,
+          deviceId: input.deviceId,
           outcome: input.outcome,
           errorCode: input.errorCode,
           durationMs: input.durationMs,
-          ...(input.decision ? { decision: input.decision } : {}),
-        })
-        .where(eq(toolCalls.id, input.toolCallId));
-    }
-
-    await input.database.insert(auditEvents).values({
-      accountId: input.accountId,
-      actor: 'agent',
-      action: 'tool.call',
-      subjectType: 'tool_call',
-      subjectId: input.toolCallId,
-      ip: input.ip,
-      meta: {
-        tool: input.tool,
-        deviceId: input.deviceId,
-        outcome: input.outcome,
-        errorCode: input.errorCode,
-        durationMs: input.durationMs,
-      },
+        },
+      });
+      if (input.claim && input.outcome !== 'unknown') {
+        return saveReceipt(tx, input.claim, receiptFor(input.claim.actionId, input.outcome, input.errorCode));
+      }
+      return null;
     });
-  } catch (error) {
-    input.log?.warn(
-      { err: (error as Error).message, tool: input.tool },
-      'could not close a tool call row',
-    );
+  } catch {
+    input.log?.warn({ tool: input.tool, toolCallId: input.toolCallId }, 'could not close a tool call row');
+    return null;
   }
 }
 
@@ -438,25 +444,24 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
               }
             : null;
 
+        let toolCallId: string | null;
+        const unknown = () => json(rpcResult(id, receiptFor(claim!.actionId, 'failed', 'E_ACTION_UNKNOWN')), 409);
         if (claim) {
-          const reserved = await reserveMutation(options.database, claim);
+          const reserved = await reserveMutation(options.database, claim,
+            argsShapeOf(parsed.data as Record<string, unknown>)).catch(() => null);
+          if (!reserved) return json(rpcError(id, -32603, 'Action reservation unavailable.'), 503);
           if (reserved.kind === 'conflict') {
             return json(rpcError(id, -32602, 'That action id already names a different call.'), 409);
           }
-          if (reserved.kind === 'unknown') {
-            return json(rpcResult(id, receiptFor(claim.actionId, 'failed', 'E_ACTION_UNKNOWN')), 409);
-          }
-          if (reserved.kind === 'repeat') {
-            return json(rpcResult(id, reserved.receipt));
-          }
+          if (reserved.kind === 'unknown') return unknown();
+          if (reserved.kind === 'repeat') return json(rpcResult(id, reserved.receipt));
+          toolCallId = reserved.toolCallId;
+        } else {
+          toolCallId = await beginToolCall({
+            ...trail, args: parsed.data as Record<string, unknown>, idempotencyKey: idempotencyKey(params),
+          }).catch(() => null);
         }
-
         const startedAt = Date.now();
-        const toolCallId = await beginToolCall({
-          ...trail,
-          args: parsed.data as Record<string, unknown>,
-          idempotencyKey: idempotencyKey(params),
-        }).catch(() => null);
         if (toolCallId === null) {
           // E02: the row is a precondition. Without it there is nothing to say this ran.
           return json(
@@ -483,14 +488,8 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           });
 
           const errorCode = answer.ok ? null : (answer.error?.code ?? null);
-          if (claim) {
-            await saveReceipt(
-              options.database,
-              claim,
-              receiptFor(claim.actionId, answer.ok ? 'ok' : 'failed', errorCode),
-            );
-          }
-          await finishToolCall({
+          const saved = await finishToolCall({
+            claim,
             ...trail,
             toolCallId,
             outcome: answer.ok ? 'ok' : 'failed',
@@ -498,6 +497,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             durationMs: Date.now() - startedAt,
             decision: decisionFor(name, answer.ok, errorCode),
           });
+          if (claim) return saved ? json(rpcResult(id, saved)) : unknown();
 
           return json(
             rpcResult(id, {
@@ -514,10 +514,14 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           // The device dropped, timed out, or refused the scope. That is a tool failure the
           // client can act on, not a broken server, so it comes back inside the result.
           const code = (error as { code?: string }).code ?? 'E_INTERNAL';
-          // A refusal the device stated is a known failure. A dropped channel is not: its receipt
-          // stays empty, so the id can never be run a second time.
-          if (claim && (error as { code?: string }).code) {
-            await saveReceipt(options.database, claim, receiptFor(claim.actionId, 'failed', code));
+          if (claim) {
+            const refused = code === 'E_APPROVAL_REQUIRED' || code === 'E_SCOPE_DENIED' || code === 'E_DEVICE_BUSY';
+            const saved = await finishToolCall({
+              ...trail, claim, toolCallId, outcome: refused ? 'failed' : 'unknown',
+              errorCode: refused ? code : 'E_ACTION_UNKNOWN', durationMs: Date.now() - startedAt,
+              decision: decisionFor(name, false, code),
+            });
+            return saved ? json(rpcResult(id, saved)) : unknown();
           }
           await finishToolCall({
             ...trail,

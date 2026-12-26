@@ -2,6 +2,25 @@
 
 Fastify service. Three responsibilities: the REST API the dashboard uses, the long-lived WebSocket channel the Windows agent dials out to, and the MCP endpoint the AI clients connect to.
 
+## Mutation retries (D09)
+
+Send a fresh, opaque `params.action_id` for each intended mutation and keep it
+unchanged across retries. Use 16–64 ASCII letters, digits, underscores or
+hyphens. A missing or malformed ID returns HTTP 400. The first request binds it
+to the authenticated account, client, device, tool and SHA-256 of the
+canonical validated arguments. A different binding returns HTTP 409.
+
+The server commits the reservation and audit start before dispatch. The device
+journals and executes locally. A second PostgreSQL transaction saves the audit
+outcome, event and metadata-only receipt together. The initial response and
+matching retries return that same receipt with the current JSON-RPC request ID.
+Mutations return no file or command output. Reads keep their normal responses.
+
+HTTP 409 with `E_ACTION_UNKNOWN` means the action is pending or its outcome
+could not be confirmed. Check the machine before considering another action.
+Never generate a fresh ID to retry an uncertain operation. An hourly job
+prunes receipts older than 24 hours. Keep action IDs unique even after expiry.
+
 ## Modules
 - `src/http` - REST: auth, devices, pairing, usage, admin
 - `src/ws` - agent channel: handshake, challenge, request/response, heartbeat

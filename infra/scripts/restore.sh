@@ -29,22 +29,20 @@ if [[ "$DB_NAME" != *_restore_test && "${RESTORE_CONFIRM:-}" != "yes" ]]; then
   exit 65
 fi
 
-# Nothing may serve from this database while pg_restore drops and recreates its tables. The stop
-# is a trap, so the server comes back even when the restore fails part-way.
-# Opt in, never guess: a CI runner has docker installed and no stack running, and stopping a
-# "server" that is not there failed a restore drill for the wrong reason.
+# Nothing may serve from this database while pg_restore drops and recreates its tables. Only a scratch drill can run without the service.
+stopped=0
 COMPOSE_FILE="${COMPOSE_FILE:-}"
 if [[ "${RESTORE_STOP_SERVER:-0}" == "1" ]] && [[ -n "$COMPOSE_FILE" ]] && [[ -f "$COMPOSE_FILE" ]] && command -v docker >/dev/null 2>&1; then
   echo "stopping the server so nothing serves from the database during the restore"
   docker compose -f "$COMPOSE_FILE" stop server
-  trap 'echo "starting the server again"; docker compose -f "$COMPOSE_FILE" start server' EXIT
-else
-  echo "WARNING: the server was not stopped for this restore." >&2
-  echo "  Set COMPOSE_FILE, or stop it yourself; a running server will serve half-restored tables." >&2
+  stopped=1
+elif [[ "$DB_NAME" != *_restore_test || "${RESTORE_STOP_SERVER:-0}" == 1 ]]; then
+  echo "Cannot verify service stop. Set RESTORE_STOP_SERVER=1 and COMPOSE_FILE." >&2
+  exit 67
 fi
 
 echo "restoring $DUMP_FILE into $DB_NAME"
-pg_restore --dbname="$DATABASE_URL" --clean --if-exists --no-owner "$DUMP_FILE"
+pg_restore --exit-on-error --dbname="$DATABASE_URL" --clean --if-exists --no-owner "$DUMP_FILE"
 
 # A dump carries sessions, OAuth grants, passkeys and devices as they were when it was taken, so
 # anything revoked afterwards comes back alive. The ledger is excluded from the dump (backup.sh)
@@ -56,4 +54,9 @@ if ! node "$(dirname "$0")/../../apps/server/scripts/reconcile-restore.mjs"; the
   exit 66
 fi
 
+# Check database readiness while the application is still stopped.
+[[ "$(psql -XAt --set=ON_ERROR_STOP=1 --dbname="$DATABASE_URL" --command='SELECT 1')" == 1 ]] || exit 68
+if [[ "${stopped:-0}" == 1 ]]; then
+  docker compose -f "$COMPOSE_FILE" start server
+fi
 echo "restore finished"

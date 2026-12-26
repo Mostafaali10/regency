@@ -35,8 +35,8 @@ export default function PrivacyPage() {
       <div className="panel">
         <ul className="muted">
           <li>
-            <strong>Your account:</strong> the name and address Google gives us, with the address
-            sealed by a key that is not in the database.
+            <strong>Your account:</strong> the name and email Google provides. The accounts table encrypts
+            the email and stores a lookup hash. Better Auth stores the email in plain text in auth_user.email.
           </li>
           <li>
             <strong>Your machines:</strong> the name you gave a device, its public key, and which
@@ -84,17 +84,17 @@ export default function PrivacyPage() {
       <h2>How long</h2>
       <div className="panel">
         <p className="muted">
-          Call receipts are deleted after a day: they exist only so that a retry cannot run a call
-          twice. Everything else stays while your account exists.
+          An hourly job removes mutation receipts older than 24 hours. This limit does
+          not apply to account records, audit history or backups.
         </p>
       </div>
 
       <h2>Removing it</h2>
       <div className="panel">
         <p className="muted">
-          Unlink a machine and it stops working immediately. Deleting your account removes it and
-          everything that hangs off it, because every table is declared to cascade from the account
-          row. Ask from the address that invited you to the beta and it is done.
+          Unlinking revokes device access. Removing the account row deletes linked
+          devices, calls and audit events. It does not itself erase the separate sign-in
+          record, receipts or existing backups.
         </p>
       </div>
 

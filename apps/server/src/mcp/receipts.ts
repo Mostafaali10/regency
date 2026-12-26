@@ -20,7 +20,7 @@ export type MutationClaim = {
  * never reported back: it must never be run again, because the machine may already have acted.
  */
 export type Reservation =
-  | { kind: 'new' }
+  | { kind: 'new'; toolCallId: string }
   | { kind: 'repeat'; receipt: unknown }
   | { kind: 'conflict' }
   | { kind: 'unknown' };
@@ -56,7 +56,8 @@ export async function pruneReceipts(db: Database): Promise<void> {
  * reads the row the winner left. Committing before the socket write is what turns a crash on the
  * way back into an unknown outcome instead of a second execution.
  */
-export async function reserveMutation(db: Database, claim: MutationClaim): Promise<Reservation> {
+export async function reserveMutation(db: Database, claim: MutationClaim,
+  argsShape: Record<string, string>): Promise<Reservation> {
   return db.transaction(async tx => {
     const [won] = await tx
       .insert(mutationReceipts)
@@ -76,7 +77,12 @@ export async function reserveMutation(db: Database, claim: MutationClaim): Promi
         await tx.delete(mutationReceipts).where(eq(mutationReceipts.actionId, claim.actionId));
         return { kind: 'conflict' } as const;
       }
-      return { kind: 'new' } as const;
+      const [call] = await tx.insert(toolCalls).values({
+        accountId: claim.accountId, deviceId: claim.deviceId, tool: claim.tool,
+        argsHash: claim.argsHash, argsShape, outcome: 'running', decision: 'requested',
+      }).returning({ id: toolCalls.id });
+      if (!call) throw new Error('Action audit unavailable');
+      return { kind: 'new', toolCallId: call.id } as const;
     }
 
     const [row] = await tx
@@ -98,8 +104,8 @@ export async function reserveMutation(db: Database, claim: MutationClaim): Promi
 }
 
 /** Record what the call ended as. The first answer wins; a later one changes nothing. */
-export async function saveReceipt(db: Database, claim: MutationClaim, receipt: unknown): Promise<void> {
-  await db
+export async function saveReceipt(db: Pick<Database, "update">, claim: MutationClaim, receipt: ReturnType<typeof receiptFor>) {
+  const [saved] = await db
     .update(mutationReceipts)
     .set({ receipt })
     .where(
@@ -109,7 +115,10 @@ export async function saveReceipt(db: Database, claim: MutationClaim, receipt: u
         eq(mutationReceipts.clientId, claim.clientId),
         eq(mutationReceipts.deviceId, claim.deviceId),
         eq(mutationReceipts.tool, claim.tool),
+        eq(mutationReceipts.argsHash, claim.argsHash),
         isNull(mutationReceipts.receipt),
       ),
-    );
+    ).returning({ receipt: mutationReceipts.receipt });
+  if (!saved) throw new Error('Action receipt unavailable');
+  return saved.receipt;
 }
