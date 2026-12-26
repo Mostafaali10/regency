@@ -65,9 +65,9 @@ export default function TermsPage() {
       <h2>Stopping</h2>
       <div className="panel">
         <p className="muted">
-          Unlink a machine and it stops immediately; delete your account and everything that hangs
-          off it goes with it. Either can be done from the dashboard, or by asking from the address
-          that invited you to the beta.
+          Unlinking revokes access. Removing the account row deletes linked devices,
+          calls and audit events. The separate sign-in record contains your email in plain text.
+          Backups are separate. An hourly job removes mutation receipts older than 24 hours.
         </p>
       </div>
 

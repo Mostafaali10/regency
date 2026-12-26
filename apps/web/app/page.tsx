@@ -12,8 +12,9 @@ export default function LandingPage() {
       <div className="panel">
         <strong>1. Approval happens on your device.</strong>
         <p className="muted">
-          Every write, delete, command or privileged action needs an approval produced at the
-          machine. A stolen session cannot produce one.
+          Your device can automatically create new plain .txt files directly in Documents/Regency Data
+          within the 256-file and 10 MiB limits. Other writes, deletes, commands and privileged
+          actions require your approval on the machine.
         </p>
       </div>
 

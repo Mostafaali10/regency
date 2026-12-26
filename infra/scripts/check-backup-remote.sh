@@ -49,6 +49,13 @@ if [[ -n "$LISTED" && "$LISTED" != "${#PAYLOAD}" ]]; then
   exit 65
 fi
 
+rclone deletefile "$PROBE"
+listing="$(rclone lsf --include "${PROBE##*/}" "$BACKUP_REMOTE")"
+if [[ -n "$listing" ]]; then
+  echo "ERROR: probe still present after deletion" >&2
+  exit 65
+fi
+trap - EXIT
 echo "ok: $BACKUP_REMOTE takes a write, reads it back, and deletes it"
 
 if rclone about "$BACKUP_REMOTE" >/dev/null 2>&1; then
@@ -63,12 +70,15 @@ fi
 if [[ -n "${DATABASE_URL:-}" ]] && command -v psql >/dev/null 2>&1 && command -v pg_dump >/dev/null 2>&1; then
   SERVER_MAJOR="$(psql "$DATABASE_URL" -Atc 'show server_version_num' | cut -c1-2)"
   CLIENT_MAJOR="$(pg_dump --version | sed -E 's/.* ([0-9]+)\.[0-9]+.*/\1/')"
-  if [[ "$SERVER_MAJOR" != "$CLIENT_MAJOR" ]]; then
+  if [[ ! "$SERVER_MAJOR" =~ ^[0-9]+$ || "$SERVER_MAJOR" != "$CLIENT_MAJOR" ]]; then
     echo "ERROR: pg_dump is major $CLIENT_MAJOR and the server is major $SERVER_MAJOR." >&2
     echo "  Install the client that matches the server before trusting the dump." >&2
     exit 66
   fi
   echo "pg_dump: major $CLIENT_MAJOR, same as the server"
+elif [[ "${REQUIRE_PG_CHECK:-0}" == 1 ]]; then
+  echo "ERROR: PostgreSQL version check required" >&2
+  exit 66
 else
   echo "pg_dump: skipped, DATABASE_URL or the PostgreSQL client is not set"
 fi

@@ -19,11 +19,12 @@ missing=0
 for series in \
   'regency_build_info{' \
   'regency_http_requests_total{' \
+  'regency_http_request_duration_ms_sum{' \
   'regency_http_request_duration_ms_count{' \
   'regency_rate_limit_refusals_total{' \
   'regency_agent_connections_open{'
 do
-  if ! grep -qF "${series}" <<<"${scrape}"; then
+  if ! grep -q "^${series}" <<<"${scrape}"; then
     echo "missing: ${series}" >&2
     missing=1
   fi
