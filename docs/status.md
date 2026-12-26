@@ -291,3 +291,14 @@ Still deferred, with the reason each one is deferred:
   and `infra/scripts/check-metrics.sh` fails a deploy whose scrape is missing a series a rule uses.
 - What is left is deployment, not code: running Prometheus and the blackbox exporter that probes
   `/api/health/ready`. `docs/monitoring.md` has the scrape config for both.
+
+## The mutation response contract (2026-12-26)
+
+A mutating call answers with the tool's own result, so a command's output and a write's path reach
+the model that asked. A retry of the same action id is answered from the stored receipt instead,
+which holds `action_id`, `outcome` and an error code and no output at all: the server cannot both
+store nothing and replay it. When the receipt could not be committed, the call reports
+`E_ACTION_UNKNOWN` rather than success, because a retry that cannot find a receipt would otherwise
+have nothing to deduplicate on. A refusal the device stated, such as a denied approval or a scope
+that does not reach, comes back with its own code and message. `test/audit.test.ts` (D09) holds
+the first, the third and the fourth.
