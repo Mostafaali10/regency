@@ -42,7 +42,7 @@ const OWNERS: Record<string, string> = {
   'POST /api/step-up/verify': 'authenticator.ts',
   'GET /api/pause': 'revoke-all-b02.test.ts',
   'POST /api/pause': 'revoke-all-b02.test.ts',
-  'GET /api/audit': 'audit-export-e03.test.ts',
+  'GET /api/audit': 'audit-history.test.ts',
   'POST /api/audit/export': 'audit-export-e03.test.ts',
   'GET /api/agent/update': 'update-manifest.test.ts',
   'GET /api/clients': 'clients-e06.test.ts',

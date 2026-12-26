@@ -8,7 +8,7 @@
 import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@regency/protocol';
@@ -185,6 +185,21 @@ afterAll(async () => {
 });
 
 describe('P3 MCP endpoint', () => {
+  it('E02 HTTP 503 prevents dispatch when the audit insert fails', async () => {
+    const dispatch = vi.spyOn(channel!, 'request');
+    const insert = vi.spyOn(database.db, 'insert').mockImplementationOnce(() => { throw new Error('audit unavailable'); });
+    try {
+      const response = await call({ jsonrpc: '2.0', id: 8, method: 'tools/call',
+        params: { name: 'fs_read', arguments: { path: 'notes.txt' } } });
+      expect(response.statusCode).toBe(503);
+      expect(insert).toHaveBeenCalledOnce();
+      expect(dispatch).not.toHaveBeenCalled();
+    } finally {
+      insert.mockRestore();
+      dispatch.mockRestore();
+    }
+  });
+
   it('A05 rejects production startup with a development token', () => {
     expect(() => loadConfig({
       NODE_ENV: 'production', DATABASE_URL: config.DATABASE_URL, SESSION_SECRET: config.SESSION_SECRET,

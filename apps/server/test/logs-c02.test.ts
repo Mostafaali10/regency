@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { PassThrough } from 'node:stream';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
@@ -34,6 +35,27 @@ afterAll(async () => {
 });
 
 describe('C02: the log line says what happened and nothing it should not', () => {
+  it('keeps body, tool values, paths and database failures out of logs', async () => {
+    const markers = ['body', 'argument', 'path', 'database'].map(k => k + '-' + Date.now());
+    let databaseFailure = '';
+    app.post('/test-log-failure', async () => {
+      try {
+        await database.db.execute(sql`select ${markers[3]}::integer`);
+      } catch (error) {
+        databaseFailure = String((error as Error).cause ?? error);
+        throw error;
+      }
+    });
+    const response = await app.inject({ method: 'POST', url: '/test-log-failure',
+      payload: { message: markers[0], params: { name: 'fs_write', arguments: {
+        content: markers[1], path: 'folder/' + markers[2] + '.txt',
+      } } } });
+    expect(response.statusCode).toBe(500);
+    expect(databaseFailure).toContain(markers[3]);
+    expect(written).toContain('/test-log-failure');
+    for (const marker of markers) expect(written).not.toContain(marker);
+  });
+
   it('never writes the query string, a header value or an error message', async () => {
     const canary = 'CANARY-c02-' + Date.now();
     await app.inject({

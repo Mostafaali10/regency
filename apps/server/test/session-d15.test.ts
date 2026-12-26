@@ -1,3 +1,5 @@
+import { eq } from 'drizzle-orm';
+import { authSession, authUser } from '../src/db/auth-schema.js';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
@@ -90,5 +92,11 @@ describe('D15: a sign-in does not end the account sessions that already exist', 
     // sign-out-everywhere, and nothing here is it.
     expect(await whoami(second)).toBe(401);
     expect(await whoami(first)).toBe(200);
+    const [user] = await database.db.select().from(authUser).where(eq(authUser.email, email));
+    const owned = eq(authSession.userId, user!.id);
+    const records = await database.db.select().from(authSession).where(owned);
+    expect(records.some(row => Math.abs(row.expiresAt.getTime() - Date.now() - 86400000) < 60000)).toBe(true);
+    await database.db.update(authSession).set({ expiresAt: new Date(Date.now() - 1000) }).where(owned);
+    expect(await whoami(first)).toBe(401);
   });
 });
