@@ -560,7 +560,7 @@ describe('D09 mutation identity', () => {
   });
 
   async function call(key: unknown, overrides: {
-    name?: string; args?: object; client?: string; device?: string; account?: string; lose?: boolean;
+    name?: string; args?: object; client?: string; device?: string; account?: string; lose?: boolean; removeAudit?: boolean;
   } = {}) {
     const endpoint = createJsonRpcHandler({
       config, database: database.db,
@@ -569,7 +569,10 @@ describe('D09 mutation identity', () => {
         close: () => {},
         async request(device, message) {
           effects.push(device + '/' + message.actionId);
-          if (overrides.lose) throw new Error('agent channel dropped');
+          if (overrides.removeAudit) {
+            await database.db.delete(toolCalls).where(eq(toolCalls.id, message.toolCallId!));
+          }
+          if (overrides.lose) throw Object.assign(new Error('agent channel dropped'), { code: 'E_DEVICE_OFFLINE' });
           return { ok: true, result: { path: write.path, bytes_written: 8 }, elapsed_ms: 1 };
         },
       }),
@@ -596,9 +599,7 @@ describe('D09 mutation identity', () => {
     expect(repeat.status).toBe(200);
     const body = await first.text();
     const again = await repeat.text();
-    // The first call answers with the tool's own result, so a caller still sees a command's
-    // output. Only the retry is answered from the receipt, and the receipt holds no output.
-    expect(body).toContain(write.path);
+    expect(body).toBe(again);
     expect(again).toContain(key);
     expect(again).not.toContain(write.path);
     expect(again).not.toContain(write.content);
@@ -672,9 +673,18 @@ describe('D09 mutation identity', () => {
     expect(JSON.stringify(saved)).not.toContain(write.content);
   });
 
+  it('D09 never publishes success if the audit completion cannot commit', async () => {
+    const key = randomUUID();
+    expect((await call(key, { removeAudit: true })).status).toBe(409);
+    expect((await call(key)).status).toBe(409);
+    expect(effects.filter(v => v.endsWith(key))).toHaveLength(1);
+  });
+
   it('D09 an unknown device outcome never triggers another mutation', async () => {
     const key = randomUUID();
-    await call(key, { lose: true });
+    const lost = await call(key, { lose: true });
+    expect(lost.status).toBe(409);
+    expect(await lost.text()).toContain('E_ACTION_UNKNOWN');
     const retry = await call(key);
     expect(retry.status).toBe(409);
     expect(await retry.text()).toContain('E_ACTION_UNKNOWN');
