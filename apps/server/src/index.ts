@@ -2,7 +2,7 @@ import { buildApp } from './app.js';
 import { createDb } from './db/client.js';
 import { loadConfig } from './lib/config.js';
 import { attachAgentChannel } from './ws/channel.js';
-import { pruneReceipts } from './mcp/receipts.js';
+import { pruneReceipts, sweepUnfinished } from './mcp/receipts.js';
 
 const config = loadConfig();
 
@@ -27,6 +27,7 @@ await app.listen({ port: config.PORT, host: config.HOST });
 // A receipt is only useful until the client stops retrying. Sweeping hourly keeps the table at
 // roughly one day of mutating calls without a separate worker to run.
 const receiptSweep = setInterval(() => {
+  void sweepUnfinished(database.db).catch(() => app.log.warn("Unfinished call sweep failed"));
   void pruneReceipts(database.db).catch((error: unknown) => {
     app.log.warn({ err: (error as Error).message }, 'could not prune mutation receipts');
   });

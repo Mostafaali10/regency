@@ -656,6 +656,19 @@ describe('D09 mutation identity', () => {
     expect(effects.filter(v => v.endsWith(key))).toHaveLength(1);
   });
 
+  it('only overdue running calls become unknown in the receipt sweep', async () => {
+    const { sweepUnfinished } = await import('../src/mcp/receipts.js');
+    const call = { accountId, deviceId: DEVICE_ID, tool: 'fs_read', outcome: 'running' };
+    const old = new Date(Date.now() - 3600000);
+    const rows = await database.db.insert(toolCalls).values([
+      { ...call, createdAt: old }, call, { ...call, createdAt: old, outcome: 'ok' },
+    ]).returning();
+    await sweepUnfinished(database.db);
+    const outcomes = await Promise.all(rows.map(async row =>
+      (await database.db.select().from(toolCalls).where(eq(toolCalls.id, row.id)))[0]!.outcome));
+    expect(outcomes).toEqual(['unknown', 'running', 'ok']);
+  });
+
   it('D09 cleanup removes only receipts older than 24 hours', async () => {
     const { mutationReceipts } = await import('../src/db/schema.js');
     const { pruneReceipts } = await import('../src/mcp/receipts.js');

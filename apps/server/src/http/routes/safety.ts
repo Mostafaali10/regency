@@ -1,6 +1,7 @@
 import { sealIp } from '../../lib/ip.js';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
-import { count, desc, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { and, sql, count, desc, eq } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { accounts, auditEvents, toolCalls } from '../../db/schema.js';
 import type { Config } from '../../lib/config.js';
@@ -104,9 +105,19 @@ export const safetyRoutes: FastifyPluginAsync<{
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
 
+    const anchor = z.object({ id: z.uuid(), at: z.iso.datetime({ offset: true }) }).nullable();
+    const parsed = z.object({ cursor: z.object({ calls: anchor, events: anchor }).optional() })
+      .safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ code: 'E_BAD_ARGS', message: 'Invalid audit cursor.' });
+    const cursor = parsed.data.cursor;
+    const before = (table: typeof toolCalls | typeof auditEvents, key: z.infer<typeof anchor> | undefined) =>
+      key === undefined ? undefined : key === null ? sql`false` :
+        sql`(${table.createdAt}, ${table.id}) < (${key.at}::timestamptz, ${key.id}::uuid)`;
     const { calls, events, callTotal, eventTotal } = await authorized(options.database, account, request, { action: 'audit.export' }, async tx => {
       const calls = await tx
         .select({
+          id: toolCalls.id,
+          precise: sql<string>`to_char(${toolCalls.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
           tool: toolCalls.tool,
           outcome: toolCalls.outcome,
           errorCode: toolCalls.errorCode,
@@ -115,30 +126,23 @@ export const safetyRoutes: FastifyPluginAsync<{
           createdAt: toolCalls.createdAt,
         })
         .from(toolCalls)
-        .where(eq(toolCalls.accountId, account.id))
-        .orderBy(desc(toolCalls.createdAt))
-        .limit(5000);
+        .where(and(eq(toolCalls.accountId, account.id), before(toolCalls, cursor?.calls)))
+        .orderBy(desc(toolCalls.createdAt), desc(toolCalls.id))
+        .limit(5001);
 
       const events = await tx
         .select({
+          id: auditEvents.id,
+          precise: sql<string>`to_char(${auditEvents.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
           action: auditEvents.action,
           subjectType: auditEvents.subjectType,
           meta: auditEvents.meta,
           createdAt: auditEvents.createdAt,
         })
         .from(auditEvents)
-        .where(eq(auditEvents.accountId, account.id))
-        .orderBy(desc(auditEvents.createdAt))
-        .limit(5000);
-
-      await tx.insert(auditEvents).values({
-        accountId: account.id,
-        actor: 'user',
-        action: 'audit.exported',
-        subjectType: 'account',
-        subjectId: account.id,
-        ip: sealIp(request.ip, options.config.keyRing),
-      });
+        .where(and(eq(auditEvents.accountId, account.id), before(auditEvents, cursor?.events)))
+        .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
+        .limit(5001);
 
       // E03: say whether this is the whole trail. A silent cap is a file that looks complete.
       const [callTotal] = await tx
@@ -150,17 +154,30 @@ export const safetyRoutes: FastifyPluginAsync<{
         .from(auditEvents)
         .where(eq(auditEvents.accountId, account.id));
 
+      await tx.insert(auditEvents).values({
+        accountId: account.id,
+        actor: 'user',
+        action: 'audit.exported',
+        subjectType: 'account',
+        subjectId: account.id,
+        ip: sealIp(request.ip, options.config.keyRing),
+      });
+
       return { calls, events, callTotal: Number(callTotal?.total ?? 0), eventTotal: Number(eventTotal?.total ?? 0) };
     });
+    const next = (rows: { id: string; precise: string }[]) =>
+      rows.length > 5000 ? { id: rows[4999]!.id, at: rows[4999]!.precise } : null;
+    const more = { calls: next(calls), events: next(events) };
+    const complete = !more.calls && !more.events;
     reply.header('content-disposition', 'attachment; filename="regency-audit.json"');
     return {
       exported_at: new Date().toISOString(),
       // A file that stops at the cap without saying so is a file somebody trusts and should not.
-      complete: calls.length === callTotal && events.length === eventTotal,
+      complete, nextCursor: complete ? null : more,
       limits: { calls: 5000, events: 5000 },
       counts: { calls: callTotal, events: eventTotal },
-      calls: calls.map((row) => ({ ...row, at: row.createdAt.toISOString(), createdAt: undefined })),
-      events: events.map((row) => ({ ...row, at: row.createdAt.toISOString(), createdAt: undefined })),
+      calls: calls.slice(0, 5000).map((row) => ({ ...row, precise: undefined, at: row.createdAt.toISOString(), createdAt: undefined })),
+      events: events.slice(0, 5000).map((row) => ({ ...row, precise: undefined, at: row.createdAt.toISOString(), createdAt: undefined })),
     };
   });
   /**
