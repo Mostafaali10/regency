@@ -590,7 +590,7 @@ describe('D09 mutation identity', () => {
     return database.db.select({ id: toolCalls.id }).from(toolCalls).where(eq(toolCalls.accountId, accountId));
   }
 
-  it('D09 same id and args twice creates one row and returns the same body', async () => {
+  it('D09 same id and args twice runs once, answers the first with the result and the retry with a receipt', async () => {
     const key = randomUUID();
     const before = (await rows()).length;
     const first = await call(key);
@@ -599,7 +599,9 @@ describe('D09 mutation identity', () => {
     expect(repeat.status).toBe(200);
     const body = await first.text();
     const again = await repeat.text();
-    expect(body).toBe(again);
+    // The first call answers with the tool's own result, so a caller still sees a command's
+    // output. Only the retry is answered from the receipt, and the receipt holds no output.
+    expect(body).toContain(write.path);
     expect(again).toContain(key);
     expect(again).not.toContain(write.path);
     expect(again).not.toContain(write.content);

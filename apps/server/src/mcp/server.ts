@@ -497,7 +497,11 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             durationMs: Date.now() - startedAt,
             decision: decisionFor(name, answer.ok, errorCode),
           });
-          if (claim) return saved ? json(rpcResult(id, saved)) : unknown();
+          // The caller gets the tool's own result, so a command's output and a write's path
+          // still reach the model. Only a retry, answered from the stored receipt, comes back
+          // without them. When the receipt could not be committed there is no honest answer to
+          // give, so the call reports unknown instead of success.
+          if (claim && !saved) return unknown();
 
           return json(
             rpcResult(id, {
@@ -514,23 +518,24 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           // The device dropped, timed out, or refused the scope. That is a tool failure the
           // client can act on, not a broken server, so it comes back inside the result.
           const code = (error as { code?: string }).code ?? 'E_INTERNAL';
-          if (claim) {
-            const refused = code === 'E_APPROVAL_REQUIRED' || code === 'E_SCOPE_DENIED' || code === 'E_DEVICE_BUSY';
-            const saved = await finishToolCall({
-              ...trail, claim, toolCallId, outcome: refused ? 'failed' : 'unknown',
-              errorCode: refused ? code : 'E_ACTION_UNKNOWN', durationMs: Date.now() - startedAt,
-              decision: decisionFor(name, false, code),
-            });
-            return saved ? json(rpcResult(id, saved)) : unknown();
-          }
-          await finishToolCall({
+          // A refusal the device stated is a failure the client can act on, so it comes back with
+          // its reason. A dropped channel is not: nothing says whether the call ran, so the receipt
+          // is the only honest answer, and the claim keeps a retry from running it a second time.
+          const refused =
+            code === 'E_APPROVAL_REQUIRED' || code === 'E_SCOPE_DENIED' || code === 'E_DEVICE_BUSY';
+          const outcome = claim && !refused ? 'unknown' : 'failed';
+          const saved = await finishToolCall({
             ...trail,
+            claim,
             toolCallId,
-            outcome: 'failed',
-            errorCode: code,
+            outcome,
+            errorCode: outcome === 'unknown' ? 'E_ACTION_UNKNOWN' : code,
             durationMs: Date.now() - startedAt,
             decision: decisionFor(name, false, code),
           });
+          if (outcome === 'unknown') {
+            return saved ? json(rpcResult(id, saved)) : unknown();
+          }
           return json(
             rpcResult(id, {
               content: [
