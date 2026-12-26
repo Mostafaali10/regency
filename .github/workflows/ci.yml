@@ -196,6 +196,15 @@ jobs:
             exit 1
           fi
 
+      - name: The scripts that touch production fail closed
+        id: script_checks
+        run: |
+          # test-r1.sh stubs docker, pg_restore, psql, rclone and curl, then asserts that a
+          # failed restore leaves the server stopped, that the preflight refuses a target it
+          # cannot verify, and that the metrics check covers every series the rules use. It is
+          # here because a script nobody runs is a script nobody can trust.
+          bash infra/scripts/test-r1.sh
+
       - name: Build the server image
         id: server
         run: docker build -f apps/server/Dockerfile -t regency-server:ci .
