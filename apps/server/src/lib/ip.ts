@@ -18,7 +18,7 @@ export function sealIp(ip: string | null | undefined, ring: KeyRing): string | n
   return encryptField(ip, ring);
 }
 
-/** The address, when it can be read. A row from before sealing, or an unopenable one, is null. */
+/** Return legacy bare addresses unchanged. Missing values and unreadable envelopes return null. */
 export function openIp(value: string | null, ring: KeyRing): string | null {
   if (!value) {
     return null;
