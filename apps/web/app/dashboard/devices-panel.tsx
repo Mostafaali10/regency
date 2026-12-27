@@ -143,7 +143,7 @@ export function DevicesPanel() {
           <strong>No devices yet.</strong>
         </p>
         <p className="muted">
-          Install the Windows agent on the machine you want to control, sign in there, and confirm
+          <a href="/download">Install the Windows agent</a> on the machine you want to control, sign in there, and confirm
           the pairing on that machine. Then approve it here with your passkey.
         </p>
       </div>
