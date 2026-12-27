@@ -11,22 +11,19 @@
 #>
 [CmdletBinding()]
 param(
-    [string] $Output = (Join-Path $PSScriptRoot 'out'),
     [ValidatePattern('^\d+\.\d+\.\d+$')]
     [string] $Version = '0.1.1',
     [switch] $FrameworkDependent
 )
 
 $ErrorActionPreference = 'Stop'
+$Output = Join-Path $PSScriptRoot 'out'
 
 $project = Join-Path $PSScriptRoot '..\src\Regency.Agent\Regency.Agent.csproj'
 if (-not (Test-Path -LiteralPath $project)) {
     throw "No agent project at '$project'."
 }
 
-if ([IO.Path]::GetFullPath($Output) -ne [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'out'))) {
-    throw 'Publish into installer/out so the ZIP layout matches install.ps1.'
-}
 if (Test-Path -LiteralPath $Output) {
     if ((Get-Item -LiteralPath $Output).Attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw 'Refusing to clean a linked output directory.'
@@ -54,6 +51,7 @@ if (-not (Test-Path -LiteralPath $exe)) {
     throw "The build finished but there is no Regency.Agent.exe in '$Output'."
 }
 
+& (Join-Path $PSScriptRoot 'test-install.ps1') -Folder $PSScriptRoot
 $suffix = if ($FrameworkDependent) { '-framework-dependent' } else { '' }
 $zip = Join-Path $PSScriptRoot "RegencyAgent-$Version-win-x64$suffix.zip"
 $items = @($Output) + @('install.cmd', 'install.ps1', 'initialize-settings.ps1' |

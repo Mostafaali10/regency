@@ -14,7 +14,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string] $Source = (Join-Path $PSScriptRoot 'out'),
+    [string] $Source,
     [string] $InstallDir = (Join-Path $env:LOCALAPPDATA 'Regency\app'),
     [string] $ServerBase = 'https://regencyx.me',
     [switch] $NoStart,
@@ -22,6 +22,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if (!$Source) { $Source = Join-Path $PSScriptRoot 'out' }
 
 $exeName = 'Regency.Agent.exe'
 $sourceExe = Join-Path $Source $exeName
@@ -36,7 +37,8 @@ New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
 & (Join-Path $PSScriptRoot 'initialize-settings.ps1') -Path (Join-Path $dataDir 'agent.json') -ServerBase $ServerBase
 
 # A running agent holds its own files open, so the copy fails halfway through without this.
-Get-Process -Name 'Regency.Agent' -ErrorAction SilentlyContinue | ForEach-Object {
+Get-Process -Name 'Regency.Agent' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -eq (Join-Path $InstallDir $exeName) } | ForEach-Object {
     Write-Host "Stopping the running agent (pid $($_.Id))..."
     $_.CloseMainWindow() | Out-Null
     if (-not $_.WaitForExit(5000)) {
