@@ -150,4 +150,23 @@ describe('passkey lifecycle', () => {
     const revoke = await key.confirm(app, cookie, 'device.revoke', pending);
     expect((await call('/api/devices/' + pending + '/revoke', 'POST', undefined, revoke)).statusCode).toBe(200);
   });
+
+  it('D05 confirms a fresh sign-in without a passkey, and refuses an old one', async () => {
+    const target = await machine('pending');
+    const minted = await call('/api/step-up/sign-in', 'POST', { action: 'device.add', resourceId: target });
+    expect(minted.statusCode, minted.body).toBe(200);
+    const approved = await call('/api/devices/' + target + '/approve', 'POST', undefined, minted.json().proof);
+    expect(approved.statusCode, approved.body).toBe(200);
+
+    // Bound to the device it was minted for, like a passkey proof.
+    const other = await machine('pending');
+    const second = await call('/api/step-up/sign-in', 'POST', { action: 'device.add', resourceId: other });
+    expect((await call('/api/devices/' + target + '/approve', 'POST', undefined, second.json().proof)).statusCode).toBe(404);
+
+    // A sign-in older than the window is not a confirmation.
+    await db.update(authSession).set({ createdAt: new Date(Date.now() - 600_000) }).where(eq(authSession.userId, userId));
+    const stale = await machine('pending');
+    expect((await call('/api/step-up/sign-in', 'POST', { action: 'device.add', resourceId: stale })).statusCode).toBe(428);
+    cookie = await signIn();
+  });
 });

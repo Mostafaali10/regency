@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { sealIp } from '../../lib/ip.js';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
@@ -14,7 +15,7 @@ import { createRateLimiter } from '../../lib/rate-limit.js';
 import { accountForRequest, type SessionAccount } from '../../lib/session-account.js';
 import {
   actions, authorized, bindingFor, checkProof, digest, keyName, lockAccount,
-  refuse, sessionTag, type Intent, type Transaction,
+  refuse, sessionTag, SIGN_IN_PROOF_PREFIX, signedInRecently, type Intent, type Transaction,
 } from './step-up.js';
 
 const FIVE_MINUTES = 300_000;
@@ -204,5 +205,35 @@ export const passkeyRoutes: FastifyPluginAsync<{
         subjectType: 'account', subjectId: account.id, ip: sealIp(request.ip, config.keyRing), meta: { action: body.action } });
     });
     return { ok: true, action: body.action, proof: row.id };
+  });
+
+  /**
+   * A confirmation without a passkey.
+   *
+   * Passkeys are optional. A sign-in from the last five minutes is the same assurance: Google
+   * verified the person, and the session it made is newer than the window. It mints a proof the
+   * dashboard spends exactly once, so the action it authorizes is bound to the same session, the
+   * same target and the same payload a passkey proof would be.
+   */
+  app.post('/api/step-up/sign-in', async request => {
+    const account = await whoami(request);
+    const intent = request.body as Intent;
+    if (!actions.safeParse(intent?.action).success) refuse(400, 'E_BAD_ARGS', 'Unknown action.');
+    if (!signedInRecently(account)) refuse(428, 'E_STEP_UP_REQUIRED', 'Sign in again to confirm this.');
+    return database.transaction(async tx => {
+      await lockAccount(tx, account);
+      const binding = await bindingFor(tx, account, intent);
+      const [row] = await tx.insert(stepUps).values({
+        accountId: account.id, action: intent.action,
+        challenge: SIGN_IN_PROOF_PREFIX + randomUUID(), binding,
+        expiresAt: new Date(Date.now() + FIVE_MINUTES), consumedAt: new Date(),
+      }).returning({ id: stepUps.id });
+      await tx.insert(auditEvents).values({
+        accountId: account.id, actor: 'user', action: 'step_up.confirmed',
+        subjectType: 'account', subjectId: account.id, ip: sealIp(request.ip, config.keyRing),
+        meta: { action: intent.action, method: 'sign-in' },
+      });
+      return { proof: row!.id };
+    });
   });
 };

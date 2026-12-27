@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 /**
  * Sign-in, the way D18 does it: better-auth starts the Google flow and answers with the URL the
@@ -12,11 +12,25 @@ import { useState } from 'react';
 export default function SignInPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Read after mount: the address bar is not there while the server renders this page.
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    setFresh(new URLSearchParams(window.location.search).get("fresh") === "1");
+  }, []);
 
   async function continueWithGoogle(): Promise<void> {
     setBusy(true);
     setError(null);
     try {
+      // A confirmation is a sign-in from the last few minutes, so signing in again has to make a
+      // new session. Better Auth keeps the old one alive otherwise, and its age is what counts.
+      if (fresh) {
+        await fetch("/api/auth/sign-out", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: "{}",
+        });
+      }
       const answer = await fetch('/api/auth/sign-in/social', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -40,6 +54,7 @@ export default function SignInPage() {
     <main>
       <h1>Sign in</h1>
       <p className="muted">Regency uses your Google account to identify you. No password to keep.</p>
+      {fresh ? <p className="muted">Sign in again to confirm this change.</p> : null}
 
       <button className="button" type="button" onClick={continueWithGoogle} disabled={busy}>
         {busy ? 'Opening Google...' : 'Continue with Google'}
