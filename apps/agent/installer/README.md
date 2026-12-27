@@ -1,6 +1,9 @@
 # Agent installer
 
-Two scripts, no build system of their own:
+New installations connect to https://regencyx.me. An upgrade keeps the existing
+`server_base` in `%LOCALAPPDATA%\Regency\agent.json`, even if you pass `-ServerBase`.
+That parameter only sets an absent or empty address. If the settings cannot be read,
+installation stops before closing the existing agent. Run `./test-settings.ps1` to verify.
 
 ```powershell
 .\build.ps1                 # publish + zip, into .\out

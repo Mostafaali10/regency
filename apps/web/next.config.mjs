@@ -1,4 +1,4 @@
-﻿import path from 'node:path';
+import path from 'node:path';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -17,7 +17,7 @@ const nextConfig = {
   // environment at request time.
   // The dev server is reached through the tunnel while testing the connector, so that origin has
   // to be allowed; production serves one host and needs none of this.
-  allowedDevOrigins: ['mcp.wolfx.store'],
+  allowedDevOrigins: ['regencyx.me'],
 };
 
 export default nextConfig;

@@ -13,7 +13,7 @@ public sealed class AgentSettings
     /// Development overrides this through install.ps1's -ServerBase.
     /// </summary>
     [JsonPropertyName("server_base")]
-    public string ServerBase { get; set; } = "https://mcp.wolfx.store";
+    public string ServerBase { get; set; } = "https://regencyx.me";
 
     [JsonPropertyName("device_id")]
     public string? DeviceId { get; set; }

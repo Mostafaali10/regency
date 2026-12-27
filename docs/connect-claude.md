@@ -2,7 +2,8 @@
 
 This is the P3 deliverable: the steps a person follows to reach their own machine from the AI
 client they already use, what the client does on its own, and what to check when a call fails.
-Everything here was run against `https://mcp.wolfx.store` with a real paired Windows machine.
+Use `https://regencyx.me` for the hosted beta. An upgrade keeps the agent's configured
+server. Check its address before pairing if you previously used another host.
 
 ## What has to be true first
 
@@ -19,7 +20,7 @@ Everything here was run against `https://mcp.wolfx.store` with a real paired Win
 2. Give it the MCP endpoint, exactly:
 
    ```
-   https://mcp.wolfx.store/mcp
+   https://regencyx.me/mcp
    ```
 
 3. Claude registers itself (dynamic client registration), then opens the sign-in page. Sign in
