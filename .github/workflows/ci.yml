@@ -107,16 +107,7 @@ jobs:
           # Pending pairing state in Redis; the store contract test skips without it.
           REDIS_URL: redis://localhost:6379
         run: |
-          set +e
-          pnpm test > /tmp/test.log 2>&1
-          code=$?
-          if [ $code -ne 0 ]; then
-            grep -nE 'FAIL|AssertionError|Error:|expected' /tmp/test.log | head -12 | while IFS= read -r line; do
-              echo "::error::$(printf '%s' "$line" | sed 's/%/%25/g; s/\r//g')"
-            done
-          fi
-          cat /tmp/test.log
-          exit $code
+          pnpm test
           bash infra/scripts/verify-db.sh
           bash infra/scripts/test-backup-restore.sh
           ls -l /tmp/regency-offbox
