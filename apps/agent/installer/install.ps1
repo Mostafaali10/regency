@@ -17,7 +17,8 @@ param(
     [string] $Source = (Join-Path $PSScriptRoot 'out'),
     [string] $InstallDir = (Join-Path $env:LOCALAPPDATA 'Regency\app'),
     [string] $ServerBase = 'https://regencyx.me',
-    [switch] $NoStart
+    [switch] $NoStart,
+    [switch] $NoShortcuts
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,6 +51,7 @@ Copy-Item -Path (Join-Path $Source '*') -Destination $InstallDir -Recurse -Force
 $target = Join-Path $InstallDir $exeName
 Write-Host "Installed to $InstallDir"
 
+function Register-AgentShortcuts {
 $shell = New-Object -ComObject WScript.Shell
 
 $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
@@ -89,6 +91,9 @@ try {
     $auto.Save()
     Write-Host "Starts when this user signs in (Startup folder)"
 }
+
+}
+if (!$NoShortcuts) { Register-AgentShortcuts }
 
 if ($NoStart) {
     Write-Host "Not started (-NoStart)."

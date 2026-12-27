@@ -12,7 +12,8 @@
 [CmdletBinding()]
 param(
     [string] $Output = (Join-Path $PSScriptRoot 'out'),
-    [string] $Version = '0.1.0',
+    [ValidatePattern('^\d+\.\d+\.\d+$')]
+    [string] $Version = '0.1.1',
     [switch] $FrameworkDependent
 )
 
@@ -23,7 +24,13 @@ if (-not (Test-Path -LiteralPath $project)) {
     throw "No agent project at '$project'."
 }
 
+if ([IO.Path]::GetFullPath($Output) -ne [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'out'))) {
+    throw 'Publish into installer/out so the ZIP layout matches install.ps1.'
+}
 if (Test-Path -LiteralPath $Output) {
+    if ((Get-Item -LiteralPath $Output).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'Refusing to clean a linked output directory.'
+    }
     Remove-Item -LiteralPath $Output -Recurse -Force
 }
 
@@ -34,6 +41,8 @@ dotnet publish $project `
     -r win-x64 `
     --self-contained $selfContained `
     -p:Version=$Version `
+    -p:DebugType=None `
+    -p:DebugSymbols=false `
     -o $Output
 
 if ($LASTEXITCODE -ne 0) {
@@ -45,11 +54,18 @@ if (-not (Test-Path -LiteralPath $exe)) {
     throw "The build finished but there is no Regency.Agent.exe in '$Output'."
 }
 
-$zip = Join-Path $PSScriptRoot "RegencyAgent-$Version-win-x64.zip"
-if (Test-Path -LiteralPath $zip) {
-    Remove-Item -LiteralPath $zip -Force
+$suffix = if ($FrameworkDependent) { '-framework-dependent' } else { '' }
+$zip = Join-Path $PSScriptRoot "RegencyAgent-$Version-win-x64$suffix.zip"
+$items = @($Output) + @('install.cmd', 'install.ps1', 'initialize-settings.ps1' |
+    ForEach-Object { Join-Path $PSScriptRoot $_ })
+Compress-Archive -LiteralPath $items -DestinationPath $zip -Force
+$hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+Write-Host "SHA-256 $hash"
+if (!$FrameworkDependent) {
+    $manifest = Join-Path $PSScriptRoot '../../web/agent-release.json'
+    [ordered]@{version = $Version; sha256 = $hash} | ConvertTo-Json | Set-Content -LiteralPath $manifest -Encoding ASCII
+    & (Join-Path $PSScriptRoot 'test-package.ps1') -Zip $zip
 }
-Compress-Archive -Path (Join-Path $Output '*') -DestinationPath $zip
 
 $size = [math]::Round(((Get-ChildItem -LiteralPath $Output -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1MB), 1)
 
@@ -57,4 +73,4 @@ Write-Host ""
 Write-Host "Folder $Output ($size MB)"
 Write-Host "Zip    $zip"
 Write-Host ""
-Write-Host "Install it with:  .\install.ps1"
+Write-Host "Extract the ZIP and run install.cmd."
