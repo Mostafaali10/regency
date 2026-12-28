@@ -81,7 +81,29 @@ an "I have an invitation" path that carries a typed code into the same sign-in. 
 lists the line in order and can admit one person by hand, which also writes the address to the
 allowlist so the admission survives a fresh sign-in.
 
+## D24 — Passkeys are optional for connecting a device
+
+Owner's decision, 2026-12-28 21:29 EET, taken while testing a second account on a friend's PC.
+The device grant no longer requires an enrolled passkey. `activeGrant` keeps the ownership,
+status, revocation and scope checks and drops the `exists(passkeys)` condition, which is what
+turned a fresh account's consent request into a 400 whose message named neither the passkey nor
+the rule behind it. D22's "beta tool access requires an enrolled passkey" is withdrawn.
+
+What still holds from D22: approval, scope changes, revocation, account resume and audit export
+each require a fresh, single-use passkey confirmation once the account has one, and stay open
+while it has none (the D01 revision). Every new pairing still starts pending, and approval still
+names the exact pending device and public key. The local approval on the machine is untouched: it
+is the factor that decides a write or a command and it does not depend on the dashboard.
+
+What is weaker: connecting a machine to an account now rests on the sign-in session alone, so a
+live session can pair a machine without a second factor. What remains in the way is the pending
+approval step, the per-device grant and the audit trail. If passkeys come back as mandatory, this
+is the row to reverse.
+
 ## Change history
+
+- 2026-12-28: added D24 (owner's decision): passkeys are optional for connecting a device;
+  D22's mandatory-passkey rule is withdrawn and its step-up rules otherwise stand.
 
 - 2026-12-28: added D23 (owner's decision): invite links with a quota and a waitlist replace
   allowlist-only sign-up; D13's list becomes the admin override.

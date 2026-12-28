@@ -72,9 +72,13 @@ async function locked() {
 describe('passkey lifecycle', () => {
   it('D01 locks all four actions before enrolment', locked);
 
-  it('D01 keeps older active devices unavailable until enrolment', async () => {
+  it('D23 keeps an active device reachable before any passkey is enrolled', async () => {
+    // D23 made passkeys optional, so the grant no longer needs one. The device passes the
+    // ownership and scope checks and stops at the agent channel, which this harness does not
+    // run: the refusal that matters here is that it is no longer a 404.
     const read = await call('/api/devices/' + active + '/read', 'POST', { path: 'notes.txt' });
-    expect(read.statusCode).toBe(404);
+    expect(read.statusCode).toBe(503);
+    expect(read.json().code).toBe('E_CHANNEL_DOWN');
   });
 
   it('D02 rejects an unverified or stale bootstrap, then verifies a real registration', async () => {
