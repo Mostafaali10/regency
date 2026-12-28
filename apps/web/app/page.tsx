@@ -31,8 +31,10 @@ export default function LandingPage() {
       <div className="panel">
         <strong>3. The limits are enforced on the device.</strong>
         <p className="muted">
-          Allowed folders, scopes and the device key are checked by the agent itself, not only
-          by the server. A compromised server still cannot read your disk.
+          Allowed folders, scopes and the device key are checked by the agent itself, not only by
+          the server, so a compromised server cannot reach anything outside what you granted.
+          Inside those folders it can still ask for a read, which is what the read scope is for;
+          every call is recorded, and you can revoke the machine from your dashboard.
         </p>
       </div>
 
