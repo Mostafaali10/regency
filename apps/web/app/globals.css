@@ -221,12 +221,16 @@ li {
 
 .lp-wrap {
   width: 100%;
-  max-width: 78rem;
+  max-width: 72rem;
   margin: 0 auto;
   padding: 0 1.5rem;
 }
 
+/* ---------- nav ---------- */
+
 .lp-nav {
+  position: relative;
+  z-index: 3;
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -240,16 +244,12 @@ li {
 .lp-brand {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.7rem;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 1.15rem;
+  font-size: 1.28rem;
   letter-spacing: -0.03em;
   color: #f5f8fb;
-}
-
-.lp-brand:hover {
-  text-decoration: none;
 }
 
 .lp-brand svg {
@@ -258,26 +258,22 @@ li {
 
 .lp-nav-links {
   display: flex;
-  gap: 1.9rem;
+  gap: 2rem;
   font-size: 0.9rem;
-  color: var(--muted);
 }
 
 .lp-nav-links a {
-  color: inherit;
-}
-
-.lp-nav-links a:hover {
-  color: var(--text);
-  text-decoration: none;
+  color: var(--muted);
 }
 
 .lp-nav-actions {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.85rem;
 }
+
+/* ---------- buttons ---------- */
 
 .lp-btn {
   display: inline-flex;
@@ -285,13 +281,11 @@ li {
   justify-content: center;
   gap: 0.5rem;
   border-radius: 0.55rem;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   font-weight: 600;
   letter-spacing: -0.005em;
-  padding: 0.7rem 1.2rem;
-  line-height: 1.2;
-  border: 0;
-  cursor: pointer;
+  padding: 0.7rem 1.15rem;
+  white-space: nowrap;
 }
 
 .lp-btn:hover {
@@ -303,73 +297,76 @@ li {
   color: #062e2a;
 }
 
+.lp-btn-primary:hover {
+  background: #5eead4;
+}
+
 .lp-btn-ghost {
   color: var(--text);
   box-shadow: inset 0 0 0 1px var(--hairline);
 }
 
-.lp-btn-sm {
-  padding: 0.5rem 0.95rem;
-  font-size: 0.86rem;
+.lp-btn-ghost:hover {
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.34);
 }
 
-/* Hero: copy on the left, the diagram on the right. */
+/* ---------- hero ---------- */
+
 .lp-hero {
   position: relative;
   overflow: hidden;
-  padding: 4.5rem 0 3.5rem;
+  text-align: center;
+  padding: clamp(3rem, 6vw, 5.5rem) 0 0;
 }
 
 .lp-glow {
   position: absolute;
-  inset: -22rem -10rem auto -10rem;
-  height: 46rem;
-  background: radial-gradient(
-    620px 380px at 62% 34%,
-    rgba(45, 212, 191, 0.16),
-    rgba(45, 212, 191, 0) 70%
-  );
+  left: 50%;
+  top: -14rem;
+  width: min(80rem, 170%);
+  height: 48rem;
+  transform: translateX(-50%);
   pointer-events: none;
-}
-
-.lp-hero-grid {
-  position: relative;
-  display: grid;
-  grid-template-columns: 1.02fr 1fr;
-  gap: 4rem;
-  align-items: start;
+  background: radial-gradient(
+    38rem 24rem at 50% 42%,
+    rgba(45, 212, 191, 0.16),
+    rgba(45, 212, 191, 0) 68%
+  );
 }
 
 .lp-eyebrow {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.55rem;
-  font-size: 0.76rem;
-  font-weight: 550;
-  letter-spacing: 0.05em;
+  gap: 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
   color: #9fb0c6;
-  padding: 0.42rem 0.85rem;
+  padding: 0.45rem 0.9rem;
   border-radius: 99px;
+  background: rgba(30, 41, 59, 0.6);
   box-shadow: inset 0 0 0 1px var(--hairline);
-  background: rgba(17, 29, 51, 0.6);
 }
 
 .lp-dot {
-  width: 0.36rem;
-  height: 0.36rem;
+  width: 0.38rem;
+  height: 0.38rem;
   border-radius: 99px;
   background: var(--teal);
-  flex: none;
 }
 
 .lp-h1 {
+  position: relative;
   font-family: var(--font-display);
-  font-size: clamp(2.3rem, 3.5vw, 3.15rem);
-  line-height: 1.04;
   font-weight: 600;
+  font-size: clamp(2.15rem, 4.3vw, 4.1rem);
+  line-height: 1.05;
   letter-spacing: -0.04em;
-  margin: 1.5rem 0 0;
   color: #f5f8fb;
+  margin: 1.9rem auto 0;
+  max-width: 46rem;
+  text-wrap: balance;
 }
 
 .lp-h1 em {
@@ -378,228 +375,213 @@ li {
 }
 
 .lp-sub {
-  font-size: 1.06rem;
-  line-height: 1.62;
+  position: relative;
+  font-size: clamp(1rem, 1.15vw, 1.18rem);
+  line-height: 1.6;
+  letter-spacing: -0.008em;
   color: var(--muted);
-  margin: 1.4rem 0 0;
-  max-width: 32rem;
+  margin: 1.5rem auto 0;
+  max-width: 40rem;
 }
 
 .lp-cta {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem;
-  margin-top: 1.9rem;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 2.2rem;
 }
 
-/* ---- the diagram ---- */
-.lp-hero-copy {
-  padding-top: 0.6rem;
+.lp-cta .lp-btn {
+  padding: 0.85rem 1.55rem;
+  font-size: 0.95rem;
 }
 
-.lp-figure {
+.lp-under {
   position: relative;
+  margin: 1.1rem 0 0;
+  font-size: 0.8rem;
+  color: #64748b;
 }
 
-.lp-clients {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0.5rem;
-}
+/* ---------- the product panel ---------- */
 
-.lp-client {
+.lp-stage {
   position: relative;
-  background: #16233c;
-  box-shadow: inset 0 0 0 1px var(--hairline);
-  border-radius: 0.6rem;
-  padding: 0.7rem 0.3rem;
-  text-align: center;
-  font-size: 0.72rem;
-  font-weight: 500;
-  color: #c7d3e2;
-  letter-spacing: -0.005em;
-  white-space: nowrap;
+  max-width: 68rem;
+  margin: clamp(2.5rem, 5vw, 4rem) auto 0;
 }
 
-.lp-client::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: -1.15rem;
-  height: 1.15rem;
-  border-left: 1px dotted rgba(148, 163, 184, 0.55);
-}
-
-.lp-bus {
-  position: relative;
-  height: 0;
-  margin: 1.15rem 12.5% 0;
-  border-top: 1px dotted rgba(148, 163, 184, 0.55);
-}
-
-.lp-bus::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 0;
-  height: 1.35rem;
-  border-left: 1px dotted rgba(148, 163, 184, 0.55);
-}
-
-.lp-pill {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  width: max-content;
-  margin: 1.35rem auto 0;
-  padding: 0.34rem 0.7rem;
-  border-radius: 99px;
-  background: #0e1a2e;
-  box-shadow: inset 0 0 0 1px var(--hairline);
-  font-size: 0.68rem;
-  font-weight: 550;
-  color: #9fb0c6;
-  letter-spacing: 0.01em;
-}
-
-.lp-mark {
-  position: relative;
-  width: 3.5rem;
-  margin: 1rem auto 0;
-}
-
-.lp-mark svg {
-  display: block;
-  width: 100%;
-  height: auto;
-  position: relative;
-  z-index: 1;
-}
-
-.lp-mark::before {
-  content: "";
-  position: absolute;
-  inset: -5rem;
-  background: radial-gradient(closest-side, rgba(45, 212, 191, 0.3), rgba(45, 212, 191, 0) 72%);
-}
-
-.lp-stem {
-  width: 0;
-  height: 1.5rem;
-  margin: 0 0 0 50%;
-  border-left: 1px dotted rgba(148, 163, 184, 0.55);
-}
-
-/* ---- the product panel ---- */
 .lp-app {
-  border-radius: 0.85rem;
+  text-align: left;
+  border-radius: 1rem;
+  overflow: hidden;
   background: linear-gradient(180deg, #16233c, #101b2f);
   box-shadow:
-    inset 0 0 0 1px rgba(148, 163, 184, 0.18),
-    0 30px 70px -40px rgba(0, 0, 0, 0.85);
-  overflow: hidden;
-  text-align: left;
+    0 0 0 1px rgba(148, 163, 184, 0.18),
+    0 40px 90px -40px rgba(0, 0, 0, 0.85);
 }
 
 .lp-app-bar {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.62rem 0.9rem;
+  gap: 0.7rem;
+  height: 3.25rem;
+  padding: 0 1.25rem;
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
   background: rgba(9, 17, 31, 0.5);
-  font-size: 0.74rem;
-  font-weight: 550;
+  font-size: 0.85rem;
+  font-weight: 500;
   color: #dbe4ef;
+}
+
+.lp-app-bar svg {
+  display: block;
 }
 
 .lp-app-state {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  font-size: 0.66rem;
-  font-weight: 450;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 400;
   color: #8fa0b8;
 }
 
-.lp-pane {
-  padding: 0.7rem 0.9rem;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+.lp-app-body {
+  display: grid;
+  grid-template-columns: 1.25fr 0.95fr;
 }
 
-.lp-pane-h {
-  font-size: 0.6rem;
+.lp-req {
+  padding: 2.25rem 2.4rem 2rem;
+  border-right: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.lp-tag {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #e2b04a;
+}
+
+.lp-req h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.55rem;
+  letter-spacing: -0.025em;
+  color: #f5f8fb;
+  margin: 0.7rem 0 0;
+}
+
+.lp-path {
+  display: inline-block;
+  margin-top: 1rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.5rem;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  color: #cfdaea;
+  background: rgba(8, 15, 28, 0.75);
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.16);
+  overflow-wrap: anywhere;
+}
+
+.lp-why {
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--muted);
+  margin: 1rem 0 0;
+  max-width: 27rem;
+}
+
+.lp-why b {
+  color: #cfdaea;
+  font-weight: 500;
+}
+
+.lp-acts {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 1.5rem;
+}
+
+.lp-acts .lp-btn {
+  padding: 0.7rem 1.35rem;
+  font-size: 0.85rem;
+}
+
+.lp-acts .lp-btn-ghost {
+  color: #cbd6e4;
+}
+
+.lp-rec {
+  margin-top: 1.6rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: #6b7c95;
+}
+
+.lp-scope {
+  padding: 2rem 2.25rem;
+  background: rgba(8, 15, 28, 0.35);
+}
+
+.lp-scope-h {
+  font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: #7d8da6;
-  margin-bottom: 0.4rem;
 }
 
-.lp-rows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  font-size: 0.72rem;
-}
-
-.lp-rows li {
+.lp-row {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 0.75rem;
-  margin: 0;
-  padding: 0.22rem 0;
-  color: #cfdaea;
+  gap: 1rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+  font-size: 0.82rem;
 }
 
-.lp-rows li em {
-  font-style: normal;
+.lp-row:last-of-type {
+  border-bottom: 0;
+}
+
+.lp-row-k {
+  color: var(--muted);
+}
+
+.lp-row-v {
+  color: #e7eef7;
+  font-weight: 500;
+  text-align: right;
+}
+
+.lp-row-v.is-ok {
+  color: var(--teal);
+}
+
+.lp-scope-foot {
+  margin-top: 0.9rem;
+  font-size: 0.73rem;
+  line-height: 1.5;
   color: #6b7c95;
 }
 
-.lp-term {
-  margin: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.68rem;
-  line-height: 1.55;
-  color: #b9c7da;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
+/* ---------- guarantees, on paper ---------- */
 
-.lp-term b {
-  color: #6b7c95;
-  font-weight: 400;
-}
-
-.lp-online {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.6rem 0.9rem;
-  background: rgba(8, 15, 28, 0.45);
-  font-size: 0.7rem;
-  color: #8fa0b8;
-}
-
-.lp-live {
-  width: 0.4rem;
-  height: 0.4rem;
-  border-radius: 99px;
-  background: var(--teal);
-  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.15);
-  flex: none;
-}
-
-/* ---- guarantees, on paper ---- */
 .lp-guar {
+  margin-top: clamp(4rem, 8vw, 6rem);
+  padding: clamp(3.25rem, 6vw, 5.5rem) 0 clamp(3rem, 5vw, 5rem);
   background: var(--paper);
   color: var(--paper-ink);
-  padding: 5rem 0 5.5rem;
-  margin-top: 1rem;
 }
 
 .lp-guar-head {
@@ -607,8 +589,8 @@ li {
   align-items: flex-end;
   justify-content: space-between;
   gap: 2rem;
-  border-bottom: 1px solid var(--paper-line);
   padding-bottom: 1.6rem;
+  border-bottom: 1px solid var(--paper-line);
 }
 
 .lp-kick {
@@ -621,60 +603,62 @@ li {
 
 .lp-h2 {
   font-family: var(--font-display);
-  font-size: clamp(1.7rem, 2.6vw, 2.4rem);
   font-weight: 600;
+  font-size: clamp(1.7rem, 2.8vw, 2.6rem);
+  line-height: 1.1;
   letter-spacing: -0.035em;
-  line-height: 1.12;
-  margin: 0.8rem 0 0;
-  max-width: 34rem;
+  margin: 0.85rem 0 0;
+  max-width: 40rem;
   text-wrap: balance;
 }
 
 .lp-guar-note {
-  font-size: 0.82rem;
+  flex: 0 0 auto;
+  max-width: 16rem;
+  font-size: 0.85rem;
   line-height: 1.5;
   color: #8b98a9;
   text-align: right;
-  max-width: 15rem;
-  margin: 0;
 }
 
-.lp-claims {
+.lp-cols {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 0;
 }
 
-.lp-claim {
-  padding: 2.4rem 2.4rem 0.5rem 0;
+.lp-col {
+  padding: 2.5rem 2.5rem 0.5rem 0;
   border-right: 1px solid var(--paper-line);
 }
 
-.lp-claim:last-child {
+.lp-col:last-child {
   border-right: 0;
   padding-right: 0;
 }
 
-.lp-claim:not(:first-child) {
-  padding-left: 2.4rem;
+.lp-col:not(:first-child) {
+  padding-left: 2.5rem;
 }
 
-.lp-claim h3 {
+.lp-num {
   font-family: var(--font-display);
-  font-size: 1.28rem;
+  font-size: 0.8rem;
   font-weight: 600;
-  letter-spacing: -0.025em;
-  line-height: 1.24;
-  margin: 0;
-  max-width: 19rem;
-  color: var(--paper-ink);
-}
-
-.lp-claim-num {
+  letter-spacing: 0.06em;
   color: var(--teal-ink);
 }
 
-.lp-claim p {
+.lp-col h4 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(1.15rem, 1.5vw, 1.45rem);
+  line-height: 1.22;
+  letter-spacing: -0.025em;
+  margin: 1rem 0 0;
+  max-width: 19rem;
+}
+
+.lp-col p {
   font-size: 0.9rem;
   line-height: 1.62;
   color: var(--paper-muted);
@@ -682,171 +666,56 @@ li {
   max-width: 21rem;
 }
 
-/* ---- pricing ---- */
-.lp-price-sec {
-  padding: 5rem 0 4.5rem;
-}
+/* ---------- close ---------- */
 
-.lp-price-head {
-  max-width: 34rem;
-}
-
-.lp-tiers {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.25rem;
-  margin-top: 2.6rem;
-}
-
-.lp-tier {
-  display: flex;
-  flex-direction: column;
-  border-radius: 1rem;
-  padding: 1.9rem 1.9rem 2rem;
-  background: #131f36;
-  box-shadow: inset 0 0 0 1px var(--hairline);
-}
-
-.lp-tier-pro {
-  background: linear-gradient(180deg, #17263f, #12203a);
-  box-shadow:
-    inset 0 0 0 1px rgba(45, 212, 191, 0.32),
-    0 30px 70px -50px rgba(45, 212, 191, 0.5);
-}
-
-.lp-tier-name {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  font-family: var(--font-display);
-  font-size: 1.15rem;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  color: #f5f8fb;
-}
-
-.lp-tier-tag {
-  font-family: var(--font-sans);
-  font-size: 0.62rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: #062e2a;
-  background: var(--teal);
-  border-radius: 99px;
-  padding: 0.2rem 0.5rem;
-}
-
-.lp-amount {
-  display: flex;
-  align-items: baseline;
-  gap: 0.4rem;
-  margin-top: 1.1rem;
-  font-family: var(--font-display);
-  font-size: 2.6rem;
-  font-weight: 600;
-  letter-spacing: -0.04em;
-  color: #f5f8fb;
-  line-height: 1;
-}
-
-.lp-amount span {
-  font-family: var(--font-sans);
-  font-size: 0.82rem;
-  font-weight: 450;
-  letter-spacing: 0;
-  color: var(--muted);
-}
-
-.lp-tier-line {
-  font-size: 0.9rem;
-  line-height: 1.55;
-  color: var(--muted);
-  margin: 0.9rem 0 0;
-}
-
-.lp-check {
-  list-style: none;
-  margin: 1.4rem 0 1.9rem;
-  padding: 0;
-  font-size: 0.88rem;
-  color: #cfdaea;
-}
-
-.lp-check li {
-  position: relative;
-  margin: 0;
-  padding: 0.34rem 0 0.34rem 1.6rem;
-  line-height: 1.45;
-}
-
-.lp-check li::before {
-  content: "";
-  position: absolute;
-  left: 0.2rem;
-  top: 0.72rem;
-  width: 0.42rem;
-  height: 0.24rem;
-  border-left: 1.5px solid var(--teal);
-  border-bottom: 1.5px solid var(--teal);
-  transform: rotate(-45deg);
-}
-
-.lp-tier .lp-btn {
-  margin-top: auto;
-  width: 100%;
-}
-
-.lp-note {
-  margin: 1.4rem 0 0;
-  font-size: 0.8rem;
-  color: #7d8da6;
-  text-align: center;
-}
-
-/* ---- closing + footer ---- */
 .lp-close {
-  border-top: 1px solid var(--hairline);
-  padding: 3.4rem 0;
-}
-
-.lp-close-inner {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 2rem;
+  gap: 2.5rem;
+  flex-wrap: wrap;
+  padding: clamp(3rem, 5vw, 4.75rem) 0;
+  border-top: 1px solid var(--hairline);
 }
 
 .lp-close-l {
   display: flex;
   align-items: center;
-  gap: 1.3rem;
+  gap: 1.5rem;
 }
 
-.lp-close h2 {
+.lp-close h3 {
   font-family: var(--font-display);
-  font-size: 1.65rem;
   font-weight: 600;
+  font-size: clamp(1.4rem, 2vw, 1.8rem);
   letter-spacing: -0.03em;
-  margin: 0;
   color: #f5f8fb;
+  margin: 0;
 }
 
 .lp-close p {
-  margin: 0.4rem 0 0;
   font-size: 0.9rem;
   color: var(--muted);
+  margin: 0.5rem 0 0;
 }
+
+.lp-close .lp-btn {
+  padding: 0.9rem 1.6rem;
+  font-size: 0.95rem;
+}
+
+/* ---------- footer ---------- */
 
 .lp-foot {
   border-top: 1px solid var(--hairline);
-  padding: 1.6rem 0 2rem;
+  padding: 1.6rem 0;
 }
 
 .lp-foot-inner {
   display: flex;
   align-items: center;
-  gap: 1.6rem;
+  gap: 1.5rem;
+  flex-wrap: wrap;
   font-size: 0.78rem;
   color: #64748b;
 }
@@ -854,88 +723,85 @@ li {
 .lp-foot-brand {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 0.84rem;
+  gap: 0.6rem;
+  margin-right: 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 500;
   letter-spacing: -0.02em;
   color: #a9b8cb;
-  margin-right: 0.5rem;
-}
-
-.lp-foot-brand:hover {
-  text-decoration: none;
-}
-
-.lp-foot a {
-  color: #64748b;
-}
-
-.lp-foot a:hover {
-  color: var(--text);
-  text-decoration: none;
 }
 
 .lp-foot-right {
   margin-left: auto;
 }
 
-@media (max-width: 60rem) {
-  .lp-hero-grid {
-    grid-template-columns: 1fr;
-    gap: 3.5rem;
-  }
-  .lp-hero {
-    padding-top: 3rem;
-  }
+/* ---------- narrow screens ---------- */
+
+@media (max-width: 980px) {
   .lp-guar-head {
-    display: block;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1rem;
   }
+
   .lp-guar-note {
+    max-width: none;
     text-align: left;
-    margin-top: 1rem;
   }
-  .lp-claims {
+
+  .lp-cols {
     grid-template-columns: 1fr;
   }
-  .lp-claim,
-  .lp-claim:not(:first-child) {
+
+  .lp-col,
+  .lp-col:not(:first-child) {
+    padding: 2rem 0;
     border-right: 0;
-    padding: 1.8rem 0;
     border-bottom: 1px solid var(--paper-line);
   }
-  .lp-claim:last-child {
+
+  .lp-col:last-child {
     border-bottom: 0;
+    padding-bottom: 0;
   }
-  .lp-tiers {
-    grid-template-columns: 1fr;
-  }
-  .lp-close-inner {
-    display: block;
-  }
-  .lp-close-inner .lp-btn {
-    margin-top: 1.5rem;
+
+  .lp-col h4,
+  .lp-col p {
+    max-width: none;
   }
 }
 
-@media (max-width: 40rem) {
+@media (max-width: 820px) {
   .lp-nav-links {
     display: none;
   }
-  .lp-clients {
-    grid-template-columns: repeat(2, 1fr);
-    row-gap: 1.6rem;
+
+  .lp-app-body {
+    grid-template-columns: 1fr;
   }
-  .lp-bus {
-    display: none;
+
+  .lp-req {
+    border-right: 0;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
   }
-  .lp-pill {
-    margin-top: 1.6rem;
+}
+
+@media (max-width: 560px) {
+  .lp-req,
+  .lp-scope {
+    padding: 1.5rem 1.25rem;
   }
-  .lp-foot-inner {
-    flex-wrap: wrap;
+
+  .lp-close {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.5rem;
+  }
+
+  .lp-close-l {
     gap: 1rem;
   }
+
   .lp-foot-right {
     margin-left: 0;
   }
