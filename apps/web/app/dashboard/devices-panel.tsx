@@ -46,6 +46,84 @@ import { sendWithStepUp } from "./passkey-client";
  * browser is what carries the refreshed session cookie back, which is how the thirty-day window
  * keeps moving (D14).
  */
+/**
+ * A code the person reads here and types on the machine they are installing.
+ *
+ * This is the whole install path now: press this, type eight characters in the app, done. The code
+ * is short because it is read off a screen, it works once, and it expires in ten minutes. It never
+ * becomes a session: all it can produce is one device, waiting for approval below.
+ */
+function AddDevicePanel() {
+  const [code, setCode] = useState<string | null>(null);
+  const [expiresIn, setExpiresIn] = useState(600);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const issue = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/pair/codes", { method: "POST" });
+      if (!response.ok) {
+        throw new Error(String(response.status));
+      }
+      const body = (await response.json()) as { code: string; expires_in: number };
+      setCode(body.code);
+      setExpiresIn(body.expires_in);
+    } catch {
+      setError("Could not create a code. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  return (
+    <div className="panel">
+      {code ? (
+        <>
+          <p>
+            <strong>Type this in the app on the machine:</strong>
+          </p>
+          <p
+            style={{
+              fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+              fontSize: "1.75rem",
+              letterSpacing: "0.12em",
+              margin: "0.35rem 0 0.5rem",
+            }}
+          >
+            {code}
+          </p>
+          <p className="muted">
+            It works once and expires in {Math.round(expiresIn / 60)} minutes. The machine then waits
+            below for your approval.
+          </p>
+          <p className="row">
+            <button className="button secondary" type="button" disabled={busy} onClick={() => void issue()}>
+              {busy ? "Making a new code" : "New code"}
+            </button>
+          </p>
+        </>
+      ) : (
+        <>
+          <p>
+            <strong>Adding a machine?</strong>
+          </p>
+          <p className="muted">
+            Install the Windows agent, open it, and it will ask for a code. Get one here.
+          </p>
+          <p className="row">
+            <button className="button" type="button" disabled={busy} onClick={() => void issue()}>
+              {busy ? "Making a code" : "Add a device"}
+            </button>
+          </p>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
 export function DevicesPanel() {
   const router = useRouter();
   const [devices, setDevices] = useState<Device[] | null>(null);
@@ -149,20 +227,24 @@ export function DevicesPanel() {
   }
   if (devices.length === 0) {
     return (
-      <div className="panel empty">
+      <div>
+        <AddDevicePanel />
+        <div className="panel empty">
         <p>
           <strong>No devices yet.</strong>
         </p>
         <p className="muted">
-          <a href="/download">Install the Windows agent</a> on the machine you want to control, choose Link this PC, sign in, and confirm
+          <a href="/download">Install the Windows agent</a> on the machine you want to control, press <strong>Add a device</strong> above, and type the code it gives you in the app
           the pairing on that machine. Then approve it here with your passkey.
         </p>
+        </div>
       </div>
     );
   }
 
   return (
     <div>
+      <AddDevicePanel />
       {error && <p role="alert">{error}</p>}
       <ul className="devices">
         {devices.map((device) => (
