@@ -5,7 +5,7 @@ Next.js app. Public marketing pages, Google sign-in, and the dashboard the user 
 ## Routes
 | Route | Purpose | Acceptance |
 |---|---|---|
-| `/` | Interactive approval preview, waitlist, invitations and sign in | Loads under 2s on a cold cache, no claim that is not in the plan |
+| `/` | Animated connection diagram, waitlist, invitations and sign in | Loads under 2s on a cold cache, no claim that is not in the plan |
 | `/signin` | Google OAuth start | Only invited accounts get a session |
 | `/dashboard` | Passkey, download, device approval and client setup shortcuts, stop switch and activity | Shows only devices owned by or shared with the signed-in account |
 | `/dashboard/devices/[id]` | Status, last seen, version, usage, connect/test, diagnose, revoke | Revoke stops execution immediately, verified by a test |
@@ -17,6 +17,6 @@ Next.js app. Public marketing pages, Google sign-in, and the dashboard the user 
 - Never render a device's data from a client-side cache alone; the server decides visibility.
 - The connect page must state the truth about which AI clients work today and why others do not.
 
-The approval preview runs only in the browser. Its buttons change the example shown and never send a tool request. The waitlist dialog uses the existing public signup endpoint.
+The connection diagram is illustrative and respects reduced motion. The download page lets users copy the release checksum and PowerShell verification command without running it. The waitlist dialog uses the existing public signup endpoint.
 
 The interface uses self-hosted Geist Latin from the bundled Next.js distribution. Its SIL Open Font License is in `public/fonts/Geist-OFL.txt`.

@@ -1,0 +1,66 @@
+.download { max-width: 1080px; padding-block: 80px; }
+.release, #installation { display: grid; gap: 64px; align-items: center; grid-template-columns: 1.2fr 1fr; }
+.release h1 { margin: 16px 0; font-size: clamp(36px, 4vw, 52px); letter-spacing: -.055em; }
+.download p { color: #bbb; }
+.release p { max-width: 448px; font-size: 18px; line-height: 28px; }
+.release .row { margin-top: 32px; gap: 24px; }
+.release .button { min-height: 48px; padding-inline: 20px; font-size: 16px; }
+.release aside,.terminal { border-radius: 16px; border: 1px solid var(--line); background: #181818; padding: 24px; }
+.package,.copy-line,.warning { display: flex; align-items: center; gap: 16px; }
+.package { padding-bottom: 24px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+.package svg,.package span { color: var(--teal); flex-shrink: 0; }
+.package span { margin-left: auto; border: 1px solid #24524c; border-radius: 24px; padding: 4px 12px; font-size: 14px; }
+.package small { display: block; margin-top: 4px; color: var(--muted); }
+.copy-line { justify-content: space-between; font-size: 14px; font-weight: 500; }
+main.download button.copy { color: var(--teal); background: transparent; padding: 4px 0; min-height: 32px; font-weight: 500; }
+main.download button.copy:hover { color: white; }
+.download code { font-size: 14px; }
+.copy-line + code { display: block; line-height: 1.7; margin-top: 8px; color: #cacaca; }
+.warning { margin: 40px 0 64px; padding: 16px 24px; color: #dacdb1; border: 1px solid #4b3d22; background: #131209; border-radius: 12px; font-size: 14px; }
+.warning svg,.warning strong { flex-shrink: 0; color: #ffcf77; }
+#installation { align-items: start; grid-template-columns: 1fr 2fr; border-top: 1px solid var(--line); padding-top: 64px; }
+#installation h2 { margin: 12px 0 16px; font-size: 36px; }
+#installation > div p { font-size: 14px; max-width: 260px; }
+#installation ol { list-style: none; padding: 0; margin: 0; counter-reset: guide; }
+#installation li { position: relative; margin: 0; padding-left: 64px; counter-increment: guide; }
+#installation li::before {
+  content: counter(guide);
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 50%;
+  line-height: 38px;
+  width: 38px;
+  text-align: center;
+  border: 1px solid #24524c;
+  color: var(--teal);
+  background: #181818;
+}
+#installation li:not(:last-child) { padding-bottom: 40px; }
+#installation li:not(:last-child)::after { content: ''; position: absolute; top: 40px; bottom: 0; left: 20px; border-left: 1px solid var(--line); }
+#installation h3 { line-height: 40px; font-size: 22px; }
+#installation details { padding: 8px 0 16px; font-size: 14px; }
+.terminal { padding: 12px 16px 16px; margin: 16px 0; border-radius: 12px; }
+.terminal code { user-select: all; }
+@media (max-width: 960px) {
+  .release,#installation { gap: 32px; grid-template-columns: 1fr 1fr; }
+  #installation { grid-template-columns: 1fr 2fr; }
+  .release .row { gap: 16px; }
+}
+@media (max-width: 760px) {
+  .download { padding: 40px 0; }
+  .release,#installation { grid-template-columns: minmax(0,1fr); }
+  .release .row { flex-direction: column; }
+  .release .button { width: 100%; }
+  .release p { font-size: 16px; line-height: 24px; }
+  .release aside,.warning { padding: 16px; }
+  .package,.warning { gap: 12px; }
+  .warning { margin: 16px 0 32px; align-items: start; }
+  #installation { padding-top: 32px; }
+  #installation > div p { max-width: none; }
+  #installation li { padding-left: 44px; }
+  #installation li::before { width: 30px; line-height: 30px; }
+  #installation li:not(:last-child)::after { left: 16px; top: 32px; }
+  #installation h3 { line-height: 32px; font-size: 20px; }
+  .copy-line { flex-wrap: wrap; gap: 4px; }
+}

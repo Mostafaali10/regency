@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { SealMark } from './mark';
 
-export function Navigation() {
+export function Navigation({ download = false }: { download?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <header className="mast" onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
@@ -11,52 +11,79 @@ export function Navigation() {
       <a className="brand" href="/" aria-label="Regency home"><SealMark id="home" />Regency</a>
       <button className="burger" type="button" aria-expanded={open} aria-controls="links" aria-label="Menu" onClick={() => setOpen(!open)}><span /><span /></button>
       <nav id="links" aria-label="Main" onClick={() => setOpen(false)}>
-        <a href="#setup">How it works</a>
-        <a href="/download">Download</a>
-        <a href="#faq">FAQ</a>
+        <a href={download ? '/#setup' : '#setup'}>How it works</a>
+        <a href="/download" aria-current={download ? 'page' : undefined}>Download</a>
+        <a href={download ? '/#faq' : '#faq'}>FAQ</a>
         <a href="/signin" className="button secondary">Sign in <span aria-hidden="true">↗</span></a>
       </nav>
     </header>
   );
 }
 
-export function ApprovalPreview() {
-  const [choice, setChoice] = useState('');
+export function ConnectionGraphic() {
+  const [paused, setPaused] = useState(false);
   return (
-    <div className="stage">
-      <svg viewBox="-300 -280 600 560" className="orbit" fill="none" aria-hidden="true">
+    <div className="stage" data-paused={paused}>
+      <svg viewBox="0 0 600 480" role="img" aria-label="Your AI client connects through Regency to your Windows PC">
         <defs>
-          <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle r="1" cx="8" cy="8" fill="#fff" opacity=".18" /></pattern>
-          <g id="wave" stroke="currentColor" strokeWidth=".75">
-            {Array.from({ length: 48 }, (_, i) => (
-              <ellipse key={i} rx={254 - i} ry={156 + i} transform={`rotate(${i * 2.3 - 54})`} opacity={0.12 + i / 150} />
-            ))}
+          <pattern id="mesh" width="48" height="28" patternUnits="userSpaceOnUse">
+            <path d="M0 0 48 28M0 28 48 0" stroke="#224743" strokeWidth=".6" />
+            <circle cx="24" cy="14" r="1.2" fill="#468278" />
+          </pattern>
+          <radialGradient id="fade"><stop offset=".35" stopColor="white" /><stop offset="1" /></radialGradient>
+          <mask id="field"><ellipse cx="300" cy="240" rx="300" ry="240" fill="url(#fade)" /></mask>
+          <linearGradient id="glass" x2=".85" y2="1">
+            <stop stopColor="#286e66" /><stop offset=".45" stopColor="#102e30" /><stop offset=".8" stopColor="#073a39" /><stop offset="1" stopColor="#4ce1c3" />
+          </linearGradient>
+          <linearGradient id="rim">
+            <stop stopColor="#45897d" /><stop offset=".05" stopColor="#133631" /><stop offset=".48" stopColor="#155951" />
+            <stop offset=".5" stopColor="#69fae6" /><stop offset=".53" stopColor="#0d756b" /><stop offset=".96" stopColor="#163433" /><stop offset="1" stopColor="#56b2a5" />
+          </linearGradient>
+          <filter id="bloom" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="13" /></filter>
+          <path id="tile" d="M-135 -10 -17 -78Q0 -88 17 -78L135 -10Q152 0 135 10L17 78Q0 88 -17 78L-135 10Q-152 0 -135 -10Z" />
+          <g id="plate" strokeLinejoin="round">
+            <path d="M-143 0v15q0 6 8 10l118 68q17 10 34 0l118-68q8-4 8-10V0" fill="url(#rim)" stroke="#428e84" />
+            <use href="#tile" fill="url(#glass)" stroke="#8ffbe9" strokeWidth="1.5" />
+            <use href="#tile" transform="scale(.91)" stroke="#64d2c0" strokeOpacity=".4" fill="#051d1e" fillOpacity=".55" />
           </g>
+          <path id="trace" d="M68 164v49l119 69 113 -65 113 65 119 -69v-49" />
         </defs>
-        <circle r="278" fill="url(#dots)" />
-        <use href="#wave" transform="rotate(-40)" />
-        <circle r="260" stroke="currentColor" opacity=".25" strokeDasharray="3 7" />
-        {[[130,-225],[-209,-154],[211,152],[-119,231]].map(([x,y]) => (
-          <g key={x} transform={`translate(${x} ${y})`} fill="currentColor"><circle r="10" opacity=".12" /><circle r="3.5" /></g>
-        ))}
+        <rect width="600" height="480" fill="url(#mesh)" mask="url(#field)" />
+        <g fill="none" stroke="#205d56" strokeWidth="1.5">
+          <use href="#trace" />
+          <path d="M44 183v46l230 133v59M556 183v46L326 362v59M300 60v353" strokeDasharray="3 6" />
+          <use href="#trace" className="signal" stroke="#72ffe5" strokeWidth="3" strokeLinecap="round" strokeDasharray="14 90" />
+        </g>
+        <g transform="translate(300 288)">
+          <use href="#plate" />
+          <use href="#tile" fill="#16fade" filter="url(#bloom)" opacity=".55" />
+          <g className="middle-tier">
+            <use href="#plate" y="-52" />
+            <use href="#tile" y="-57" fill="#30ffda" filter="url(#bloom)" opacity=".5" />
+          </g>
+          <g className="top-tier">
+            <use href="#plate" y="-109" />
+            <g transform="translate(0 -109) scale(1 .58) rotate(45) translate(-59 -59)">
+              <SealMark id="chip" size={118} />
+            </g>
+          </g>
+        </g>
+        <g fill="#071616" stroke="#366661">
+          <rect x="36" y="99" width="64" height="64" rx="16" />
+          <rect x="500" y="99" width="64" height="64" rx="16" />
+        </g>
+        <path d="M68 110Q69 130 88 131Q69 132 68 152Q67 132 48 131Q67 130 68 110Z" fill="#9affea" />
+        <path d="M516 116h15v15h-15zM533 116h15v15h-15zM516 133h15v15h-15zM533 133h15v15h-15z" fill="#9affea" />
+        <g textAnchor="middle" fill="#cedfdd" fontSize="16" fontWeight="500">
+          <text x="68" y="84">AI client</text>
+          <text x="532" y="84">Windows PC</text>
+        </g>
       </svg>
-      <section className="preview" aria-label="Approval preview">
-        <div className="preview-bar"><SealMark id="demo" size={24} />Regency<span>Interactive demo</span></div>
-        <div className="preview-body">
-          <h2 aria-live="polite">{choice || 'Replace this file?'}</h2>
-          <p>{choice ? 'This is a preview. No files were changed.' : 'Your AI wants to overwrite an existing file.'}</p>
-          <div className="file">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true"><path d="M5 2h9l5 5v15H5z M14 2v6h5 M8 12h8 M8 16h6" /></svg>
-            <div>Meeting notes.txt<small>Documents › Project</small></div>
-          </div>
-          <div className="choices">
-            {choice ? <button className="button secondary" onClick={() => setChoice('')}>Try again</button> : <>
-              <button className="button secondary" onClick={() => setChoice('Request denied')}>Deny</button>
-              <button className="button" onClick={() => setChoice('Approved once')}>Allow once</button>
-            </>}
-          </div>
-        </div>
-      </section>
+      <button type="button" aria-label={paused ? 'Resume animation' : 'Pause animation'} onClick={() => setPaused(!paused)}>
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+          <path d={paused ? 'M4 2v12l9-6z' : 'M4 3h3v10H4zm5 0h3v10H9z'} />
+        </svg>
+      </button>
     </div>
   );
 }

@@ -20,3 +20,13 @@ it('offers the versioned release, matching checksum and unsigned installer guida
     expect(html).toContain(label);
   }
 });
+
+it('groups the release details, checksum and ordered installation guide', () => {
+  const html = renderToStaticMarkup(<Download />);
+  expect(html).toContain('aria-current="page"');
+  expect(html).toContain('Copy checksum');
+  expect(html).toContain('Copy command');
+  expect(html).toContain('href="#installation"');
+  expect(html).toMatch(/<ol[^>]*>.*Verify the download.*Install the agent.*Link your PC.*<\/ol>/s);
+  expect(html).toContain('href="/dashboard"');
+});

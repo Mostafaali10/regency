@@ -1,6 +1,6 @@
 import { SealMark } from './mark';
 import { WaitlistCta } from './waitlist-modal';
-import { ApprovalPreview, Navigation, Reveal } from './landing';
+import { ConnectionGraphic, Navigation, Reveal } from './landing';
 
 const features = [
   ['M4 5h16v12H4z M9 21h6 M12 17v4', 'Your own PC', 'Work with real files in folders you choose on Windows.'],
@@ -29,7 +29,7 @@ export default function Home() {
             <p>Connect your AI client to your Windows PC with Regency. Choose what it can access and review sensitive actions right on your machine.</p>
             <div className="row"><WaitlistCta /><a className="quiet" href="/join">I have an invitation <span aria-hidden="true">↗</span></a></div>
           </div>
-          <ApprovalPreview />
+          <ConnectionGraphic />
         </section>
         <section className="features" aria-label="Controls">
           {features.map(([path, title, body]) => (

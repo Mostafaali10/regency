@@ -12,7 +12,9 @@ it('gives visitors distinct paths for invitations, waitlist and returning member
     expect(html).toContain(`href="${href}"`);
   }
   expect(html).toContain('Join the waitlist');
-  expect(html).toContain('Approval preview');
+  expect(html).toContain('Your AI client connects through Regency to your Windows PC');
+  expect(html).toContain('Pause animation');
+  expect(html).not.toMatch(/Replace this file|Allow once|Deny/);
   expect(html).toContain('Regency Data');
   expect(html).toContain('10 MiB');
   expect(html.match(/<details/g)?.length).toBeGreaterThanOrEqual(6);
