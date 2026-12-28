@@ -35,3 +35,14 @@ it('gives visitors a way home from a missing link', () => {
   expect(html).toContain('404');
   expect(html).toContain('href="/"');
 });
+
+it('renders the session, remote device, examples, setup and prompt library in the walkthrough', () => {
+  const html = renderToStaticMarkup(<Home />);
+  for (const id of ['session','install','remote','examples','setup','prompts','clients','security','access','faq']) {
+    expect(html).toContain(`id="${id}"`);
+  }
+  for (const label of ['Resources','Example session','Troubleshooting','Copy prompt','Windows PC','Remote MCP','Pause examples','https://regencyx.me/mcp']) {
+    expect(html).toContain(label);
+  }
+  expect(html).not.toMatch(/testimonials|weekly downloads|GitHub stars/i);
+});

@@ -1,19 +1,88 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SealMark } from './mark';
+
+const resources = [
+  { title: 'Product', links: [
+    ['How it works', '/#setup'], ['Download', '/download', 'Windows agent'],
+    ['MCP endpoint', '/#endpoint'], ['Changelog', 'https://github.com/Mostafaali10/regency/releases'], ['Prompt library', '/#prompts'],
+  ] },
+  { title: 'Learn', links: [
+    ['What is MCP?', '/#endpoint'], ['Example session', '/#session'], ['Connecting Claude', '/#claude'],
+    ['Connecting ChatGPT', '/#chatgpt'], ['Approval rules', '/#security', 'See example commands'],
+  ] },
+  { title: 'Company', links: [
+    ['GitHub', 'https://github.com/Mostafaali10/regency'], ['Status', '/api/health'],
+    ['Privacy', '/privacy'], ['Terms', '/terms'],
+  ] },
+];
 
 export function Navigation({ download = false }: { download?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [expanded, expand] = useState(false);
+  const group = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const hover = useRef<number | undefined>(undefined);
+
+  function close() {
+    window.clearTimeout(hover.current);
+    expand(false);
+  }
+
+  useEffect(() => {
+    function outside(event: PointerEvent) {
+      if (!group.current?.contains(event.target as Node)) close();
+    }
+    document.addEventListener('pointerdown', outside);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      window.clearTimeout(hover.current);
+    };
+  }, []);
+
   return (
-    <header className="mast" onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
+    <header className="mast" onKeyDown={event => {
+      if (event.key !== 'Escape') return;
+      if (expanded) {
+        close();
+        trigger.current?.focus();
+      } else setOpen(false);
+    }}>
       <a className="skip" href="#main">Skip to content</a>
-      <a className="brand" href="/" aria-label="Regency home"><SealMark id="home" />Regency</a>
-      <button className="burger" type="button" aria-expanded={open} aria-controls="links" aria-label="Menu" onClick={() => setOpen(!open)}><span /><span /></button>
-      <nav id="links" aria-label="Main" onClick={() => setOpen(false)}>
+      <a className="brand" href="/" aria-label="Regency home"><SealMark id="home"  />Regency</a>
+      <button className="burger" type="button" aria-expanded={open} aria-controls="links" aria-label="Menu" onClick={() => { close(); setOpen(!open); }}><span /><span /></button>
+      <nav id="links" aria-label="Main" onClick={event => {
+        if ((event.target as Element).closest('a')) { close(); setOpen(false); }
+      }}>
         <a href={download ? '/#setup' : '#setup'}>How it works</a>
         <a href="/download" aria-current={download ? 'page' : undefined}>Download</a>
         <a href={download ? '/#faq' : '#faq'}>FAQ</a>
+        <div ref={group} className="resource-group"
+          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}
+          onPointerEnter={event => {
+            if (event.pointerType === 'mouse') hover.current = window.setTimeout(() => expand(true), 120);
+          }}
+          onPointerLeave={() => window.clearTimeout(hover.current)}
+          onKeyDown={event => {
+            if (!expanded || !['ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(event.key)) return;
+            event.preventDefault();
+            const links = Array.from(event.currentTarget.querySelectorAll('a'));
+            const index = links.indexOf(document.activeElement as HTMLAnchorElement);
+            const delta = { ArrowDown: 1, ArrowUp: -1, ArrowLeft: -4, ArrowRight: 4 }[event.key] ?? 1;
+            links[index < 0 ? 0 : (index + delta + links.length) % links.length]?.focus();
+          }}>
+          <button ref={trigger} aria-expanded={expanded} aria-controls="resources" onClick={() => {
+            window.clearTimeout(hover.current);
+            expand(!expanded);
+          }}>Resources <i className="chevron" /></button>
+          {expanded && <div id="resources">
+            {resources.map(column => <div key={column.title}>
+              <strong>{column.title}</strong>
+              {column.links.map(([label, href, hint]) => <a key={label} href={href}>{label}{hint && <small>{hint}</small>}</a>)}
+            </div>)}
+          </div>}
+        </div>
         <a href="/signin" className="button secondary">Sign in <span aria-hidden="true">↗</span></a>
       </nav>
     </header>
@@ -89,6 +158,16 @@ export function ConnectionGraphic() {
 }
 
 export function Reveal() {
+  useEffect(() => {
+    function showDetails() {
+      const target = document.getElementById(location.hash.slice(1));
+      if (target instanceof HTMLDetailsElement) target.open = true;
+    }
+    showDetails();
+    window.addEventListener('hashchange', showDetails);
+    return () => window.removeEventListener('hashchange', showDetails);
+  }, []);
+
   useEffect(() => {
     if (!window.IntersectionObserver || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const observer = new IntersectionObserver(entries => {
