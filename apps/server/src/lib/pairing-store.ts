@@ -4,9 +4,19 @@ import { createClient } from 'redis';
 /**
  * Where a pairing code waits for the app to come back.
  *
- * A code lives for ten minutes and proves the same app that started the sign-in is the one asking
- * for the device. It never leaves the machine (the browser carries it from our callback to the
- * app's loopback listener), and the human confirmation still happens on the device.
+ * A code lives for ten minutes. There are two ways one gets issued, and they prove different
+ * things:
+ *
+ *  - The browser flow: the app starts a sign-in, Google comes back, and the code carries a PKCE
+ *    challenge. Redeeming it proves the same app that started the sign-in is the one asking, and
+ *    the code never leaves the machine (the browser carries it to the app's loopback listener).
+ *  - The dashboard flow: a signed-in person asks the website for a code and reads it off the
+ *    screen to the machine. There is no PKCE pair to check, because there is no loopback listener
+ *    to carry a verifier to, so `codeChallenge` is null and the code itself is the proof. It is
+ *    short enough to retype, which is the whole point, and it is single-use, rate-limited and
+ *    expires in ten minutes.
+ *
+ * Either way the code can only ever produce a device row. It never becomes a session cookie.
  *
  * Two implementations, one contract. Memory is the default and is correct for a single process; the
  * plan puts this state in Redis (2.3), so a deployment that runs more than one process sets
@@ -16,21 +26,24 @@ import { createClient } from 'redis';
 export type PairEntry = {
   accountId: string;
   email: string;
-  codeChallenge: string;
+  /** null when the code was issued by a signed-in session and there is no verifier to check. */
+  codeChallenge: string | null;
   expiresAt: number;
 };
 
 export type IssueInput = {
   accountId: string;
   email: string;
-  codeChallenge: string;
+  codeChallenge: string | null;
+  /** A caller-chosen code. Omitted means 32 random bytes. */
+  code?: string;
   now?: number;
 };
 
 export interface PairingStore {
   issue(input: IssueInput): Promise<string>;
-  peek(code: string, verifier: string, now?: number): Promise<PairEntry | null>;
-  take(code: string, verifier: string, now?: number): Promise<PairEntry | null>;
+  peek(code: string, verifier: string | null, now?: number): Promise<PairEntry | null>;
+  take(code: string, verifier: string | null, now?: number): Promise<PairEntry | null>;
   /** Tests only: forget every code this store holds. */
   reset(): Promise<void>;
   close(): Promise<void>;
@@ -45,6 +58,14 @@ export function verifyCodeChallenge(verifier: string, challenge: string): boolea
   const supplied = Buffer.from(computed);
   const wanted = Buffer.from(challenge);
   return supplied.length === wanted.length && timingSafeEqual(supplied, wanted);
+}
+
+/** True when this entry can be redeemed with the verifier the caller supplied. */
+function challengeMatches(entry: PairEntry, verifier: string | null): boolean {
+  if (entry.codeChallenge === null) {
+    return true;
+  }
+  return verifier !== null && verifyCodeChallenge(verifier, entry.codeChallenge);
 }
 
 export class MemoryPairingStore implements PairingStore {
@@ -64,7 +85,7 @@ export class MemoryPairingStore implements PairingStore {
     if (this.codes.size >= MAX_ENTRIES) {
       throw new Error('pairing code store is full');
     }
-    const code = randomBytes(32).toString('base64url');
+    const code = input.code ?? randomBytes(32).toString('base64url');
     this.codes.set(code, {
       accountId: input.accountId,
       email: input.email,
@@ -74,18 +95,18 @@ export class MemoryPairingStore implements PairingStore {
     return code;
   }
 
-  async peek(code: string, verifier: string, now = Date.now()): Promise<PairEntry | null> {
+  async peek(code: string, verifier: string | null, now = Date.now()): Promise<PairEntry | null> {
     const entry = this.codes.get(code);
     if (!entry || entry.expiresAt <= now) {
       return null;
     }
-    if (!verifyCodeChallenge(verifier, entry.codeChallenge)) {
+    if (!challengeMatches(entry, verifier)) {
       return null;
     }
     return entry;
   }
 
-  async take(code: string, verifier: string, now = Date.now()): Promise<PairEntry | null> {
+  async take(code: string, verifier: string | null, now = Date.now()): Promise<PairEntry | null> {
     const entry = await this.peek(code, verifier, now);
     if (!entry) {
       return null;
@@ -128,7 +149,7 @@ export class RedisPairingStore implements PairingStore {
 
   async issue(input: IssueInput): Promise<string> {
     const now = input.now ?? Date.now();
-    const code = randomBytes(32).toString('base64url');
+    const code = input.code ?? randomBytes(32).toString('base64url');
     const entry: PairEntry = {
       accountId: input.accountId,
       email: input.email,
@@ -140,7 +161,7 @@ export class RedisPairingStore implements PairingStore {
     return code;
   }
 
-  async peek(code: string, verifier: string, now = Date.now()): Promise<PairEntry | null> {
+  async peek(code: string, verifier: string | null, now = Date.now()): Promise<PairEntry | null> {
     const raw = await this.client.get(RedisPairingStore.key(code));
     if (!raw) {
       return null;
@@ -149,13 +170,13 @@ export class RedisPairingStore implements PairingStore {
     if (entry.expiresAt <= now) {
       return null;
     }
-    if (!verifyCodeChallenge(verifier, entry.codeChallenge)) {
+    if (!challengeMatches(entry, verifier)) {
       return null;
     }
     return entry;
   }
 
-  async take(code: string, verifier: string, now = Date.now()): Promise<PairEntry | null> {
+  async take(code: string, verifier: string | null, now = Date.now()): Promise<PairEntry | null> {
     const entry = await this.peek(code, verifier, now);
     if (!entry) {
       return null;

@@ -32,6 +32,7 @@ const OWNERS: Record<string, string> = {
   'GET /api/pair/native/start': 'pairing.test.ts',
   'POST /api/pair/identify': 'pairing.test.ts',
   'POST /api/pair/confirm': 'pairing.test.ts',
+  'POST /api/pair/codes': 'pairing.test.ts',
   'GET /api/passkeys': 'step-up.test.ts',
   'GET /api/passkeys/notifications': 'step-up.test.ts',
   'POST /api/passkeys/options': 'step-up.test.ts',
