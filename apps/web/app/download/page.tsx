@@ -6,7 +6,7 @@ import './download.css';
 export const metadata = { title: 'Download Regency for Windows' };
 
 export default function DownloadPage() {
-  const file = `RegencyAgent-${release.version}-win-x64.zip`;
+  const file = `RegencyAgent-${release.version}-setup.exe`;
   const url = `https://github.com/Mostafaali10/regency/releases/download/agent-v${release.version}/${file}`;
   const command = `Get-FileHash .\\${file} -Algorithm SHA256`;
 
@@ -56,16 +56,16 @@ export default function DownloadPage() {
           <ol>
             <li>
               <h3>Verify the download</h3>
-              <p>If your browser flags the ZIP as uncommon, choose <strong>Keep</strong> only if you trust the source. Open PowerShell in the download folder and run this command.</p>
+              <p>If your browser flags the installer as uncommon, choose <strong>Keep</strong> only if you trust the source. Open PowerShell in the download folder and run this command.</p>
               <div className="terminal">
                 <div className="copy-line">PowerShell<Copy label="Copy command" value={command} /></div>
                 <code>{command}</code>
               </div>
-              <p>Compare the full hash with the SHA-256 above, ignoring letter case. If it differs, delete the ZIP and stop.</p>
+              <p>Compare the full hash with the SHA-256 above, ignoring letter case. If it differs, delete the installer and stop.</p>
             </li>
             <li>
               <h3>Install the agent</h3>
-              <p>Right click the ZIP and choose <strong>Extract All</strong>. Open <code>install.cmd</code> in the extracted folder. Keep the other files beside it.</p>
+              <p>Run the installer you downloaded. It installs for the current user, adds a Start Menu entry and starts the agent. It asks for no administrator rights.</p>
               <details>
                 <summary>What if SmartScreen blocks the installer?</summary>
                 <p>If you see <strong>Windows protected your PC</strong>, confirm you trust the release and verified the hash before selecting <strong>More info</strong>, then <strong>Run anyway</strong>. If your organization blocks installation, contact your administrator.</p>
@@ -73,7 +73,7 @@ export default function DownloadPage() {
             </li>
             <li>
               <h3>Link your PC</h3>
-              <p>Open the Regency shield in the Windows notification area and choose <strong>Link this PC</strong>. Sign in with your invited account and confirm on this PC. Approve the device with your passkey in the dashboard.</p>
+              <p>Open the Regency shield in the Windows notification area and choose <strong>Link this PC</strong>. Sign in with your invited account and confirm on this PC. Approve the device in your dashboard.</p>
               <p>New installations connect to <code>https://regencyx.me</code>.</p>
               <a className="button secondary" href="/dashboard">Go to your dashboard ↗</a>
             </li>

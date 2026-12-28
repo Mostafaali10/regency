@@ -12,11 +12,11 @@ it('links the installation step to the Windows download', () => {
 
 it('offers the versioned release, matching checksum and unsigned installer guidance', () => {
   const html = renderToStaticMarkup(<Download />);
-  const file = `RegencyAgent-${release.version}-win-x64.zip`;
+  const file = `RegencyAgent-${release.version}-setup.exe`;
   expect(html).toContain(`https://github.com/Mostafaali10/regency/releases/download/agent-v${release.version}/${file}`);
   expect(release.sha256).toMatch(/^[a-f0-9]{64}$/);
   for (const label of [release.sha256, 'unsigned', 'Keep', 'Windows protected your PC',
-    'More info', 'Run anyway', 'Extract All', 'install.cmd', 'Link this PC', 'passkey']) {
+    'More info', 'Run anyway', 'Run the installer', 'Link this PC']) {
     expect(html).toContain(label);
   }
 });
