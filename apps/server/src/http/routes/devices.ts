@@ -7,6 +7,7 @@ import type { Config } from '../../lib/config.js';
 import { ordered, stopAgents } from '../../ws/channel.js';
 import type { Auth } from '../../lib/auth.js';
 import { accountForRequest } from '../../lib/session-account.js';
+import { personalInvite } from '../../lib/invites.js';
 import type { AgentChannel } from '../../ws/channel.js';
 import { accountPaused, beginToolCall, finishToolCall } from '../../mcp/server.js';
 import { authorized, refuse, requestedScopes } from './step-up.js';
@@ -69,7 +70,22 @@ export const deviceRoutes: FastifyPluginAsync<{
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
 
-    return { id: account.id, name: account.name, status: account.status };
+    return {
+      id: account.id,
+      name: account.name,
+      status: account.status,
+      /**
+       * The picture better-auth kept from Google, for the avatar in the dashboard header. Null
+       * when the provider sent none, which is the only case the header falls back to initials.
+       */
+      image: account.image,
+      /**
+       * The personal invite: the code, how many people it has admitted, and the cap. The header
+       * menu and the invite panel read the same numbers, and both come from here rather than from
+       * a second endpoint that could disagree.
+       */
+      invite: await personalInvite(options.database, account.id),
+    };
   });
 
   /**

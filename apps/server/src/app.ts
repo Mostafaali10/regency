@@ -10,6 +10,7 @@ import { deviceRoutes } from './http/routes/devices.js';
 import { safetyRoutes } from './http/routes/safety.js';
 import { clientRoutes } from './http/routes/clients.js';
 import { operatorRoutes } from './http/routes/operator.js';
+import { signupRoutes } from './http/routes/signup.js';
 import { createPairingStore, type RedisCommands } from './lib/pairing-store.js';
 import { RedisRateLimitStore, setRateLimitStore } from './lib/rate-limit.js';
 import { createClient } from 'redis';
@@ -194,6 +195,10 @@ export async function buildApp(
   });
   await app.register(clientRoutes, { config, database: dependencies.database, auth });
   await app.register(operatorRoutes, { config, database: dependencies.database, auth });
+  // Getting in: the landing page's waitlist form, the post-sign-in decision, and the waitlist
+  // page's own standing. Registered next to the operator routes because the two ends of the same
+  // line are one feature: somebody asks to join, and an operator lets them in.
+  await app.register(signupRoutes, { config, database: dependencies.database, auth });
 
   await app.register(betterAuthRoutes, { config, database: dependencies.database, auth });
   await app.register(pairingRoutes, {

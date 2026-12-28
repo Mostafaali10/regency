@@ -49,8 +49,42 @@ owner of additions and removals. Confirmations expire after two minutes,
 bind the session, action, resource and payload, and are spent in the same
 transaction as the change. This supersedes D17's interim approval mechanism.
 
+## D23 — Invites and a waitlist replace the allowlist-only door
+
+Owner's decision, 2026-12-28, modelled on yourhand. D13's allowlist stops being the only way in
+and becomes the admin override: an address on it is always admitted, and the CLI keeps working.
+
+Every account gets one personal code (`accounts.invite_code`), shown in the dashboard header as
+"Invite friends (n of 5)". The code admits one person per use, up to `accounts.invite_quota`
+(5 to start), and each admitted person is one `invite_redemptions` row, unique on the invitee.
+The count is those rows, never a counter column, so an invite cannot be handed back by editing a
+number. **The link is reusable up to the cap rather than single-use:** the alternative, minting
+five separate one-use links, was rejected because the owner asked for one personal link with a
+count of how many of its invites were used, and a person sharing five links has to keep track of
+which they gave to whom. What "each invite works once" means here is that each use admits exactly
+one person, once, and the same person cannot spend a second invite by landing again.
+
+Someone who signs in with Google and holds no invite is not refused. They get a user row, a
+session and a place in the line, and the product's routes refuse them through one check in
+`accountForRequest`. The better-auth `user.create.before` hook that used to throw is gone: with it
+in place the waitlist could never be reached, because the user row could not exist.
+
+The invite code travels in an httpOnly, SameSite=Lax cookie (`regency_invite`, 15 minutes) that
+the join page sets before the Google round trip, not in the callback URL. SameSite=Lax is sent on
+the top-level cross-site redirect Google answers with, and the code then never sits in a URL, the
+OAuth state row, browser history or a referrer header. The cost is that the code is bound to the
+browser that opened the link; a link opened on one device and finished on another needs the link
+again, which is the right trade for a one-use invite.
+
+The waitlist itself is a modal on the landing page that takes an address before any sign-in, with
+an "I have an invitation" path that carries a typed code into the same sign-in. The operator page
+lists the line in order and can admit one person by hand, which also writes the address to the
+allowlist so the admission survives a fresh sign-in.
+
 ## Change history
 
+- 2026-12-28: added D23 (owner's decision): invite links with a quota and a waitlist replace
+  allowlist-only sign-up; D13's list becomes the admin override.
 - 2026-12-25: added D20 and D21, both deferred on the owner's approval at 14:35 EET: no chunked
   transfer, and connection-level authentication without a signature per message. Appendix C asks
   for both; the reasons they are not built are in the rows.

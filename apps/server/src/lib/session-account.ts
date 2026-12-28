@@ -27,6 +27,7 @@ export async function accountForUser(
   database: Database,
   config: Config,
   user: SessionUser,
+  options: { admission?: 'admitted' | 'waiting' } = {},
 ): Promise<AccountRow> {
   const byAuthId = await database
     .select()
@@ -65,6 +66,9 @@ export async function accountForUser(
         emailHash,
         name: user.name?.trim() || normalizeEmail(user.email),
         status: 'active',
+        // Only the public sign-up path passes 'waiting'. Every other caller leaves the default,
+        // so an account created by an operator action or a test is admitted from the start.
+        ...(options.admission === undefined ? {} : { admission: options.admission }),
       })
       .returning();
 
@@ -118,9 +122,22 @@ export function headersFrom(raw: Record<string, string | string[] | undefined>):
  *
  * One call site, so a route cannot invent its own idea of who is signed in.
  */
-export type SessionAccount = AccountRow & { sessionId: string; signedInAt: Date; verifiedEmail: boolean };
+export type SessionAccount = AccountRow & {
+  sessionId: string;
+  signedInAt: Date;
+  verifiedEmail: boolean;
+  /** The picture the sign-in provider returned, as better-auth keeps it. Null when it sent none. */
+  image: string | null;
+};
 
-export async function accountForRequest(
+/**
+ * Who is signed in, whether or not they have been admitted.
+ *
+ * Only the sign-up path and the waitlist page use this: a person waiting for a place has a session
+ * and a row so they can read where they stand, and nothing else. Every route that reads or changes
+ * something calls accountForRequest below, which adds the admission rule.
+ */
+export async function signedInAccount(
   auth: Auth,
   database: Database,
   config: Config,
@@ -138,6 +155,30 @@ export async function accountForRequest(
     name: session.user.name,
   });
   return account.status === 'active' && !account.deletedAt && account.authUserId === session.user.id
-    ? { ...account, sessionId: session.session.id, signedInAt: session.session.createdAt,
-        verifiedEmail: session.user.emailVerified } : null;
+    ? {
+        ...account,
+        sessionId: session.session.id,
+        signedInAt: session.session.createdAt,
+        verifiedEmail: session.user.emailVerified,
+        image: session.user.image ?? null,
+      }
+    : null;
+}
+
+/**
+ * The account behind a request, or null when nobody signed in or the person is still waiting.
+ *
+ * Admission is checked here rather than at each route for the same reason the invite check used to
+ * live in one better-auth hook: a rule copied into twelve handlers is a rule with twelve chances
+ * to be forgotten. An account that is waiting answers as if it were not signed in, which is what
+ * it is: it owns nothing, and the only page that speaks to it is the waitlist.
+ */
+export async function accountForRequest(
+  auth: Auth,
+  database: Database,
+  config: Config,
+  rawHeaders: Record<string, string | string[] | undefined>,
+): Promise<SessionAccount | null> {
+  const account = await signedInAccount(auth, database, config, rawHeaders);
+  return account !== null && account.admission === 'admitted' ? account : null;
 }

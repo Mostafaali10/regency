@@ -1,104 +1,111 @@
 {
-  "version": "7",
-  "dialect": "postgresql",
-  "entries": [
-    {
-      "idx": 0,
-      "version": "7",
-      "when": 1797855660717,
-      "tag": "0000_baseline",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1797858563194,
-      "tag": "0001_p1_auth_sessions",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1797889645270,
-      "tag": "0002_real_satana",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1797922987196,
-      "tag": "0003_silky_loa",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1797924715869,
-      "tag": "0004_parched_hercules",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1797925003865,
-      "tag": "0005_oauth_resource_identifier_fk",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1798209629345,
-      "tag": "0006_hard_lake",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "7",
-      "when": 1798211297131,
-      "tag": "0007_cloudy_reavers",
-      "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "7",
-      "when": 1798211343087,
-      "tag": "0008_amusing_prowler",
-      "breakpoints": true
-    },
-    {
-      "idx": 9,
-      "version": "7",
-      "when": 1798221362551,
-      "tag": "0009_bound_step_ups",
-      "breakpoints": true
-    },
-    {
-      "idx": 10,
-      "version": "7",
-      "when": 1798224691716,
-      "tag": "0010_mutation_receipts",
-      "breakpoints": true
-    },
-    {
-      "idx": 11,
-      "version": "7",
-      "when": 1798225200000,
-      "tag": "0011_revocations",
-      "breakpoints": true
-    },
-    {
-      "idx": 12,
-      "version": "7",
-      "when": 1798230000000,
-      "tag": "0012_invite_addresses",
-      "breakpoints": true
-    },
-    {
-      "idx": 13,
-      "version": "7",
-      "when": 1798240000000,
-      "tag": "0013_sealed_ips",
-      "breakpoints": true
-    }
-  ]
+    "version":  "7",
+    "dialect":  "postgresql",
+    "entries":  [
+                    {
+                        "idx":  0,
+                        "version":  "7",
+                        "when":  1797855660717,
+                        "tag":  "0000_baseline",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  1,
+                        "version":  "7",
+                        "when":  1797858563194,
+                        "tag":  "0001_p1_auth_sessions",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  2,
+                        "version":  "7",
+                        "when":  1797889645270,
+                        "tag":  "0002_real_satana",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  3,
+                        "version":  "7",
+                        "when":  1797922987196,
+                        "tag":  "0003_silky_loa",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  4,
+                        "version":  "7",
+                        "when":  1797924715869,
+                        "tag":  "0004_parched_hercules",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  5,
+                        "version":  "7",
+                        "when":  1797925003865,
+                        "tag":  "0005_oauth_resource_identifier_fk",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  6,
+                        "version":  "7",
+                        "when":  1798209629345,
+                        "tag":  "0006_hard_lake",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  7,
+                        "version":  "7",
+                        "when":  1798211297131,
+                        "tag":  "0007_cloudy_reavers",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  8,
+                        "version":  "7",
+                        "when":  1798211343087,
+                        "tag":  "0008_amusing_prowler",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  9,
+                        "version":  "7",
+                        "when":  1798221362551,
+                        "tag":  "0009_bound_step_ups",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  10,
+                        "version":  "7",
+                        "when":  1798224691716,
+                        "tag":  "0010_mutation_receipts",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  11,
+                        "version":  "7",
+                        "when":  1798225200000,
+                        "tag":  "0011_revocations",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  12,
+                        "version":  "7",
+                        "when":  1798230000000,
+                        "tag":  "0012_invite_addresses",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  13,
+                        "version":  "7",
+                        "when":  1798240000000,
+                        "tag":  "0013_sealed_ips",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  14,
+                        "version":  "7",
+                        "when":  1798250000000,
+                        "tag":  "0014_invites_and_waitlist",
+                        "breakpoints":  true
+                    }
+                ]
 }

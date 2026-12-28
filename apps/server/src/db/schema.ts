@@ -68,6 +68,33 @@ export const accounts = pgTable(
     pausedReason: text('paused_reason'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    /**
+     * The tail of this account's personal join link (`/join/<code>`). Minted when the dashboard
+     * first asks for it, and backfilled by migration 0014 for the accounts that existed before
+     * invites did. Unique, because a code that resolved to two people would admit the wrong one.
+     */
+    inviteCode: text('invite_code'),
+    /**
+     * How many people this account may admit. A cap, never a counter: the number used is the
+     * count of `invite_redemptions` rows, so editing one number cannot hand back an invite that
+     * was already spent.
+     */
+    inviteQuota: integer('invite_quota').notNull().default(5),
+    /**
+     * 'admitted' or 'waiting'.
+     *
+     * A person who signs in without an invite gets a user row and a session, because the waitlist
+     * page is behind a session and has to show them their place. What they do not get is an
+     * account: every route that reads or changes something asks for 'admitted'.
+     *
+     * The default is 'admitted' on purpose. A row written by an operator action, a migration or a
+     * test is admitted; only the public sign-up path marks a row as waiting, so it is the one
+     * place that can hold somebody back.
+     */
+    admission: text('admission').notNull().default('admitted'),
+    /** The account whose invite admitted this one. Null when the allowlist or an operator did. */
+    invitedByAccountId: uuid('invited_by_account_id'),
+    admittedAt: timestamp('admitted_at', { withTimezone: true }),
   },
   (table) => [
     // Postgres treats NULLs as distinct in a unique index, so a row with no Google subject is
@@ -75,6 +102,7 @@ export const accounts = pgTable(
     uniqueIndex('uq_accounts_google_sub').on(table.googleSub),
     uniqueIndex('uq_accounts_auth_user_id').on(table.authUserId),
     uniqueIndex('uq_accounts_email_hash').on(table.emailHash),
+    uniqueIndex('uq_accounts_invite_code').on(table.inviteCode),
   ],
 );
 
@@ -121,6 +149,71 @@ export const invitedEmails = pgTable(
     emailEncrypted: text('email_encrypted'),
     invitedAt: timestamp('invited_at', { withTimezone: true }).notNull().defaultNow(),
   },
+);
+
+/**
+ * One row per person an invite admitted.
+ *
+ * The row is the invite being spent, and it is the only record of who invited whom: the unique
+ * index on the invitee is what makes "each invite works once" true per person, and the count of
+ * rows for an inviter is what the quota is measured against. Both are enforced by the database
+ * rather than by a check the caller is trusted to have made.
+ */
+export const inviteRedemptions = pgTable(
+  'invite_redemptions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    inviterAccountId: uuid('inviter_account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    inviteeAccountId: uuid('invitee_account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    /** The code as it was at the time: the inviter may rotate theirs later. */
+    code: text('code').notNull(),
+    redeemedAt: timestamp('redeemed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // One redemption per admitted person, so a second sign-in cannot spend a second invite.
+    uniqueIndex('uq_invite_redemptions_invitee').on(table.inviteeAccountId),
+    index('idx_invite_redemptions_inviter').on(table.inviterAccountId),
+  ],
+);
+
+/**
+ * The line, in the order people joined it.
+ *
+ * An address reaches this table two ways: the landing page's own form, before any sign-in, and a
+ * Google sign-in that carried no invite. Both write the same row, so somebody who asked early
+ * keeps the place they asked for even if they later sign in.
+ *
+ * `account_id` is deliberately not a foreign key: the row outlives the account it was later
+ * matched to, and losing an account must not erase the evidence that the person was in the line.
+ */
+export const waitlistEntries = pgTable(
+  'waitlist_entries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** SHA-256 of the normalised address: the same key the allowlist uses, so the two can meet. */
+    emailHash: text('email_hash').notNull(),
+    /** The address sealed (lib/field-crypto.ts). Never read by a query, only shown to an operator. */
+    emailEncrypted: text('email_encrypted').notNull(),
+    /** better-auth's user id, once this address has signed in. Null for the landing-page form. */
+    authUserId: text('auth_user_id'),
+    accountId: uuid('account_id'),
+    /** 'waiting' or 'admitted'. */
+    status: text('status').notNull().default('waiting'),
+    /** How the row arrived: 'landing' for the public form, 'signin' for a Google sign-in. */
+    source: text('source').notNull().default('landing'),
+    requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+    admittedAt: timestamp('admitted_at', { withTimezone: true }),
+    /** The operator account that let them in, when a person did it by hand. */
+    admittedBy: uuid('admitted_by'),
+  },
+  (table) => [
+    uniqueIndex('uq_waitlist_entries_email').on(table.emailHash),
+    index('idx_waitlist_entries_requested').on(table.requestedAt),
+  ],
 );
 
 export const devices = pgTable(

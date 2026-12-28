@@ -7,7 +7,6 @@ import { mcp } from '@better-auth/mcp';
 import type { BetterAuthPlugin } from 'better-auth';
 import { APIError } from 'better-auth/api';
 import { authSchema } from '../db/auth-schema.js';
-import { isInvitedEmail } from './accounts.js';
 import type { Database } from '../db/client.js';
 import type { Config } from './config.js';
 
@@ -149,25 +148,17 @@ export function createAuth(config: Config, database: Database) {
     // nothing. authSchema is the generated map from better-auth's own definitions.
     database: drizzleAdapter(database, { provider: 'pg', schema: authSchema }),
     /**
-     * D13's invitation list, enforced where a user is created rather than at each entry point.
-     * A hook on creation is the only place every path goes through: Google today, anything
-     * added later, and any future provider that creates a user without asking this product.
+     * The invitation rule used to live here, as a `user.create.before` hook that refused any
+     * address not on the allowlist (D13). It has moved to `lib/admission.ts` and is enforced by
+     * `accountForRequest`, for one reason: a person who signs in without an invite is no longer
+     * refused. They get a user row and a session, because the waitlist page is behind a session
+     * and has to show them their place, and what they do not get is an account that can do
+     * anything.
+     *
+     * Keeping the hook as well would mean the waitlist could never be reached: better-auth would
+     * still refuse to create the user. So the hook is gone, and the same question is asked one
+     * step later, in one place, on every route.
      */
-    databaseHooks: {
-      user: {
-        create: {
-          before: async (user: { email?: string | null }) => {
-            const email = user.email ?? '';
-
-            if (!(await isInvitedEmail(database, email))) {
-              throw new APIError('FORBIDDEN', {
-                message: 'This address is not on the invitation list.',
-              });
-            }
-          },
-        },
-      },
-    },
   });
 }
 
