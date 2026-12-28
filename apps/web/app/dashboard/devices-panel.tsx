@@ -86,6 +86,8 @@ export function DevicesPanel() {
         const response = await sendWithStepUp({ action: stepUp, resourceId: id }, headers =>
           fetch(`/api/devices/${id}/${action}`, { method: "POST", headers }),
         );
+        // The browser is already on its way to sign in again.
+        if (response.status === 428) return;
         if (action === "revoke" && response.status === 504 && (await response.json()).code === "E_STOP_UNCONFIRMED") {
           setError("Revoked. The agent did not confirm it stopped. Check the machine directly.");
         } else if (!response.ok) {
@@ -116,6 +118,7 @@ export function DevicesPanel() {
             body: JSON.stringify({ scopes }),
           }),
         );
+        if (response.status === 428) return;
         if (!response.ok) {
           throw new Error(String(response.status));
         }

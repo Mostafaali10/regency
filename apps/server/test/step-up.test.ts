@@ -150,4 +150,45 @@ describe('passkey lifecycle', () => {
     const revoke = await key.confirm(app, cookie, 'device.revoke', pending);
     expect((await call('/api/devices/' + pending + '/revoke', 'POST', undefined, revoke)).statusCode).toBe(200);
   });
+
+  it('D05 confirms a fresh sign-in without a passkey, and refuses an old one', async () => {
+    // Its own account: the passkey limiter allows thirty confirmations per five minutes, and this
+    // file spends most of them before it reaches here.
+    const email2 = randomUUID() + '@example.test';
+    const password2 = randomUUID();
+    await db.insert(invitedEmails).values({ emailHash: hashEmail(email2) });
+    const signup2 = await call('/api/auth/sign-up/email', 'POST', { email: email2, password: password2, name: 'Fresh Sign In' });
+    const userId2 = signup2.json().user.id as string;
+    const signed2 = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: email2, password: password2 } });
+    const cookie2 = signed2.cookies.map(c => c.name + '=' + c.value).join('; ');
+    const account2 = (await app.inject({ method: 'GET', url: '/api/me', headers: { cookie: cookie2 } })).json().id as string;
+    const call2 = (url: string, payload?: object, proof?: string) => app.inject({
+      method: 'POST', url, payload, headers: { cookie: cookie2, ...(proof ? { 'x-regency-step-up': proof } : {}) },
+    });
+    const mine = async () => {
+      const [row] = await db.insert(devices).values({ accountId: account2, status: 'pending', name: 'PC', publicKey: randomBytes(32) }).returning();
+      await db.insert(deviceAccounts).values({ accountId: account2, deviceId: row!.id, scope: ['fs.read'] });
+      return row!.id;
+    };
+
+    try {
+      const target = await mine();
+      const minted = await call2('/api/step-up/sign-in', { action: 'device.add', resourceId: target });
+      expect(minted.statusCode, minted.body).toBe(200);
+      const approved = await call2('/api/devices/' + target + '/approve', undefined, minted.json().proof);
+      expect(approved.statusCode, approved.body).toBe(200);
+
+      // Bound to the device it was minted for, like a passkey proof.
+      const other = await mine();
+      const second = await call2('/api/step-up/sign-in', { action: 'device.add', resourceId: other });
+      expect((await call2('/api/devices/' + target + '/approve', undefined, second.json().proof)).statusCode).toBe(404);
+
+      // A sign-in older than the window is not a confirmation.
+      await db.update(authSession).set({ createdAt: new Date(Date.now() - 600_000) }).where(eq(authSession.userId, userId2));
+      const stale = await mine();
+      expect((await call2('/api/step-up/sign-in', { action: 'device.add', resourceId: stale })).statusCode).toBe(428);
+    } finally {
+      await db.delete(accounts).where(eq(accounts.id, account2));
+    }
+  });
 });

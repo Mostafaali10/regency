@@ -36,7 +36,32 @@ export async function sendWithStepUp(
   intent: Intent,
   send: (headers: Record<string, string>) => Promise<Response>,
 ): Promise<Response> {
-  return send(await confirmation(intent));
+  // Ask without a proof first: the server answers 428 only when it needs a confirmation.
+  const direct = await send({});
+  if (direct.status !== 428) return direct;
+
+  // A passkey is optional. Use one when the account has it, and fall back to a fresh sign-in
+  // when it does not, or when the browser will not produce an assertion.
+  const listed = await fetch("/api/passkeys", { cache: "no-store" });
+  const keys = listed.ok ? ((await listed.json()) as unknown[]) : [];
+  if (keys.length) {
+    try {
+      return await send(await confirmation(intent));
+    } catch {
+      // A passkey that cannot be used must not be a dead end.
+    }
+  }
+
+  const minted = await post("/api/step-up/sign-in", intent);
+  if (minted.ok) {
+    const { proof } = (await minted.json()) as { proof: string };
+    return send({ "x-regency-step-up": proof });
+  }
+  if (minted.status === 428) {
+    // The sign-in is older than the window, so signing in again is the confirmation.
+    window.location.assign("/signin?fresh=1");
+  }
+  return minted;
 }
 
 export async function enrolPasskey(name: string): Promise<void> {

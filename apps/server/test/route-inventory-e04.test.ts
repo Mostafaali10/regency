@@ -40,6 +40,7 @@ const OWNERS: Record<string, string> = {
   // Driven from step-up.test.ts through this helper, which is where the paths are written.
   'POST /api/step-up/options': 'authenticator.ts',
   'POST /api/step-up/verify': 'authenticator.ts',
+  'POST /api/step-up/sign-in': 'step-up.test.ts',
   'GET /api/pause': 'revoke-all-b02.test.ts',
   'POST /api/pause': 'revoke-all-b02.test.ts',
   'GET /api/audit': 'audit-history.test.ts',

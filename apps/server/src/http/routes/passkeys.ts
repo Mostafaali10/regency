@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { sealIp } from '../../lib/ip.js';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
@@ -14,10 +15,19 @@ import { createRateLimiter } from '../../lib/rate-limit.js';
 import { accountForRequest, type SessionAccount } from '../../lib/session-account.js';
 import {
   actions, authorized, bindingFor, checkProof, digest, keyName, lockAccount,
-  refuse, sessionTag, type Intent, type Transaction,
+  refuse, sessionTag, SIGN_IN_PROOF_PREFIX, signedInRecently, type Intent, type Transaction,
 } from './step-up.js';
 
 const FIVE_MINUTES = 300_000;
+
+/**
+ * Verification is asked for, not demanded.
+ *
+ * A browser can hold a passkey it cannot prove the user unlocked: Chrome on Windows keeps them in
+ * the password manager and unlocks them with a PIN, and that ceremony reports no user verification.
+ * Demanding it there locks the owner out of their own dashboard, so the flag is recorded in the
+ * audit trail instead of being a condition of entry.
+ */
 const expired = () => refuse(400, 'E_NO_CHALLENGE', 'That challenge expired. Start again.');
 const rejected = () => refuse(400, 'E_PASSKEY_REJECTED', 'That passkey could not be verified.');
 
@@ -82,7 +92,7 @@ export const passkeyRoutes: FastifyPluginAsync<{
         rpName: 'Regency', rpID, userName: account.name, userDisplayName: account.name,
         userID: new TextEncoder().encode(account.id), attestationType: 'none',
         excludeCredentials: existing,
-        authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+        authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
       });
       await tx.insert(stepUps).values({ accountId: account.id, action: 'passkey.register', binding,
         challenge: generated.challenge, expiresAt: new Date(Date.now() + FIVE_MINUTES) });
@@ -114,7 +124,7 @@ export const passkeyRoutes: FastifyPluginAsync<{
     const row = await pending(account, 'passkey.register', body.challenge);
     const verified = await verifyRegistrationResponse({
       response: body.response, expectedChallenge: row.challenge, expectedOrigin,
-      expectedRPID: rpID, requireUserVerification: true,
+      expectedRPID: rpID, requireUserVerification: false,
     }).catch(rejected);
     if (!verified.verified || !verified.registrationInfo) return rejected();
     const { credential, credentialDeviceType, credentialBackedUp } = verified.registrationInfo;
@@ -168,7 +178,7 @@ export const passkeyRoutes: FastifyPluginAsync<{
         .from(passkeys).where(eq(passkeys.accountId, account.id));
       if (!keys.length) refuse(409, 'E_NO_PASSKEY', 'Add a passkey before confirming this.');
       const generated = await generateAuthenticationOptions({
-        rpID, userVerification: 'required', allowCredentials: keys,
+        rpID, userVerification: 'preferred', allowCredentials: keys,
       });
       await tx.insert(stepUps).values({ accountId: account.id, action: intent.action,
         challenge: generated.challenge, binding, expiresAt: new Date(Date.now() + FIVE_MINUTES) });
@@ -187,7 +197,7 @@ export const passkeyRoutes: FastifyPluginAsync<{
     if (!stored) return rejected();
     const verified = await verifyAuthenticationResponse({
       response: body.response, expectedChallenge: row.challenge, expectedOrigin,
-      expectedRPID: rpID, requireUserVerification: true,
+      expectedRPID: rpID, requireUserVerification: false,
       credential: { id: stored.credentialId, publicKey: Buffer.from(stored.publicKey, 'base64url'),
         counter: stored.counter, transports: stored.transports },
     }).catch(rejected);
@@ -201,8 +211,39 @@ export const passkeyRoutes: FastifyPluginAsync<{
       if (!updated.length) rejected();
       await consume(tx, row.id, stored.id);
       await tx.insert(auditEvents).values({ accountId: account.id, actor: 'user', action: 'step_up.confirmed',
-        subjectType: 'account', subjectId: account.id, ip: sealIp(request.ip, config.keyRing), meta: { action: body.action } });
+        subjectType: 'account', subjectId: account.id, ip: sealIp(request.ip, config.keyRing),
+        meta: { action: body.action, uv: verified.authenticationInfo.userVerified } });
     });
     return { ok: true, action: body.action, proof: row.id };
+  });
+
+  /**
+   * A confirmation without a passkey.
+   *
+   * Passkeys are optional. A sign-in from the last five minutes is the same assurance: Google
+   * verified the person, and the session it made is newer than the window. It mints a proof the
+   * dashboard spends exactly once, so the action it authorizes is bound to the same session, the
+   * same target and the same payload a passkey proof would be.
+   */
+  app.post('/api/step-up/sign-in', async request => {
+    const account = await whoami(request);
+    const intent = request.body as Intent;
+    if (!actions.safeParse(intent?.action).success) refuse(400, 'E_BAD_ARGS', 'Unknown action.');
+    if (!signedInRecently(account)) refuse(428, 'E_STEP_UP_REQUIRED', 'Sign in again to confirm this.');
+    return database.transaction(async tx => {
+      await lockAccount(tx, account);
+      const binding = await bindingFor(tx, account, intent);
+      const [row] = await tx.insert(stepUps).values({
+        accountId: account.id, action: intent.action,
+        challenge: SIGN_IN_PROOF_PREFIX + randomUUID(), binding,
+        expiresAt: new Date(Date.now() + FIVE_MINUTES), consumedAt: new Date(),
+      }).returning({ id: stepUps.id });
+      await tx.insert(auditEvents).values({
+        accountId: account.id, actor: 'user', action: 'step_up.confirmed',
+        subjectType: 'account', subjectId: account.id, ip: sealIp(request.ip, config.keyRing),
+        meta: { action: intent.action, method: 'sign-in' },
+      });
+      return { proof: row!.id };
+    });
   });
 };
