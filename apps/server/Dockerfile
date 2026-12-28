@@ -1,6 +1,7 @@
 # Build the server from the monorepo root:
 #   docker build -f apps/server/Dockerfile .
 FROM node:24-alpine AS build
+ENV NODE_OPTIONS="--max-old-space-size=1536"
 RUN corepack enable
 WORKDIR /repo
 COPY . .
