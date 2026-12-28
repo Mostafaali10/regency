@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useEffect, useState } from 'react';
 import { initials, inviteLink, inviteMenuLabel } from '../invite-code';
@@ -47,7 +47,6 @@ export function AccountMenu({ name, image, invite }: { name: string; image: stri
         onClick={() => setOpen(value => !value)}
       >
         {image ? (
-          // eslint-disable-next-line @next/next/no-img-element
           <img className="avatar" src={image} alt="" width={32} height={32} referrerPolicy="no-referrer" />
         ) : (
           <span className="avatar avatar-initials">{initials(name)}</span>
@@ -88,3 +87,4 @@ export function AccountMenu({ name, image, invite }: { name: string; image: stri
     </div>
   );
 }
+

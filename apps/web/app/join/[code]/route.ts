@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest, context: { params: Promise<{ code: string }> }) {
   const { code } = await context.params;
   // A malformed percent-escape in the path is not an error page: it is a code we cannot read.
-  let clean = '';
+  let clean: string;
   try {
     clean = decodeURIComponent(code ?? '').trim();
   } catch {

@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+﻿import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
@@ -65,7 +65,7 @@ async function allowlisted(email: string): Promise<string> {
   return signIn(email);
 }
 
-async function landing(cookie: string, code?: string): Promise<{ status: number; body: any; setCookie?: string | string[] }> {
+async function landing(cookie: string, code?: string): Promise<{ status: number; body: Record<string, unknown>; setCookie?: string | string[] }> {
   const response = await app.inject({
     method: 'POST',
     url: '/api/signup/landing',
@@ -286,3 +286,4 @@ describe('invite links and the waitlist', () => {
     expect(refused.statusCode).toBe(404);
   });
 });
+
