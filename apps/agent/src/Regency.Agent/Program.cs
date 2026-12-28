@@ -111,10 +111,16 @@ internal sealed class TrayContext : ApplicationContext
             using var cancellation = new CancellationTokenSource();
             form.FormClosed += (_, _) => cancellation.Cancel();
 
-            var (pairCode, verifier) = await client.SignInAsync(cancellation.Token).ConfigureAwait(true);
+            // The dashboard hands the code out now: install, open the app, type eight characters.
+            // No browser in the middle of an install.
+            var pairCode = await form.AskForCodeAsync().ConfigureAwait(true);
+            if (string.IsNullOrEmpty(pairCode))
+            {
+                return;
+            }
 
-            form.SetStatus("Checking which account signed in...");
-            var email = await client.IdentifyAsync(pairCode, verifier, cancellation.Token).ConfigureAwait(true);
+            form.SetStatus("Checking which account this code belongs to...");
+            var email = await client.IdentifyAsync(pairCode, null, cancellation.Token).ConfigureAwait(true);
 
             var confirmed = await form.AskAsync(email).ConfigureAwait(true);
             if (!confirmed)
@@ -130,7 +136,7 @@ internal sealed class TrayContext : ApplicationContext
                 System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(),
                 AgentVersion);
 
-            var result = await client.ConfirmAsync(pairCode, verifier, _key, device, cancellation.Token).ConfigureAwait(true);
+            var result = await client.ConfirmAsync(pairCode, null, _key, device, cancellation.Token).ConfigureAwait(true);
 
             _settings.DeviceId = result.DeviceId;
             _settings.AccountEmail = result.AccountEmail;

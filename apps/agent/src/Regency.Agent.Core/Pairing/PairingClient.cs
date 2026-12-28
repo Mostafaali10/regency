@@ -32,6 +32,9 @@ public sealed class PairingException : Exception
 /// app, this app shows the account, the person confirms on this machine, and only then does the
 /// server learn the public key.
 ///
+/// A code from the dashboard is the path the app takes; SignInAsync below is the older browser
+/// path, kept because the server still serves it for a machine with a browser.
+///
 /// The sign-in is a browser window, because Google will not render inside an embedded control any
 /// more, and because a system browser is the one the person already trusts. The browser comes
 /// back to a listener on 127.0.0.1 that exists only for this pairing attempt.
@@ -120,7 +123,7 @@ public sealed class PairingClient : IDisposable
     }
 
     /// <summary>Which account is this machine about to join? Shown, never typed.</summary>
-    public async Task<string> IdentifyAsync(string pairCode, string verifier, CancellationToken cancellationToken)
+    public async Task<string> IdentifyAsync(string pairCode, string? verifier, CancellationToken cancellationToken)
     {
         using var response = await _http
             .PostAsJsonAsync(new Uri(_serverBase, "/api/pair/identify"), new { pair_code = pairCode, code_verifier = verifier }, cancellationToken)
@@ -138,7 +141,7 @@ public sealed class PairingClient : IDisposable
     /// <summary>Confirm on this machine, and let the server write the device row.</summary>
     public async Task<PairingResult> ConfirmAsync(
         string pairCode,
-        string verifier,
+        string? verifier,
         DeviceKey key,
         DeviceDescription device,
         CancellationToken cancellationToken)
