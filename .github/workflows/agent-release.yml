@@ -1,0 +1,60 @@
+name: Agent release
+
+# One file to hand someone: the agent published self-contained, wrapped by Inno Setup.
+# The zip stays available from build.ps1 for anyone who wants the raw folder.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, for example 0.1.1
+        required: true
+  push:
+    tags:
+      - 'agent-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  installer:
+    name: installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish the agent
+        shell: pwsh
+        run: |
+          $v = '${{ github.event.inputs.version }}'
+          if ([string]::IsNullOrWhiteSpace($v)) { $v = '${{ github.ref_name }}' -replace '^agent-v', '' }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Not a version: $v" }
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append
+          ./apps/agent/installer/build.ps1 -Version $v
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Compile the installer
+        shell: pwsh
+        run: |
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw "ISCC not found at $iscc" }
+          & $iscc "/DAppVersion=$env:VERSION" 'apps/agent/installer/regency.iss'
+          Get-ChildItem apps/agent/installer/dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RegencyAgent-setup
+          path: apps/agent/installer/dist/*.exe
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/agent-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: apps/agent/installer/dist/*.exe
