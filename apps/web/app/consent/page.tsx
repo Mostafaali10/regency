@@ -78,7 +78,7 @@ function Consent() {
   }
 
   return (
-    <main>
+    <main className="doc">
       <h1>Allow this app to use this device?</h1>
       <p className="muted">
         <strong>{clientId}</strong> is asking to connect to Regency on your behalf.
@@ -101,12 +101,19 @@ function Consent() {
         </>
       ) : null}
 
-      <button className="button" type="button" onClick={() => answer(true)} disabled={busy || !device || !hasTools}>
-        {busy ? 'Working...' : 'Allow'}
-      </button>{' '}
-      <button type="button" onClick={() => answer(false)} disabled={busy}>
-        Deny
-      </button>
+      <div className="doc-actions">
+        <button
+          className="button"
+          type="button"
+          onClick={() => answer(true)}
+          disabled={busy || !device || !hasTools}
+        >
+          {busy ? 'Working...' : 'Allow'}
+        </button>
+        <button className="button secondary" type="button" onClick={() => answer(false)} disabled={busy}>
+          Deny
+        </button>
+      </div>
 
       {error ? <p className="muted">{error}</p> : null}
     </main>
@@ -116,7 +123,7 @@ function Consent() {
 export default function ConsentPage() {
   // useSearchParams needs a Suspense boundary in the app router, or the page cannot prerender.
   return (
-    <Suspense fallback={<main><p className="muted">Loading...</p></main>}>
+    <Suspense fallback={<main className="doc"><p className="muted">Loading...</p></main>}>
       <Consent />
     </Suspense>
   );

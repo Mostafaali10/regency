@@ -1,3 +1,5 @@
+import { SealMark } from '../mark';
+
 export const metadata = {
   title: 'Regency: privacy',
   description: 'What Regency keeps, what it never keeps, and how to have it removed.',
@@ -13,7 +15,10 @@ export const metadata = {
  */
 export default function PrivacyPage() {
   return (
-    <main>
+    <main className="doc">
+      <div className="doc-mark">
+        <SealMark id="privacy" size={30} />
+      </div>
       <h1>Privacy</h1>
       <p className="muted">
         Regency carries actions from your AI client to your own Windows PC. The shortest honest

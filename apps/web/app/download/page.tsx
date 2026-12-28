@@ -1,5 +1,7 @@
 import release from '../../agent-release.json';
 
+import { SealMark } from '../mark';
+
 export const metadata = { title: 'Download Regency for Windows' };
 
 export default function DownloadPage() {
@@ -7,7 +9,10 @@ export default function DownloadPage() {
   const url = `https://github.com/Mostafaali10/regency/releases/download/agent-v${release.version}/${file}`;
 
   return (
-    <main>
+    <main className="doc">
+      <div className="doc-mark">
+        <SealMark id="download" size={30} />
+      </div>
       <h1>Regency for Windows</h1>
       <p className="muted">Windows x64 · Version {release.version} · Invite-only beta</p>
       <div className="panel">

@@ -1,3 +1,5 @@
+import { SealMark } from '../mark';
+
 export const metadata = {
   title: 'Regency: terms',
   description: 'The terms of the Regency beta, including what it costs while it is one.',
@@ -5,7 +7,10 @@ export const metadata = {
 
 export default function TermsPage() {
   return (
-    <main>
+    <main className="doc">
+      <div className="doc-mark">
+        <SealMark id="terms" size={30} />
+      </div>
       <h1>Terms</h1>
       <p className="muted">Beta terms, version 2026-12-26.</p>
 

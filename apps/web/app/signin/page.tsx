@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 
+import { SealMark } from '../mark';
+
 /**
  * Sign-in, the way D18 does it: better-auth starts the Google flow and answers with the URL the
  * browser must visit. The dashboard is where the person lands afterwards.
@@ -51,7 +53,10 @@ export default function SignInPage() {
   }
 
   return (
-    <main>
+    <main className="doc">
+      <div className="doc-mark">
+        <SealMark id="signin" size={30} />
+      </div>
       <h1>Sign in</h1>
       <p className="muted">Regency uses your Google account to identify you. No password to keep.</p>
       {fresh ? <p className="muted">Sign in again to confirm this change.</p> : null}

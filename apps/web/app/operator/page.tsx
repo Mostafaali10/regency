@@ -54,7 +54,7 @@ export default function OperatorPage() {
 
   if (error) {
     return (
-      <main>
+      <main className="doc">
         <h1>Operator</h1>
         <p className="muted">{error}</p>
       </main>
@@ -63,7 +63,7 @@ export default function OperatorPage() {
 
   if (!overview) {
     return (
-      <main>
+      <main className="doc">
         <h1>Operator</h1>
         <p className="muted">Loading...</p>
       </main>
@@ -71,7 +71,7 @@ export default function OperatorPage() {
   }
 
   return (
-    <main>
+    <main className="doc">
       <h1>Operator</h1>
       <p className="muted">
         {overview.accounts.length} accounts, {overview.invites} addresses on the allowlist.

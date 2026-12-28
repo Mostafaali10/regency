@@ -6,7 +6,7 @@ import { PasskeyPanel } from './passkey-panel';
 // The session check lives in this route's layout: see layout.tsx.
 export default function DashboardPage() {
   return (
-    <main>
+    <main className="doc">
       <h1>Your devices</h1>
       <DevicesPanel />
 
