@@ -18,6 +18,7 @@ namespace Regency.Agent;
 internal sealed class TrayContext : ApplicationContext
 {
     private static readonly string AgentVersion = typeof(TrayContext).Assembly.GetName().Version!.ToString(3);
+    private static readonly Icon AppIcon = LoadAppIcon();
 
     private readonly AgentSettingsStore _settingsStore;
     private readonly DeviceKeyStore _keyStore;
@@ -31,6 +32,12 @@ internal sealed class TrayContext : ApplicationContext
     private CancellationTokenSource? _channelCancellation;
     private Task? _channelTask;
     private bool _pairing;
+
+    private static Icon LoadAppIcon()
+    {
+        using var stream = typeof(TrayContext).Assembly.GetManifestResourceStream("Regency.Agent.regency.ico");
+        return stream is null ? SystemIcons.Shield : new Icon(stream);
+    }
 
     public TrayContext(AgentSettingsStore settingsStore, DeviceKeyStore keyStore)
     {
@@ -63,7 +70,7 @@ internal sealed class TrayContext : ApplicationContext
 
         _tray = new NotifyIcon
         {
-            Icon = SystemIcons.Shield,
+            Icon = AppIcon,
             Text = "Regency - starting",
             Visible = true,
             ContextMenuStrip = menu,

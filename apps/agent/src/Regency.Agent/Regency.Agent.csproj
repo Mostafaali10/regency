@@ -7,8 +7,10 @@
     <RootNamespace>Regency.Agent</RootNamespace>
     <AssemblyName>Regency.Agent</AssemblyName>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>regency.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="regency.ico" LogicalName="Regency.Agent.regency.ico" />
     <ProjectReference Include="..\Regency.Agent.Core\Regency.Agent.Core.csproj" />
     <ProjectReference Include="..\Regency.Agent.Journal\Regency.Agent.Journal.csproj" />
   </ItemGroup>
