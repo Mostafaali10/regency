@@ -29,7 +29,7 @@ export default function Home() {
             <span className="eyebrow"><i /> Private beta</span>
             <h1 className="heading-1">Your AI on Windows.<br />You call the shots.</h1>
             <p>Connect your AI client to your Windows PC with Regency. Choose what it can access and review sensitive actions right on your machine.</p>
-            <div className="row"><WaitlistCta /><a className="button secondary" href="/join">I have an invitation <span aria-hidden="true">↗</span></a></div>
+            <div className="row"><WaitlistCta /><a className="button secondary" href="/dashboard">Manage devices</a></div>
           </div>
           <ConnectionGraphic />
         </section>

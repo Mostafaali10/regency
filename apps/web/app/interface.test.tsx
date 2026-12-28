@@ -46,3 +46,16 @@ it('renders the session, remote device, examples, setup and prompt library in th
   }
   expect(html).not.toMatch(/testimonials|weekly downloads|GitHub stars/i);
 });
+
+it('places the invitation next to sign in and takes device owners from the hero to the dashboard', () => {
+  const html = renderToStaticMarkup(<Home />);
+  const header = html.split('</header>')[0]!;
+  const hero = html.split('<section class="hero">')[1]!.split('</section>')[0]!;
+  expect(header).toMatch(/href="\/join"[^>]*>I have an invitation<\/a><a href="\/signin"/);
+  for (const id of ['session', 'examples', 'security']) {
+    expect(header).toContain(`href="#${id}"`);
+  }
+  expect(hero).toContain('href="/dashboard">Manage devices');
+  expect(hero).not.toContain('href="/join"');
+  expect(hero).toContain('Join the waitlist');
+});

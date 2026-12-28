@@ -50,12 +50,15 @@ export function Navigation({ download = false }: { download?: boolean }) {
       } else setOpen(false);
     }}>
       <a className="skip" href="#main">Skip to content</a>
-      <a className="brand" href="/" aria-label="Regency home"><SealMark id="home"  />Regency</a>
+      <a className="brand" href="/" aria-label="Regency home"><SealMark id="home" /><span>Regency</span></a>
       <button className="burger" type="button" aria-expanded={open} aria-controls="links" aria-label="Menu" onClick={() => { close(); setOpen(!open); }}><span /><span /></button>
       <nav id="links" aria-label="Main" onClick={event => {
         if ((event.target as Element).closest('a')) { close(); setOpen(false); }
       }}>
+        <a href={download ? '/#session' : '#session'}>Demo</a>
+        <a href={download ? '/#examples' : '#examples'}>Use cases</a>
         <a href={download ? '/#setup' : '#setup'}>How it works</a>
+        <a href={download ? '/#security' : '#security'}>Security</a>
         <a href="/download" aria-current={download ? 'page' : undefined}>Download</a>
         <a href={download ? '/#faq' : '#faq'}>FAQ</a>
         <div ref={group} className="resource-group"
@@ -83,8 +86,11 @@ export function Navigation({ download = false }: { download?: boolean }) {
             </div>)}
           </div>}
         </div>
-        <a href="/signin" className="button secondary">Sign in <span aria-hidden="true">↗</span></a>
       </nav>
+      <div className="mast-actions">
+        <a href="/join">I have an invitation</a>
+        <a href="/signin" className="button">Sign in <span aria-hidden="true">↗</span></a>
+      </div>
     </header>
   );
 }
