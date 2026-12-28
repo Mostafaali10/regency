@@ -8,7 +8,7 @@ import { PROTOCOL_VERSION } from '@regency/protocol';
  * The address comes from the deployment now (NEXT_PUBLIC_ is inlined into the bundle), and the
  * steps are the ones that actually work against it.
  */
-const SERVER_URL = process.env.NEXT_PUBLIC_MCP_URL ?? 'https://mcp.wolfx.store';
+const SERVER_URL = process.env.NEXT_PUBLIC_MCP_URL ?? 'https://regencyx.me';
 
 export default function ConnectPage() {
   return (

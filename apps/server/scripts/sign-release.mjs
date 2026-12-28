@@ -9,7 +9,7 @@
  *   node scripts/sign-release.mjs \
  *     --version 0.1.1 \
  *     --file ../agent/installer/out/Regency-Agent-Setup.exe \
- *     --url https://mcp.wolfx.store/downloads/Regency-Agent-Setup-0.1.1.exe \
+ *     --url https://regencyx.me/downloads/Regency-Agent-Setup-0.1.1.exe \
  *     --key ../secrets/release-key.pem \
  *     --out ../updates
  */

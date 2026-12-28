@@ -9,18 +9,20 @@
     Nothing here needs an administrator. The agent runs as the signed-in user and never elevates:
     the privileged broker is a separate, opt-in component and is not part of this path.
 
-    It does not touch %LOCALAPPDATA%\Regency itself. That folder holds the device key and the
+    Existing server addresses are preserved even if -ServerBase is supplied. That folder holds the device key and the
     settings, and an upgrade must not cost a re-pair.
 #>
 [CmdletBinding()]
 param(
-    [string] $Source = (Join-Path $PSScriptRoot 'out'),
+    [string] $Source,
     [string] $InstallDir = (Join-Path $env:LOCALAPPDATA 'Regency\app'),
-    [string] $ServerBase = 'https://mcp.wolfx.store',
-    [switch] $NoStart
+    [string] $ServerBase = 'https://regencyx.me',
+    [switch] $NoStart,
+    [switch] $NoShortcuts
 )
 
 $ErrorActionPreference = 'Stop'
+if (!$Source) { $Source = Join-Path $PSScriptRoot 'out' }
 
 $exeName = 'Regency.Agent.exe'
 $sourceExe = Join-Path $Source $exeName
@@ -29,8 +31,14 @@ if (-not (Test-Path -LiteralPath $sourceExe)) {
     throw "No $exeName in '$Source'. Run build.ps1 first, or pass -Source with the folder that holds it."
 }
 
+# Check settings before interrupting a running installation.
+$dataDir = Join-Path $env:LOCALAPPDATA 'Regency'
+New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+& (Join-Path $PSScriptRoot 'initialize-settings.ps1') -Path (Join-Path $dataDir 'agent.json') -ServerBase $ServerBase
+
 # A running agent holds its own files open, so the copy fails halfway through without this.
-Get-Process -Name 'Regency.Agent' -ErrorAction SilentlyContinue | ForEach-Object {
+Get-Process -Name 'Regency.Agent' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -eq (Join-Path $InstallDir $exeName) } | ForEach-Object {
     Write-Host "Stopping the running agent (pid $($_.Id))..."
     $_.CloseMainWindow() | Out-Null
     if (-not $_.WaitForExit(5000)) {
@@ -45,44 +53,7 @@ Copy-Item -Path (Join-Path $Source '*') -Destination $InstallDir -Recurse -Force
 $target = Join-Path $InstallDir $exeName
 Write-Host "Installed to $InstallDir"
 
-# The agent reads its server address from agent.json, and the built-in default is localhost:3001,
-# which is only right on the machine that runs the server. Someone installing this on their own PC
-# needs the address of the server they are linking to, so it is written here, before the first run.
-# An existing file keeps everything it already had, the device id above all: reinstalling must not
-# cost a re-pair.
-$dataDir = Join-Path $env:LOCALAPPDATA 'Regency'
-$settingsPath = Join-Path $dataDir 'agent.json'
-New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
-
-$settings = $null
-if (Test-Path -LiteralPath $settingsPath) {
-    try {
-        $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
-    } catch {
-        Write-Warning "agent.json could not be read; it will be rewritten."
-        $settings = $null
-    }
-}
-if ($null -eq $settings) {
-    $settings = [pscustomobject]@{}
-}
-
-foreach ($pair in @(
-    @{ Name = 'server_base'; Value = $ServerBase },
-    @{ Name = 'device_id'; Value = $null },
-    @{ Name = 'account_email'; Value = $null },
-    @{ Name = 'device_name'; Value = $env:COMPUTERNAME },
-    @{ Name = 'heartbeat_seconds'; Value = 25 }
-)) {
-    if (-not $settings.PSObject.Properties[$pair.Name]) {
-        $settings | Add-Member -NotePropertyName $pair.Name -NotePropertyValue $pair.Value
-    }
-}
-
-$settings.server_base = $ServerBase
-$settings | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $settingsPath -Encoding utf8
-Write-Host "Server address: $ServerBase"
-
+function Register-AgentShortcuts {
 $shell = New-Object -ComObject WScript.Shell
 
 $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
@@ -122,6 +93,9 @@ try {
     $auto.Save()
     Write-Host "Starts when this user signs in (Startup folder)"
 }
+
+}
+if (!$NoShortcuts) { Register-AgentShortcuts }
 
 if ($NoStart) {
     Write-Host "Not started (-NoStart)."

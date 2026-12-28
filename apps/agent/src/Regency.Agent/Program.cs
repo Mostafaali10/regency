@@ -17,7 +17,7 @@ namespace Regency.Agent;
 [SupportedOSPlatform("windows")]
 internal sealed class TrayContext : ApplicationContext
 {
-    private const string AgentVersion = "0.1.0";
+    private static readonly string AgentVersion = typeof(TrayContext).Assembly.GetName().Version!.ToString(3);
 
     private readonly AgentSettingsStore _settingsStore;
     private readonly DeviceKeyStore _keyStore;
