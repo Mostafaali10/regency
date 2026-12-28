@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { SignOutButton } from './sign-out-button';
+import { SealMark } from '../mark';
 
 type Account = { id: string; name: string; status: string };
 
@@ -39,10 +40,16 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <>
       <header className="topbar">
-        <span>
-          Signed in as <strong>{account.name}</strong>{' '}
-          <span className="muted">({account.status})</span>
-        </span>
+        <div className="topbar-left">
+          <span className="topbar-brand">
+            <SealMark id="topbar" size={20} />
+            Regency
+          </span>
+          <span>
+            Signed in as <strong>{account.name}</strong>{' '}
+            <span className="muted">({account.status})</span>
+          </span>
+        </div>
         <SignOutButton />
       </header>
       {children}
