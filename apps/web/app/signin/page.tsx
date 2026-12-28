@@ -53,7 +53,7 @@ export default function SignInPage() {
   }
 
   return (
-    <main className="doc">
+    <main className="doc auth">
       <div className="doc-mark">
         <SealMark id="signin" size={30} />
       </div>
@@ -65,7 +65,7 @@ export default function SignInPage() {
         {busy ? 'Opening Google...' : 'Continue with Google'}
       </button>
 
-      {error ? <p className="muted">{error}</p> : null}
+      {error ? <p role="alert">{error}</p> : null}
 
       <p>
         <a href="/">Back</a>

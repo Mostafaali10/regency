@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 
 /**
  * The waitlist, on the landing page and before any sign-in.
@@ -15,6 +15,15 @@ export function WaitlistModal({ open, onClose }: { open: boolean; onClose: () =>
   const [busy, setBusy] = useState(false);
   const [position, setPosition] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const title = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = dialog.current;
+    if (!node) return;
+    node.showModal();
+    return () => node.close();
+  }, [open]);
 
   if (!open) {
     return null;
@@ -43,19 +52,14 @@ export function WaitlistModal({ open, onClose }: { open: boolean; onClose: () =>
   }
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
-      <div
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="waitlist-title"
-        onClick={event => event.stopPropagation()}
-      >
+    <dialog ref={dialog} className="modal" aria-labelledby={title} onCancel={onClose}>
+      <button type="button" aria-label="Close" className="close" onClick={onClose}>×</button>
+      <div>
         {position === null ? (
           <form onSubmit={submit}>
-            <h2 id="waitlist-title">Join the waitlist</h2>
+            <h2 id={title}>Join the waitlist</h2>
             <p className="muted">
-              Regency is an invite-only beta. Leave your address and we will write to you when a
+              Regency is an private beta. Leave your address and we will write to you when a
               place opens.
             </p>
             <label className="field">
@@ -72,7 +76,7 @@ export function WaitlistModal({ open, onClose }: { open: boolean; onClose: () =>
               {busy ? 'Joining...' : 'Join the waitlist'}
             </button>
             <p className="muted">We use your email only to send an invitation.</p>
-            {error ? <p className="muted">{error}</p> : null}
+            {error ? <p role="alert">{error}</p> : null}
             <p className="modal-links">
               <a href="/join">I have an invitation</a>
               <a href="/signin">Already a member? Sign in</a>
@@ -80,7 +84,7 @@ export function WaitlistModal({ open, onClose }: { open: boolean; onClose: () =>
           </form>
         ) : (
           <div>
-            <h2 id="waitlist-title">You are on the list</h2>
+            <h2 role="status" id={title}>You are on the list</h2>
             <p>
               You are number <strong>{position}</strong> in line. We use your email only to send an
               invitation.
@@ -94,7 +98,7 @@ export function WaitlistModal({ open, onClose }: { open: boolean; onClose: () =>
           </div>
         )}
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -104,12 +108,12 @@ export function WaitlistModal({ open, onClose }: { open: boolean; onClose: () =>
  * A separate component so the landing page stays a server component: only the button and the
  * dialog need state.
  */
-export function WaitlistCta({ label = 'Join the waitlist', className = 'lp-btn lp-btn-ghost' }: { label?: string; className?: string }) {
+export function WaitlistCta({ label = 'Join the waitlist', className = 'button cta' }: { label?: string; className?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button className={className} type="button" onClick={() => setOpen(true)}>
-        {label}
+        {label}<span aria-hidden="true">→</span>
       </button>
       <WaitlistModal open={open} onClose={() => setOpen(false)} />
     </>

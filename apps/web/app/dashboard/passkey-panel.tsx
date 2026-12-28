@@ -96,7 +96,7 @@ export function PasskeyPanel() {
   };
 
   if (keys === null && !error) {
-    return <p className="muted">Loading…</p>;
+    return <p className="skeleton" role="status">Loading passkeys…</p>;
   }
 
   return (
@@ -163,7 +163,7 @@ export function PasskeyPanel() {
           </ul>
         </section>
       )}
-      {error ? <p className="muted">{error}</p> : null}
+      {error ? <p role="alert">{error}</p> : null}
     </div>
   );
 }

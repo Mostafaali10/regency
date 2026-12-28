@@ -23,7 +23,7 @@ export function SignOutButton() {
   }, []);
 
   return (
-    <button className="button" onClick={signOut} disabled={busy} type="button">
+    <button className="button secondary" onClick={signOut} disabled={busy} type="button">
       {busy ? 'Signing out...' : 'Sign out'}
     </button>
   );

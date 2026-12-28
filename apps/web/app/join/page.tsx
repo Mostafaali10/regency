@@ -28,7 +28,7 @@ export default function JoinPage() {
   }
 
   return (
-    <main className="doc">
+    <main className="doc auth">
       <div className="doc-mark">
         <SealMark id="join" size={30} />
       </div>
@@ -51,7 +51,7 @@ export default function JoinPage() {
         </button>
       </form>
 
-      {error ? <p className="muted">{error}</p> : null}
+      {error ? <p role="alert">{error}</p> : null}
 
       <p className="muted">
         No invitation? <a href="/">Join the waitlist</a>.

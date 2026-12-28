@@ -41,10 +41,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <>
       <header className="topbar">
         <div className="topbar-left">
-          <span className="topbar-brand">
+          <a href="/dashboard" className="topbar-brand">
             <SealMark id="topbar" size={20} />
             Regency
-          </span>
+          </a>
           <span>
             Signed in as <strong>{account.name}</strong>{' '}
             <span className="muted">({account.status})</span>

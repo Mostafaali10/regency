@@ -80,6 +80,7 @@ export function DevicesPanel() {
 
   const act = useCallback(
     async (id: string, action: "approve" | "revoke") => {
+      setError(null);
       setBusy(id);
       try {
         const stepUp = action === "approve" ? "device.add" : "device.revoke";
@@ -98,8 +99,14 @@ export function DevicesPanel() {
         }
         const list = await load();
         if (list) setDevices(list);
-      } catch {
-        setError(`Could not ${action} that device. Reload the page and try again.`);
+      } catch (failure) {
+        if (failure instanceof Error && failure.message === "Add a passkey first.") {
+          setError("Add a passkey under Passkeys, then try again.");
+        } else if (failure instanceof Error && failure.name === "NotAllowedError") {
+          setError("Passkey confirmation was cancelled or timed out. Try again.");
+        } else {
+          setError("Could not confirm the device status. Refresh this page before retrying.");
+        }
       } finally {
         setBusy(null);
       }
@@ -109,6 +116,7 @@ export function DevicesPanel() {
 
   const setScopes = useCallback(
     async (id: string, scopes: string[]) => {
+      setError(null);
       setBusy(id);
       try {
         const response = await sendWithStepUp({ action: "device.scopes", resourceId: id, scopes }, headers =>
@@ -133,20 +141,20 @@ export function DevicesPanel() {
     [load],
   );
 
-  if (error) {
-    return <p className="muted">{error}</p>;
+  if (error && !devices) {
+    return <p role="alert">{error}</p>;
   }
   if (devices === null) {
-    return <p className="muted">Loading...</p>;
+    return <p className="skeleton" role="status">Loading devices…</p>;
   }
   if (devices.length === 0) {
     return (
-      <div className="panel">
+      <div className="panel empty">
         <p>
           <strong>No devices yet.</strong>
         </p>
         <p className="muted">
-          <a href="/download">Install the Windows agent</a> on the machine you want to control, sign in there, and confirm
+          <a href="/download">Install the Windows agent</a> on the machine you want to control, choose Link this PC, sign in, and confirm
           the pairing on that machine. Then approve it here with your passkey.
         </p>
       </div>
@@ -154,68 +162,77 @@ export function DevicesPanel() {
   }
 
   return (
-    <ul className="devices">
-      {devices.map((device) => (
-        <li key={device.id} className="panel">
-          <p>
-            <strong>{device.name}</strong>{" "}
-            <span className="muted">
-              {statusLabel(device.status, device.last_seen)} · {lastSeenLabel(device.last_seen)}
-              {device.agent_version ? ` · v${device.agent_version}` : ""}
-            </span>
-          </p>
-          <p>
-            {SCOPE_LABELS.map(({ scope, label, hint }) => {
-              const on = device.scopes.includes(scope);
-              // Write and execute imply read, so the server would turn a cleared read straight back
-              // on. A checkbox it silently undoes is a lie about what the machine allows, so read
-              // stays shown as on, and fixed, whenever either of the others is on.
-              const implied =
-                scope === "fs.read" &&
-                (device.scopes.includes("fs.write") || device.scopes.includes("fs.execute"));
+    <div>
+      {error && <p role="alert">{error}</p>}
+      <ul className="devices">
+        {devices.map((device) => (
+          <li key={device.id} className="panel">
+            <div className="device-heading">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 4h18v13H3z M8 21h8 M12 17v4" />
+              </svg>
+              <div>
+                <strong>{device.name}</strong>
+                <div className="muted">
+                  {lastSeenLabel(device.last_seen)}
+                  {device.agent_version ? ` · v${device.agent_version}` : ""}
+                </div>
+              </div>
+              <span className="status">{statusLabel(device.status, device.last_seen)}</span>
+            </div>
+            <p>
+              {SCOPE_LABELS.map(({ scope, label, hint }) => {
+                const on = device.scopes.includes(scope);
+                // Write and execute imply read, so the server would turn a cleared read straight back
+                // on. A checkbox it silently undoes is a lie about what the machine allows, so read
+                // stays shown as on, and fixed, whenever either of the others is on.
+                const implied =
+                  scope === "fs.read" &&
+                  (device.scopes.includes("fs.write") || device.scopes.includes("fs.execute"));
 
-              return (
-                <label key={scope} style={{ marginRight: 16 }} title={hint}>
-                  <input
-                    type="checkbox"
-                    checked={on || implied}
-                    disabled={device.status !== "active" || busy === device.id || implied}
-                    onChange={() => {
-                      const next = on
-                        ? device.scopes.filter((entry) => entry !== scope)
-                        : [...device.scopes, scope];
-                      // A machine with no grant at all cannot even be read, which is a state nobody
-                      // means to choose; clearing everything means "back to read only".
-                      void setScopes(device.id, next.length === 0 ? ["fs.read"] : next);
-                    }}
-                  />{" "}
-                  {label}
-                </label>
-              );
-            })}
-          </p>
-          <p>
-            {device.status === "pending" ? (
+                return (
+                  <label key={scope} title={hint}>
+                    <input
+                      type="checkbox"
+                      checked={on || implied}
+                      disabled={device.status !== "active" || busy !== null || implied}
+                      onChange={() => {
+                        const next = on
+                          ? device.scopes.filter((entry) => entry !== scope)
+                          : [...device.scopes, scope];
+                        // A machine with no grant at all cannot even be read, which is a state nobody
+                        // means to choose; clearing everything means "back to read only".
+                        void setScopes(device.id, next.length === 0 ? ["fs.read"] : next);
+                      }}
+                    />{" "}
+                    {label}
+                  </label>
+                );
+              })}
+            </p>
+            <p className="row">
+              {device.status === "pending" ? (
+                <button
+                  className="button"
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => act(device.id, "approve")}
+                >
+                  Approve this device
+                </button>
+              ) : null}
               <button
-                className="button"
+                className="button secondary"
                 type="button"
-                disabled={busy === device.id}
-                onClick={() => act(device.id, "approve")}
+                disabled={busy !== null}
+                onClick={() => act(device.id, "revoke")}
               >
-                Approve this device
+                Revoke access
               </button>
-            ) : null}{" "}
-            <button
-              className="button secondary"
-              type="button"
-              disabled={busy === device.id}
-              onClick={() => act(device.id, "revoke")}
-            >
-              Revoke access
-            </button>
-          </p>
-        </li>
-      ))}
-    </ul>
+            </p>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

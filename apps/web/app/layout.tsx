@@ -3,7 +3,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://regencyx.me'),
-  title: 'Regency',
+  title: 'Regency | Connect your AI to Windows',
   description: 'An MCP control layer for Windows PCs, with approval on the device.',
   manifest: '/site.webmanifest',
   icons: {
@@ -30,14 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <link
           rel="preload"
-          href="/fonts/inter-var.woff2"
-          as="font"
-          type="font/woff2"
-          crossOrigin="anonymous"
-        />
-        <link
-          rel="preload"
-          href="/fonts/inter-display-600.woff2"
+          href="/fonts/geist-latin.woff2"
           as="font"
           type="font/woff2"
           crossOrigin="anonymous"

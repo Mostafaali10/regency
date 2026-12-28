@@ -100,23 +100,23 @@ export function ConnectionsPanel() {
   };
 
   return (
-    <section className="rounded-lg border p-4">
-      <h2 className="text-base font-medium">Connections</h2>
-      <p className="mt-1 text-sm opacity-70">
-        Apps that can act as you. Revoking one signs it out and forgets what you allowed; it will ask again next time.
+    <section className="connections">
+      <h2>Connections</h2>
+      <p className="muted">
+        Choose what each AI client can do. Revoking access signs the client out and clears its permissions.
       </p>
-      {error ? <p className="mt-2 text-sm text-red-600">{error}</p> : null}
+      {error ? <p className="error" role="alert">{error}</p> : null}
       {connections === null ? (
-        <p className="mt-3 text-sm opacity-70">Loading…</p>
+        error ? null : <p className="skeleton" role="status">Loading connections…</p>
       ) : connections.length === 0 ? (
-        <p className="mt-3 text-sm opacity-70">Nothing is connected.</p>
+        <p><a href="/dashboard/connect">Connect your first AI client →</a></p>
       ) : (
-        <ul className="mt-3 space-y-2">
+        <ul>
           {connections.map(connection => (
-            <li key={connection.client_id} className="flex items-center justify-between gap-3 border-t pt-2">
+            <li key={connection.client_id}>
               <div>
-                <p className="text-sm font-medium">{connection.name}</p>
-                <p className="mt-1 text-xs">
+                <p>{connection.name}</p>
+                <p>
                   {CLIENT_SCOPES.map(({ scope, label }) => {
                     const on = connection.scopes.includes(scope);
                     // Write and execute imply read, so the server turns a cleared read back on.
@@ -124,7 +124,7 @@ export function ConnectionsPanel() {
                       scope === "read" &&
                       (connection.scopes.includes("write") || connection.scopes.includes("execute"));
                     return (
-                      <label key={scope} className="mr-3" title={label}>
+                      <label key={scope} title={label}>
                         <input
                           type="checkbox"
                           checked={on || implied}
@@ -141,13 +141,13 @@ export function ConnectionsPanel() {
                     );
                   })}
                 </p>
-                <p className="text-xs opacity-70">
+                <p className="muted">
                   {connection.consented_at ? "allowed " + connection.consented_at.slice(0, 10) : ""}
                 </p>
               </div>
               <button
                 type="button"
-                className="rounded border px-3 py-1 text-sm"
+                className="button secondary"
                 disabled={busy === connection.client_id}
                 onClick={() => void revoke(connection)}
               >

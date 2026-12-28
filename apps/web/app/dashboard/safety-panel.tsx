@@ -153,11 +153,11 @@ export function SafetyPanel() {
   };
 
   if (error && !state) {
-    return <p className="muted">{error}</p>;
+    return <p role="alert">{error}</p>;
   }
 
   if (!state) {
-    return <p className="muted">Loading…</p>;
+    return <p className="skeleton" role="status">Loading…</p>;
   }
 
   return (
@@ -193,7 +193,7 @@ export function SafetyPanel() {
             />
           </label>
           <p className="actions">
-            <button type="button" className="button" onClick={() => flip(true)} disabled={busy}>
+            <button type="button" className="button stop" onClick={() => flip(true)} disabled={busy}>
               {busy ? "Stopping…" : "Stop everything"}
             </button>
           </p>
@@ -202,6 +202,7 @@ export function SafetyPanel() {
 
       {error ? <p className="muted">{error}</p> : null}
 
+      <hr />
       <h2>Recent activity</h2>
       <button type="button" className="button secondary" onClick={() => void download()} disabled={busy}>
         Export activity

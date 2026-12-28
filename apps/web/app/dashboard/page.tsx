@@ -6,31 +6,34 @@ import { PasskeyPanel } from './passkey-panel';
 // The session check lives in this route's layout: see layout.tsx.
 export default function DashboardPage() {
   return (
-    <main className="doc">
-      <h1>Your devices</h1>
-      <DevicesPanel />
-
-      <h2>Stop switch</h2>
-      <SafetyPanel />
-      <ConnectionsPanel />
-
-      <h2>Passkeys</h2>
-      <PasskeyPanel />
-
-      <h2>Get started</h2>
-      <ol className="muted">
-        <li>Add a passkey here within five minutes of signing in.</li>
-        <li>
-          Install the agent on the Windows PC you want to control.
-          <p><a className="button" href="/download">Download Windows agent</a></p>
-        </li>
-        <li>Pair it on the machine, then approve it here with your passkey.</li>
-        <li>Connect your AI client once the device is approved.</li>
-      </ol>
-
-      <p>
+    <main className="dashboard">
+      <div className="overview">
+        <div><span className="eyebrow">Dashboard</span><h1>Workspace</h1></div>
+        <a className="button secondary" href="#safety">Stop switch ↓</a>
+      </div>
+      <nav className="setup" aria-label="Setup">
+        <a href="#passkeys">Add a passkey</a>
+        <a href="/download">Download Windows agent</a>
+        <a href="#devices">Approve your PC</a>
         <a href="/dashboard/connect">Connect an AI client</a>
-      </p>
+      </nav>
+      <div className="columns">
+        <div>
+          <section id="devices">
+            <h2>Your devices</h2>
+            <DevicesPanel />
+          </section>
+          <ConnectionsPanel />
+          <section id="passkeys">
+            <h2>Passkeys</h2>
+            <PasskeyPanel />
+          </section>
+        </div>
+        <section id="safety">
+          <h2>Stop switch</h2>
+          <SafetyPanel />
+        </section>
+      </div>
     </main>
   );
 }
