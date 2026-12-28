@@ -1,0 +1,288 @@
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { eq, inArray } from 'drizzle-orm';
+import { buildApp } from '../src/app.js';
+import { createDb } from '../src/db/client.js';
+import { accounts, inviteRedemptions, invitedEmails, waitlistEntries } from '../src/db/schema.js';
+import { hashEmail } from '../src/lib/accounts.js';
+import { loadConfig } from '../src/lib/config.js';
+
+const STAMP = Date.now();
+const address = (name: string) => `invite-signup-${STAMP}-${name}@example.test`;
+/** Every address this suite signed in, so the cleanup removes exactly its own rows. */
+const created: string[] = [];
+
+const config = loadConfig({
+  NODE_ENV: 'test',
+  DATABASE_URL: process.env.DATABASE_URL,
+  SESSION_SECRET: 'invite-signup-secret-00000000000',
+  EMAIL_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+  GOOGLE_CLIENT_ID: 'test-client-id',
+  GOOGLE_CLIENT_SECRET: 'test-client-secret',
+  PUBLIC_BASE_URL: 'http://localhost:3000',
+  MCP_BASE_URL: 'http://localhost:3001',
+  LOG_LEVEL: 'error',
+  OPERATOR_EMAILS: 'invite-signup-operator@example.test',
+});
+
+const database = createDb(config.DATABASE_URL);
+const app = await buildApp(config, { checkDatabase: () => database.ping(), database: database.db });
+
+function cookieHeader(setCookie: string | string[] | undefined, name: string): string {
+  const list = setCookie === undefined ? [] : Array.isArray(setCookie) ? setCookie : [setCookie];
+  for (const raw of list) {
+    const pair = raw.split(';')[0] ?? '';
+    if (pair.startsWith(name + '=')) {
+      return pair;
+    }
+  }
+  return '';
+}
+
+/** A signed-in person, the way the suite reaches better-auth without Google: email and password. */
+async function signIn(email: string): Promise<string> {
+  created.push(email);
+  const password = 'invite-signup-password-123456';
+  await app.inject({
+    method: 'POST',
+    url: '/api/auth/sign-up/email',
+    payload: { email, password, name: 'Invite Person' },
+  });
+  const answer = await app.inject({
+    method: 'POST',
+    url: '/api/auth/sign-in/email',
+    payload: { email, password },
+  });
+  expect(answer.statusCode, answer.body).toBe(200);
+  return cookieHeader(answer.headers['set-cookie'], 'better-auth.session_token');
+}
+
+/** Let somebody in through the allowlist, which is the admin override (D13). */
+async function allowlisted(email: string): Promise<string> {
+  await database.db
+    .insert(invitedEmails)
+    .values({ emailHash: hashEmail(email) })
+    .onConflictDoNothing();
+  return signIn(email);
+}
+
+async function landing(cookie: string, code?: string): Promise<{ status: number; body: any; setCookie?: string | string[] }> {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/signup/landing',
+    headers: {
+      cookie: code ? `${cookie}; regency_invite=${code}` : cookie,
+    },
+  });
+  return { status: response.statusCode, body: response.json(), setCookie: response.headers['set-cookie'] };
+}
+
+beforeEach(async () => {
+  // An empty line before every case, not just at the top of the file.
+  //
+  // Two reasons, both learned the hard way. A leftover row from a crashed or repeated run made the
+  // totals read 3 of 4 where the truth was 1 of 1. And rows written by earlier cases in this same
+  // file (the quota test's second person, the self-code test's stranger) pushed the later position
+  // assertions down the line, so a test could only pass if it happened to run first.
+  //
+  // Both tables belong to this feature alone: nothing else in the repository writes to them, so
+  // clearing them here cannot touch another suite's data. afterAll still removes only the rows this
+  // run created, by hash, so the database is left as it was found.
+  await database.db.delete(inviteRedemptions);
+  await database.db.delete(waitlistEntries);
+});
+
+afterAll(async () => {
+  const hashes = [...new Set(created.map(hashEmail))];
+  if (hashes.length > 0) {
+    await database.db.delete(waitlistEntries).where(inArray(waitlistEntries.emailHash, hashes));
+    await database.db.delete(invitedEmails).where(inArray(invitedEmails.emailHash, hashes));
+    await database.db.delete(accounts).where(inArray(accounts.emailHash, hashes));
+  }
+  await database.db.delete(inviteRedemptions);
+  await app.close();
+  await database.close();
+});
+
+describe('invite links and the waitlist', () => {
+  it('gives every admitted account a personal code and counts what it spends', async () => {
+    const inviter = address('owner');
+    const cookie = await allowlisted(inviter);
+
+    const me = await app.inject({ method: 'GET', url: '/api/me', headers: { cookie } });
+    expect(me.statusCode, me.body).toBe(200);
+    const body = me.json() as { invite: { code: string; used: number; limit: number }; image: string | null };
+    expect(body.invite.code).toMatch(/^[a-z0-9]{10}$/);
+    expect(body.invite.used).toBe(0);
+    expect(body.invite.limit).toBe(5);
+    // No provider picture in a password sign-in, and the header falls back to initials for that.
+    expect(body.image).toBeNull();
+
+    // The same code comes back on the next read rather than a new one being minted.
+    const again = await app.inject({ method: 'GET', url: '/api/me', headers: { cookie } });
+    expect((again.json() as { invite: { code: string } }).invite.code).toBe(body.invite.code);
+  });
+
+  it('admits through an invite, spends it once, and records who invited whom', async () => {
+    const inviter = address('inviter');
+    const inviterCookie = await allowlisted(inviter);
+    const me = (await app.inject({ method: 'GET', url: '/api/me', headers: { cookie: inviterCookie } })).json() as {
+      invite: { code: string };
+    };
+    // `invite.code`, not `code`: the payload carries the code inside `invite`, and destructuring a
+    // top-level `code` produced `undefined` here, so no invite cookie was ever sent and the landing
+    // fell through to the waitlist. Read the field, then prove it is a code before using it.
+    const code = me.invite.code;
+    expect(code).toMatch(/^[a-z0-9]{10}$/);
+
+    const invitee = address('invitee');
+    const inviteeCookie = await signIn(invitee);
+
+    const first = await landing(inviteeCookie, code);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body).toEqual({ state: 'admitted', reason: 'invite' });
+    // The code does not stay in the browser once it has been used.
+    expect(String(first.setCookie)).toContain('regency_invite=;');
+
+    const [inviteeRow] = await database.db
+      .select({ id: accounts.id, admission: accounts.admission, invitedBy: accounts.invitedByAccountId })
+      .from(accounts)
+      .where(eq(accounts.emailHash, hashEmail(invitee)));
+    expect(inviteeRow!.admission).toBe('admitted');
+    expect(inviteeRow!.invitedBy).toBeTruthy();
+
+    // Landing again is not a second spend.
+    const second = await landing(inviteeCookie, code);
+    expect(second.body).toEqual({ state: 'admitted', reason: 'already' });
+    const spent = await database.db
+      .select({ id: inviteRedemptions.id })
+      .from(inviteRedemptions)
+      .where(eq(inviteRedemptions.inviteeAccountId, inviteeRow!.id));
+    expect(spent).toHaveLength(1);
+
+    const counted = (await app.inject({ method: 'GET', url: '/api/me', headers: { cookie: inviterCookie } })).json() as {
+      invite: { used: number };
+    };
+    expect(counted.invite.used).toBe(1);
+  });
+
+  it('stops at the quota and puts the next person in the line', async () => {
+    const inviter = address('quota');
+    const inviterCookie = await allowlisted(inviter);
+    const { invite } = (await app.inject({ method: 'GET', url: '/api/me', headers: { cookie: inviterCookie } })).json() as {
+      invite: { code: string };
+    };
+    // One place instead of five, so the test spends the cap rather than describing it.
+    await database.db
+      .update(accounts)
+      .set({ inviteQuota: 1 })
+      .where(eq(accounts.emailHash, hashEmail(inviter)));
+
+    const first = await landing(await signIn(address('quota-first')), invite.code);
+    expect(first.body).toEqual({ state: 'admitted', reason: 'invite' });
+
+    const second = await landing(await signIn(address('quota-second')), invite.code);
+    expect(second.body.state).toBe('waitlisted');
+    expect(second.body.position).toBeGreaterThan(0);
+  });
+
+  it('does not admit the inviter through their own code', async () => {
+    const person = address('self');
+    const cookie = await signIn(person);
+    // Not allowlisted, so the account exists only as a waiting row after this call.
+    const first = await landing(cookie);
+    expect(first.body.state).toBe('waitlisted');
+
+    const code = 'aaaaaaaabc';
+    await database.db
+      .update(accounts)
+      .set({ inviteCode: code })
+      .where(eq(accounts.emailHash, hashEmail(person)));
+    const own = await landing(cookie, code);
+    expect(own.body.state).toBe('waitlisted');
+  });
+
+  it('puts a signed-in stranger in the line, keeps their place, and refuses them everything else', async () => {
+    const first = address('stranger-one');
+    const second = address('stranger-two');
+
+    const firstCookie = await signIn(first);
+    const landed = await landing(firstCookie);
+    expect(landed.body).toEqual({ state: 'waitlisted', position: 1, total: 1 });
+
+    const secondCookie = await signIn(second);
+    const secondLanding = await landing(secondCookie);
+    expect(secondLanding.body).toEqual({ state: 'waitlisted', position: 2, total: 2 });
+
+    // The waitlist page can read its own place, because it uses the ungated session.
+    const standing = await app.inject({ method: 'GET', url: '/api/signup/waitlist', headers: { cookie: firstCookie } });
+    expect(standing.statusCode, standing.body).toBe(200);
+    expect(standing.json()).toMatchObject({ admitted: false, position: 1 });
+
+    // Nothing else answers: the same session is not an account yet.
+    for (const url of ['/api/me', '/api/devices', '/api/passkeys']) {
+      const refused = await app.inject({ method: 'GET', url, headers: { cookie: firstCookie } });
+      expect(refused.statusCode, url).toBe(401);
+    }
+
+    // A second landing does not move them to the back of the line.
+    const again = await landing(firstCookie);
+    expect(again.body).toMatchObject({ position: 1 });
+  });
+
+  it('takes an address from the landing page before any sign-in', async () => {
+    const email = address('form');
+    const first = await app.inject({ method: 'POST', url: '/api/waitlist', payload: { email } });
+    expect(first.statusCode, first.body).toBe(200);
+    const body = first.json() as { position: number; total: number };
+    expect(body.position).toBeGreaterThan(0);
+
+    // The same address again is the same place, not a second one.
+    const again = await app.inject({ method: 'POST', url: '/api/waitlist', payload: { email: email.toUpperCase() } });
+    expect((again.json() as { total: number }).total).toBe(body.total);
+
+    const bad = await app.inject({ method: 'POST', url: '/api/waitlist', payload: { email: 'not-an-address' } });
+    expect(bad.statusCode).toBe(400);
+
+    // Signing in later keeps the place the form already had.
+    const cookie = await signIn(email);
+    const landed = await landing(cookie);
+    expect(landed.body).toMatchObject({ state: 'waitlisted', position: body.position });
+  });
+
+  it('lets an operator read the line and admit somebody by hand', async () => {
+    const person = address('hand');
+    const personCookie = await signIn(person);
+    await landing(personCookie);
+
+    const operatorCookie = await allowlisted('invite-signup-operator@example.test');
+
+    const list = await app.inject({ method: 'GET', url: '/api/operator/waitlist', headers: { cookie: operatorCookie } });
+    expect(list.statusCode, list.body).toBe(200);
+    const entries = (list.json() as { entries: { id: string; email: string | null; status: string }[] }).entries;
+    const entry = entries.find(row => row.email === person);
+    expect(entry, 'the waitlisted address is not in the line').toBeTruthy();
+    expect(entry!.status).toBe('waiting');
+
+    const admitted = await app.inject({
+      method: 'POST',
+      url: `/api/operator/waitlist/${entry!.id}/admit`,
+      headers: { cookie: operatorCookie },
+    });
+    expect(admitted.statusCode, admitted.body).toBe(200);
+    expect(admitted.json()).toMatchObject({ admitted: true });
+
+    // The account can use the product now, and the address is on the allowlist so a fresh
+    // sign-in stays admitted.
+    const me = await app.inject({ method: 'GET', url: '/api/me', headers: { cookie: personCookie } });
+    expect(me.statusCode, me.body).toBe(200);
+    const allowlistedNow = await database.db
+      .select({ emailHash: invitedEmails.emailHash })
+      .from(invitedEmails)
+      .where(eq(invitedEmails.emailHash, hashEmail(person)));
+    expect(allowlistedNow).toHaveLength(1);
+
+    // A stranger who is not an operator cannot see the line at all.
+    const refused = await app.inject({ method: 'GET', url: '/api/operator/waitlist', headers: { cookie: personCookie } });
+    expect(refused.statusCode).toBe(404);
+  });
+});

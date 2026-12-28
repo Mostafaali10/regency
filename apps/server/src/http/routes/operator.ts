@@ -1,11 +1,12 @@
 import { desc, eq, sql } from 'drizzle-orm';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { Database } from '../../db/client.js';
 import { accounts, devices, invitedEmails, sessions } from '../../db/schema.js';
 import { decryptField } from '../../lib/field-crypto.js';
 import type { Config } from '../../lib/config.js';
 import type { Auth } from '../../lib/auth.js';
 import { accountForRequest } from '../../lib/session-account.js';
+import { admitWaitlisted, listWaitlist } from '../../lib/admission.js';
 import { refuse } from './step-up.js';
 
 export type OperatorOptions = {
@@ -15,13 +16,13 @@ export type OperatorOptions = {
 };
 
 /**
- * The operator's view of the beta: who is on it, what they have paired, and what is waiting.
+ * The operator's view of the beta: who is on it, what they have paired, who is waiting.
  *
  * There is no admin product here on purpose. This is one page for the person running the beta,
- * gated by an explicit list of addresses in OPERATOR_EMAILS; with that unset the route does not
- * exist, so a deployment cannot accidentally publish a list of its users. Anyone not on the list
- * gets 404 rather than 403: whether an operator surface exists is not something a stranger needs
- * to learn.
+ * gated by an explicit list of addresses in OPERATOR_EMAILS; with that unset the routes do not
+ * exist, so a deployment cannot accidentally publish a list of its users or hand out places in
+ * the line. Anyone not on the list gets 404 rather than 403: whether an operator surface exists is
+ * not something a stranger needs to learn.
  */
 export function operatorEmails(config: Config): string[] {
   return (config.OPERATOR_EMAILS ?? '')
@@ -47,7 +48,13 @@ function openOrNull(value: string, ring: Config['keyRing']): string | null {
 export const operatorRoutes: FastifyPluginAsync<OperatorOptions> = async (app, options) => {
   const { database, config, auth } = options;
 
-  app.get('/api/operator/overview', async request => {
+  /**
+   * The caller, if they are an operator.
+   *
+   * One function rather than the same four checks in every handler: a second route that repeats
+   * the gate is a second route that can be written slightly differently.
+   */
+  async function operator(request: FastifyRequest): Promise<{ accountId: string }> {
     const allowed = operatorEmails(config);
     if (allowed.length === 0) {
       refuse(404, 'E_NOT_FOUND', 'Not found.');
@@ -65,6 +72,11 @@ export const operatorRoutes: FastifyPluginAsync<OperatorOptions> = async (app, o
     if (!allowed.includes(callerEmail)) {
       refuse(404, 'E_NOT_FOUND', 'Not found.');
     }
+    return { accountId: account.id };
+  }
+
+  app.get('/api/operator/overview', async request => {
+    await operator(request);
 
     const rows = await database
       .select({
@@ -96,7 +108,7 @@ export const operatorRoutes: FastifyPluginAsync<OperatorOptions> = async (app, o
     const sessionsByAccount = new Map(lastSessions.map(row => [row.accountId, row.last]));
 
     return {
-      operators: allowed.length,
+      operators: operatorEmails(config).length,
       invites: Number(inviteCount?.count ?? 0),
       accounts: rows.map(row => ({
         id: row.id,
@@ -111,5 +123,37 @@ export const operatorRoutes: FastifyPluginAsync<OperatorOptions> = async (app, o
         last_session: sessionsByAccount.get(row.id) ?? null,
       })),
     };
+  });
+
+  /**
+   * The line, in order, with the ones already admitted kept below it.
+   *
+   * The same rule as the overview: the page asks, the server decides, and a non-operator learns
+   * nothing except that the route is not there.
+   */
+  app.get('/api/operator/waitlist', async request => {
+    await operator(request);
+    const entries = await listWaitlist(database, config);
+    return {
+      waiting: entries.filter(entry => entry.status === 'waiting').length,
+      entries,
+    };
+  });
+
+  /**
+   * Admit one person by hand.
+   *
+   * This is the second door into the product, next to an invite: it closes the waitlist row, puts
+   * the address on the allowlist (the admin override, so the admission survives a fresh sign-in)
+   * and admits the account if the person has signed in and has one.
+   */
+  app.post('/api/operator/waitlist/:id/admit', async request => {
+    const caller = await operator(request);
+    const { id } = request.params as { id: string };
+    const result = await admitWaitlisted(database, config, { id, operatorAccountId: caller.accountId });
+    if (!result.ok) {
+      refuse(404, 'E_NOT_FOUND', 'No such entry.');
+    }
+    return { admitted: true, account: result.accountId };
   });
 };
