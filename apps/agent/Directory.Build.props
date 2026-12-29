@@ -5,7 +5,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <LangVersion>latest</LangVersion>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <!--
+      Off on purpose. With invariant globalization on, any machine whose Windows culture is not
+      English throws "3073 (0x0C01) is an invalid culture identifier" the moment a WinForms window
+      is created: that is Arabic (Egypt), which is the culture on the machine this shipped to first.
+      The cost is the ICU data in the self-contained payload.
+    -->
+    <InvariantGlobalization>false</InvariantGlobalization>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
   </PropertyGroup>
 </Project>
