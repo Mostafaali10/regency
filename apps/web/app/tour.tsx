@@ -7,9 +7,12 @@ import { Phone, Prompts, Session, Setup } from './playback';
 const address = 'https://regencyx.me/mcp';
 const config = JSON.stringify({ mcpServers: { regency: { url: address } } }, null, 2);
 const geminiCommand = 'gemini mcp add --transport http regency ' + address;
+// Each card links to the guide for that client. The three without a guide of their own point at
+// the endpoint explanation, which is what a client that speaks remote MCP needs to know.
 const clients = [
-  ['ChatGPT', 'chatgpt'], ['Claude Web', 'claude'], ['Claude Desktop', 'claude'],
+  ['ChatGPT', 'chatgpt'], ['Claude', 'claude'], ['Codex', 'endpoint'],
   ['Cursor', 'cursor'], ['Gemini CLI', 'gemini'], ['Grok Build', 'grok'],
+  ['Antigravity', 'endpoint'], ['Instinct', 'endpoint'],
 ] as const;
 
 function Install() {

@@ -99,11 +99,11 @@ it('connects both account screens and the waitlist without losing Google sign-in
   expect(modal).toContain('href="/signin"');
 });
 
-it('links all six branded client cards to MCP setup, including Gemini CLI and Grok Build', () => {
+it('links every branded client card to MCP setup, including Gemini CLI and Grok Build', () => {
   const html = renderToStaticMarkup(<Home />);
   const clients = html.split('id="clients"')[1]!.split('</section>')[0]!;
   for (const label of ['Gemini','Grok','gemini-color.svg','grok.svg','href="#gemini"','href="#grok"']) expect(clients).toContain(label);
-  expect(clients.match(/Remote MCP/g)).toHaveLength(6);
+  expect(clients.match(/Remote MCP/g)).toHaveLength(8);
   expect(clients).not.toContain('Not verified');
   expect(html.split('id="gemini"')[1]!.split('</details>')[0]).toContain('gemini mcp add --transport http regency https://regencyx.me/mcp');
   expect(html.split('id="grok"')[1]!.split('</details>')[0]).toContain('mcpServers');

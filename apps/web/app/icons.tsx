@@ -1,5 +1,5 @@
 export function ClientIcon({name}: {name: string}) {
-  const logo = name.startsWith('Gemini') ? 'gemini-color' : name.startsWith('Grok') ? 'grok' : name.startsWith('Claude') ? 'claude-color' : name === 'Cursor' ? 'cursor' : name === 'Google' ? 'google-color' : 'openai';
+  const logo = name.startsWith('Gemini') ? 'gemini-color' : name.startsWith('Grok') ? 'grok' : name.startsWith('Claude') ? 'claude-color' : name === 'Cursor' ? 'cursor' : name === 'Google' ? 'google-color' : name === 'Antigravity' ? 'google-color' : name === 'Instinct' ? 'instinct' : 'openai';
   return <span className="client-icon" aria-hidden="true" style={{backgroundImage: 'url(/brands/' + logo + '.svg)'}} />;
 }
 
