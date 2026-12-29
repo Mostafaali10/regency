@@ -75,9 +75,7 @@ export function WaitlistModal({ open, onClose, initialEmail = '', invitationOnly
         {position === null ? (
           <form onSubmit={submit}>
             <h2 id={title}>{invitationOnly ? 'Regency is invitation-only' : 'Join the waitlist'}</h2>
-            <p className="muted">
-              We’ll email you when a spot opens in the private beta.
-            </p>
+            <p className="muted">{invitationOnly ? 'This Google account is not a member yet. Get an invitation link from someone who already uses Regency, open it, then sign in again. Or join the waitlist and we will send you one.' : 'We will email you when a spot opens in the private beta.'}</p>
             <label className="field">
               Email
               <input
