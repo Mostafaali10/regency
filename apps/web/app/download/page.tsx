@@ -50,7 +50,7 @@ export default function DownloadPage() {
           <ol>
             <li>
               <h3>Verify the download</h3>
-              <p>If your browser flags the installer as uncommon, choose <strong>Keep</strong> only if you trust the source. Open PowerShell in the download folder and run this command.</p>
+              <p>If your browser flags the installer as uncommon, choose <strong>Keep</strong> only if you trust the source. Open PowerShell in the download folder and run the command below.</p>
               <div className="terminal">
                 <div className="copy-line">PowerShell<Copy label="Copy command" value={command} /></div>
                 <code>{command}</code>
@@ -59,17 +59,30 @@ export default function DownloadPage() {
             </li>
             <li>
               <h3>Install the agent</h3>
-              <p>Run the installer you downloaded. It installs for the current user, adds a Start Menu entry and starts the agent. It asks for no administrator rights.</p>
+              <p>Run the installer. It installs for the current user, adds a Start Menu entry and starts the agent in the notification area. It asks for no administrator rights.</p>
               <details>
                 <summary>What if SmartScreen blocks the installer?</summary>
                 <p>The installer is unsigned. If you see <strong>Windows protected your PC</strong>, confirm you trust the release and verified the hash before selecting <strong>More info</strong>, then <strong>Run anyway</strong>. If your organization blocks installation, contact your administrator.</p>
               </details>
+              <p>Upgrading is the same installer. It stops the running agent first, then starts the new version, so there is nothing to close by hand.</p>
             </li>
             <li>
-              <h3>Link your PC</h3>
-              <p>Open the Regency shield in the Windows notification area and choose <strong>Link this PC</strong>. Sign in with your invited account and confirm on this PC. Approve the device in your dashboard.</p>
-              <p>New installations connect to <code>https://regencyx.me</code>.</p>
-              <a className="button secondary" href="/dashboard">Go to your dashboard ↗</a>
+              <h3>Get a pairing code</h3>
+              <p>Open your dashboard and sign in, then press <strong>Add a device</strong>. It shows eight characters, like <code>ABCD-2345</code>. The code works once and expires in ten minutes.</p>
+              <p>Approving the device will ask you to confirm. If you have a passkey it asks for that; if you do not, it asks you to sign in again, and that sign-in is the confirmation. A passkey is recommended, not required.</p>
+              <a className="button secondary" href="/dashboard">Go to your dashboard →</a>
+            </li>
+            <li>
+              <h3>Link this PC</h3>
+              <p>Right-click the Regency icon in the notification area and choose <strong>Link this PC</strong>. Type the code, press <strong>Continue</strong>, check that the account it shows is yours, then press <strong>Link this PC</strong>. Nothing is linked before you confirm on this machine.</p>
+            </li>
+            <li>
+              <h3>Approve the device</h3>
+              <p>Back in the dashboard the machine appears as pending. Press <strong>Approve this device</strong> and confirm, with your passkey or by signing in again. The icon in the notification area then reads <code>Connected - you@example.com</code>.</p>
+            </li>
+            <li>
+              <h3>Check it any time</h3>
+              <p>Right-click the icon and choose <strong>Device manager</strong>. It shows whether the agent is running and connected, which device and account it is, and lets you start it, stop it or update it.</p>
             </li>
           </ol>
         </section>
