@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 
 import { AccessBrand } from '../access-brand';
-import { WaitlistCta } from '../waitlist-modal';
+import { WaitlistCta, WaitlistModal } from '../waitlist-modal';
 import { ClientIcon } from '../icons';
 
 /**
@@ -18,8 +18,15 @@ export default function SignInPage() {
   const [error, setError] = useState<string | null>(null);
   // Read after mount: the address bar is not there while the server renders this page.
   const [fresh, setFresh] = useState(false);
+  // Set when sign-in came back without an invitation: the panel explains that and offers the line.
+  const [waitlisted, setWaitlisted] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
   useEffect(() => {
     setFresh(new URLSearchParams(window.location.search).get("fresh") === "1");
+    if (new URLSearchParams(window.location.search).get("waitlisted") === "1") {
+      setWaitlisted(true);
+      setInviteEmail(window.sessionStorage.getItem("regency.waitlist.email") ?? "");
+    }
   }, []);
 
   async function continueWithGoogle(): Promise<void> {
@@ -73,6 +80,12 @@ export default function SignInPage() {
         <div className="access-links"><a href="/join">I have an invitation</a>
           <WaitlistCta className="access-link" /></div>
       </div>
+      <WaitlistModal
+        open={waitlisted}
+        onClose={() => setWaitlisted(false)}
+        initialEmail={inviteEmail}
+        invitationOnly
+      />
     </main>
   );
 }

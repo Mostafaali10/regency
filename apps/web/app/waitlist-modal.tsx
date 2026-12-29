@@ -11,11 +11,26 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
  * the allowlist already uses, and the position it answers with is where the person stands in the
  * line as it is today.
  */
-export function WaitlistModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [email, setEmail] = useState('');
+export function WaitlistModal({ open, onClose, initialEmail = '', invitationOnly = false }: {
+  open: boolean;
+  onClose: () => void;
+  /** Already known because the person just signed in, so the field is not empty work for them. */
+  initialEmail?: string;
+  /** Signed in without an invitation: say so, instead of asking them to join as a stranger. */
+  invitationOnly?: boolean;
+}) {
+  const [email, setEmail] = useState(initialEmail);
   const [busy, setBusy] = useState(false);
   const [position, setPosition] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // The address arrives after the first render when it comes from the sign-in, so the field is
+  // filled when it does rather than seeded once and left empty.
+  useEffect(() => {
+    if (open && initialEmail) {
+      setEmail(initialEmail);
+    }
+  }, [open, initialEmail]);
 
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -59,7 +74,7 @@ export function WaitlistModal({ open, onClose }: { open: boolean; onClose: () =>
       <div>
         {position === null ? (
           <form onSubmit={submit}>
-            <h2 id={title}>Join the waitlist</h2>
+            <h2 id={title}>{invitationOnly ? 'Regency is invitation-only' : 'Join the waitlist'}</h2>
             <p className="muted">
               We’ll email you when a spot opens in the private beta.
             </p>

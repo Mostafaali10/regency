@@ -30,7 +30,7 @@ export function looksLikeEmail(value: string): boolean {
 
 export type SignupOutcome =
   | { state: 'admitted'; reason: 'already' | 'allowlist' | 'invite' }
-  | { state: 'waitlisted'; position: number; total: number };
+  | { state: 'waitlisted'; position: number; total: number; email: string };
 
 export type RedemptionResult =
   | { ok: true; inviterAccountId: string }
@@ -264,7 +264,9 @@ export async function landSignup(
     return { state: 'admitted', reason: 'already' };
   }
 
-  return { state: 'waitlisted', position: standing.position, total: standing.total };
+  // The address travels back with the answer so the sign-in screen can put it in the field
+  // instead of asking the person to type what Google already told us.
+  return { state: 'waitlisted', position: standing.position, total: standing.total, email: input.user.email };
 }
 
 export type WaitlistRow = {

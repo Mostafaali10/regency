@@ -29,8 +29,17 @@ export default function WelcomePage() {
           setError('We could not finish signing you in. Reload the page to try again.');
           return;
         }
-        const body = (await response.json()) as { state: string };
-        router.replace(body.state === 'admitted' ? '/dashboard' : '/waitlist');
+        const body = (await response.json()) as { state: string; email?: string };
+        if (body.state === 'admitted') {
+          router.replace('/dashboard');
+          return;
+        }
+        // Not a member yet: back to the sign-in screen with the invitation-only panel open and the
+        // address Google gave us already in the field.
+        if (body.email) {
+          window.sessionStorage.setItem('regency.waitlist.email', body.email);
+        }
+        router.replace('/signin?waitlisted=1');
       })
       .catch(() => {
         if (!cancelled) setError('We could not finish signing you in. Reload the page to try again.');
