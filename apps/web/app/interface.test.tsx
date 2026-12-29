@@ -59,3 +59,23 @@ it('places the invitation next to sign in and takes device owners from the hero 
   expect(hero).not.toContain('href="/join"');
   expect(hero).toContain('Join the waitlist');
 });
+
+it('shows a timed tool preview and a clearly simulated phone with playback controls', () => {
+  const html = renderToStaticMarkup(<Home />);
+  const demo = html.split('id="session"')[1]!.split('</section>')[0]!;
+  expect(demo).toMatch(/\d+ ms/);
+  expect(demo).toContain('openai.svg');
+  const phone = html.split('id="remote"')[1]!.split('</section>')[0]!;
+  expect(phone).toContain('Simulated mobile conversation');
+  expect(phone).toContain('Pause examples');
+  expect(phone).toContain('Example devices');
+});
+
+it('separates installation from linking in the five setup steps', () => {
+  const setup = renderToStaticMarkup(<Home />).split('id="setup"')[1]!.split('</section>')[0]!;
+  expect(setup.match(/<li\b/g)).toHaveLength(5);
+  expect(setup).toContain('Install the agent');
+  expect(setup).toContain('Link your Windows PC');
+  expect(setup).toContain('01 / 05');
+  expect(setup).toContain('google-color.svg');
+});

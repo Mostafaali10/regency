@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { SealMark } from './mark';
+import { ClientIcon, Topic } from './icons';
 import { Copy } from './download/copy';
 
 const sessions = [
@@ -50,7 +51,7 @@ export function Session() {
   const typing = item.ask.slice(0, Math.ceil(item.ask.length * tick / 40));
   const progress = Math.min(1, Math.max(0, (tick - 127) / 14));
   return (
-    <section className="chapter reveal" id="session" ref={root}>
+    <section className="chapter reveal" id="session" data-running={running} ref={root}>
       <div className="chapter-head">
         <span className="eyebrow">Interactive preview</span>
         <h2>From chat to your computer</h2>
@@ -58,19 +59,19 @@ export function Session() {
       </div>
       <div className="screens" key={index}>
         <article className="window" data-lit={!approved}>
-          <header><b>{item.client}</b><small>Example session</small></header>
+          <header><b><ClientIcon name={item.client} />{item.client}</b><small>Example session</small></header>
           <div className="inside">
             {sent && <p className="bubble">{item.ask}</p>}
             {tick >= 50 && <div className="calls">
               <div><b>Regency</b><small>2 tool calls</small></div>
-              <div>Check folder <span>✓</span></div>
-              <div>Run command <span>{done ? '✓' : approved ? 'Running' : 'Pending approval'}</span></div>
+              <div>Check folder <span>{tick < 60 ? <i className="spinner" /> : "✓ 84 ms"}</span></div>
+              <div>Run command <span>{done ? '✓ ' + [346,1850,212,458][index] + ' ms' : approved ? <><i className="spinner" /> Running</> : 'Pending approval'}</span></div>
             </div>}
             {done && <p>{item.result}</p>}
           </div>
           <div className="composer">{sent ? 'Ask your AI…' : typing + '▏'}<span>↑</span></div>
         </article>
-        <div className="relay"><SealMark id="relay" size={40} /></div>
+        <div className="relay" data-transfer={sent && !done}><SealMark id="relay" size={40} /></div>
         <article className="window terminal" data-lit={approved}>
           <header><b>›_ Windows PC</b><small>● Online</small></header>
           <div className="inside">
@@ -80,7 +81,7 @@ export function Session() {
               <code>{item.command}</code>
               <span className={tick >= 84 ? 'tap' : ''}>Approve once</span>
             </div>}
-            {approved && <code>{item.command.slice(0, tick - 94)}{done ? '' : '▏'}</code>}
+            {approved && <code><em>{item.command.split(' ')[0]!.slice(0, tick - 94)}</em>{item.command.slice(item.command.indexOf(' '), tick - 94)}{done ? '' : '▏'}</code>}
             {done && <p>✓ {item.result}</p>}
           </div>
           <div className="stats">
@@ -93,7 +94,7 @@ export function Session() {
       <div className="scene-tabs" role="group" aria-label="Choose a session">
         {sessions.map((s, i) => <button key={s.name} aria-pressed={i === index}
           onClick={() => setClock(i * 180 + (paused ? 179 : 0))}>
-          <b>{s.name}</b><small>{s.hint}</small>
+          <b><Topic index={i} />{s.name}</b><small>{s.hint}</small>
           {i === index && <i style={{transform: 'scaleX(' + tick / 179 + ')'}} />}
         </button>)}
         {control}
@@ -104,7 +105,8 @@ export function Session() {
 
 const stages = [
   ['Sign in', 'Use your invitation link and continue with Google.'],
-  ['Link your Windows PC', 'Install the agent. Choose Link this PC in the tray, confirm on the computer and approve it in the dashboard.'],
+  ['Install the agent', 'Download the Windows package, verify its checksum and follow the installation guide.'],
+  ['Link your Windows PC', 'Choose Link this PC in the tray, confirm on the computer and approve it in the dashboard.'],
   ['Connect your AI client', 'Add the MCP address and choose your computer and permissions.'],
   ['Start chatting', 'Ask for a list of files in an allowed folder. Review sensitive requests on the PC.'],
 ] as const;
@@ -115,7 +117,7 @@ export function Setup() {
   useEffect(() => {
     const steps = Array.from(list.current!.children);
     function update() {
-      const distance = steps.map(step => Math.abs(step.getBoundingClientRect().top - innerHeight * .42));
+      const distance = steps.map(step => Math.abs(step.getBoundingClientRect().top - innerHeight * (innerWidth <= 760 ? .55 : .35)));
       setActive(distance.indexOf(Math.min(...distance)));
     }
     update();
@@ -137,15 +139,31 @@ export function Setup() {
             </button><p>{text}</p>
           </li>)}</ol>
         <div className="window walk-preview">
-          <header><b>● ● ●</b><small>regencyx.me</small><small>0{active+1} / 04</small></header>
+          <header><b>● ● ●</b><small>Setup preview</small><small>0{active+1} / 05</small></header>
           <div key={active} className="walk-frame">
             <SealMark id="setup" size={46} />
             <h3>{stages[active]![0]}</h3>
             {[
-              <a key="login" className="button" href="/signin">Continue to sign in →</a>,
-              <a key="agent" className="button" href="/download">Get the Windows agent ↓</a>,
-              <code key="url">https://regencyx.me/mcp</code>,
-              <p key="request" className="bubble">Which files are in my project folder?</p>,
+              <div className="mock" key="login">
+                <strong><ClientIcon name="Google" />Continue with Google</strong>
+                <a href="/signin">Open sign in →</a>
+              </div>,
+              <div className="mock" key="agent">
+                <strong>↓ Regency · Windows ZIP</strong><i className="download-track" />
+                <a href="/download">Get the Windows agent ↓</a>
+              </div>,
+              <div className="mock" key="pair">
+                <strong>Studio PC <span className="connected">● Online</span></strong>
+                <small>Link this PC → Approve in dashboard</small>
+              </div>,
+              <div className="mock" key="url">
+                <strong><ClientIcon name="Claude" />Regency connector</strong>
+                <code>https://regencyx.me/mcp</code>
+              </div>,
+              <div className="mock" key="request">
+                <p className="bubble">List my project files.</p>
+                <strong><Topic index={0} />Notes.txt · Brief.pdf</strong>
+              </div>,
             ][active]}
           </div>
         </div>
@@ -175,7 +193,7 @@ export function Prompts() {
           <button className="button secondary" aria-expanded={expanded} onClick={() => expand(!expanded)}>{expanded ? 'Show category' : 'Browse all prompts'}</button>
         </div>
         <div>
-          <div className="prompt-tabs">{groups.map(g => <button key={g} aria-pressed={!expanded && category === g} onClick={() => {choose(g); expand(false);}}>{g}</button>)}</div>
+          <div className="prompt-tabs">{groups.map((g,i) => <button key={g} aria-pressed={!expanded && category === g} onClick={() => {choose(g); expand(false);}}><Topic index={i} />{g}</button>)}</div>
           {(expanded ? all : library[category]).map(text => <div key={text} className="prompt">{text}<Copy value={text} label="Copy prompt" /></div>)}
         </div>
       </section>
@@ -186,5 +204,40 @@ export function Prompts() {
         </div>)}
       </section>
     </>
+  );
+}
+
+export function Phone() {
+  const { root, running, reduced, control } = usePlayback();
+  const [time, setTime] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setTime(t => (t + 1) % 110), 100);
+    return () => clearInterval(timer);
+  }, [running]);
+  const message = 'List my project reports.';
+  const tick = reduced ? 109 : time;
+  const sent = tick >= 32;
+  const key = message[tick - 1]?.toUpperCase();
+  return (
+    <figure ref={root} className="remote-art" aria-label="Simulated mobile conversation" data-running={running}>
+      <div className="phone" data-sent={sent}>
+        <small className="statusbar">9:41 <i /> <span>▂▅▇ 5G ▰</span></small>
+        <b><ClientIcon name="Claude" />Project files</b>
+        {sent && <p className="bubble">{message}</p>}
+        {tick >= 39 && <div className="reply"><small>Studio PC · Regency</small>
+          {tick < 54 ? <p><i className="spinner" /> Finding reports</p> :
+            <div>I found two reports.<p>▤ April.txt</p><p>▤ May.txt</p></div>}
+        </div>}
+        <div className="composer">{sent ? 'Ask a follow-up' : message.slice(0,tick) + '▏'}<span>↑</span></div>
+        <div className="keys" aria-hidden="true">{['QWERTYUIOP','ASDFGHJKL','ZXCVBNM',' '].map(row =>
+          <div key={row}>{row.split('').map(c => <span key={c} data-hit={c === key}>{c === ' ' ? 'space' : c}</span>)}</div>)}</div>
+      </div>
+      {['Studio PC','Home PC','Laptop'].map(label => <div className="device-tag" key={label}>{label}<small>● Online</small></div>)}
+      <svg aria-hidden="true" viewBox="0 0 500 500" preserveAspectRatio="none">
+        <path d="M55 70V150Q55 170 75 170H200 M450 230V310Q450 330 430 330H300 M55 395V350Q55 330 75 330H190" />
+      </svg>
+      <figcaption>Example devices {control}</figcaption>
+    </figure>
   );
 }

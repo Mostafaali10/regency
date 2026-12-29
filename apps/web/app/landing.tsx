@@ -98,7 +98,17 @@ export function Navigation({ download = false }: { download?: boolean }) {
 export function ConnectionGraphic() {
   const [paused, setPaused] = useState(false);
   return (
-    <div className="stage" data-paused={paused}>
+    <div className="stage" data-paused={paused}
+      onPointerMove={e => {
+        if (paused || e.pointerType !== 'mouse' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        e.currentTarget.style.setProperty('--tilt', ((e.clientX - box.left) / box.width - .5) * 12 + 'deg');
+        e.currentTarget.style.setProperty('--pitch', (.5 - (e.clientY - box.top) / box.height) * 10 + 'deg');
+      }}
+      onPointerLeave={e => {
+        e.currentTarget.style.removeProperty('--tilt');
+        e.currentTarget.style.removeProperty('--pitch');
+      }}>
       <svg viewBox="0 0 600 480" role="img" aria-label="Your AI client connects through Regency to your Windows PC">
         <defs>
           <pattern id="mesh" width="48" height="28" patternUnits="userSpaceOnUse">
