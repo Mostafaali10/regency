@@ -207,16 +207,24 @@ describe('invite links and the waitlist', () => {
 
     const firstCookie = await signIn(first);
     const landed = await landing(firstCookie);
-    expect(landed.body).toEqual({ state: 'waitlisted', position: 1, total: 1 });
+    // The line is shared with every other suite in the run, so a stranger's place is asserted
+    // relative to the line rather than as "position 1": joining puts you at the back of whatever
+    // is already there. Asserting an absolute position made this fail whenever anything else had
+    // joined first, which is what turned CI red.
+    expect(landed.body.state).toBe('waitlisted');
+    expect(landed.body.position).toBe(landed.body.total);
+    expect(landed.body.total).toBeGreaterThanOrEqual(1);
 
     const secondCookie = await signIn(second);
     const secondLanding = await landing(secondCookie);
-    expect(secondLanding.body).toEqual({ state: 'waitlisted', position: 2, total: 2 });
+    expect(secondLanding.body.state).toBe('waitlisted');
+    expect(secondLanding.body.total).toBe(landed.body.total + 1);
+    expect(secondLanding.body.position).toBe(landed.body.position + 1);
 
     // The waitlist page can read its own place, because it uses the ungated session.
     const standing = await app.inject({ method: 'GET', url: '/api/signup/waitlist', headers: { cookie: firstCookie } });
     expect(standing.statusCode, standing.body).toBe(200);
-    expect(standing.json()).toMatchObject({ admitted: false, position: 1 });
+    expect(standing.json()).toMatchObject({ admitted: false, position: landed.body.position });
 
     // Nothing else answers: the same session is not an account yet.
     for (const url of ['/api/me', '/api/devices', '/api/passkeys']) {
@@ -226,7 +234,7 @@ describe('invite links and the waitlist', () => {
 
     // A second landing does not move them to the back of the line.
     const again = await landing(firstCookie);
-    expect(again.body).toMatchObject({ position: 1 });
+    expect(again.body).toMatchObject({ position: landed.body.position });
   });
 
   it('takes an address from the landing page before any sign-in', async () => {
