@@ -27,7 +27,20 @@ it('groups the release details, checksum and ordered installation guide', () => 
   expect(html).toContain('Copy checksum');
   expect(html).toContain('Copy command');
   expect(html).toContain('href="#installation"');
-  expect(html).toMatch(/<ol[^>]*>.*Verify the download.*Install the agent.*Link your PC.*<\/ol>/s);
+  const guide = html.split('id="installation"')[1]!.split('</section>')[0]!;
+  const steps = guide.split('<li>').slice(1);
+  expect(steps.map(step => step.match(/<h3>(.*?)<\/h3>/)?.[1])).toEqual([
+    'Verify the download', 'Install the agent', 'Get a pairing code',
+    'Link this PC', 'Approve the device', 'Check it any time',
+  ]);
+  expect(steps[1]).toContain('It stops the running agent first');
+  expect(steps[2]).toMatch(/Add a device.*ABCD-2345.*works once and expires in ten minutes/s);
+  expect(steps[2]).toContain('A passkey is recommended, not required.');
+  expect(steps[2]).toContain('href="/dashboard">Go to your dashboard →</a>');
+  expect(steps[3]).toMatch(/Link this PC.*Type the code.*Continue.*account.*Link this PC/s);
+  expect(guide).not.toContain('Sign in with your invited account');
+  expect(steps[4]).toMatch(/Approve this device.*passkey or by signing in again.*Connected - you@example.com/s);
+  expect(steps[5]).toContain('Device manager');
   expect(html).toContain('href="/dashboard"');
 });
 
