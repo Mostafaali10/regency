@@ -46,7 +46,7 @@ Source: "initialize-settings.ps1"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Run]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{tmp}\install.ps1"" -Source ""{tmp}\payload"" -NoStart"; Flags: runhidden waituntilterminated; StatusMsg: "Installing the Regency agent..."
-Filename: "{app}\Regency.Agent.exe"; Description: "Start Regency Agent"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Regency.Agent.exe"; Description: "Start Regency Agent"; Flags: nowait
 
 [UninstallRun]
 Filename: "schtasks.exe"; Parameters: "/Delete /TN RegencyAgent /F"; Flags: runhidden; RunOnceId: "RemoveLogonTask"
@@ -55,3 +55,20 @@ Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-Process -Name
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
 Type: files; Name: "{localappdata}\Regency\agent.json"
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  // The agent has no window: it is a tray icon and a background channel. Inno's own
+  // "close the running application" step asks a window to close, finds none, and carries on with
+  // the old files still locked, so an upgrade installs nothing and looks like it did nothing.
+  // Stop it here instead. A tray-only app cannot be asked politely.
+  Exec(
+    'powershell.exe',
+    '-NoProfile -Command "Get-Process -Name ''Regency.Agent'' -ErrorAction SilentlyContinue | Stop-Process -Force"',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(1500);
+  Result := '';
+end;
