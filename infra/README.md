@@ -47,3 +47,22 @@ remote fails the run instead of passing quietly.
 - Nothing is stored on disk that came from a user's machine. Backups cover accounts, devices and metadata only.
 - Secrets live in `.env` on the box, never in the repo.
 - A single VPS is a known concentration risk; the runbook says what happens when it dies.
+
+## Deploying
+
+The VM does not build. `infra/deploy.sh` pulls the images that `.github/workflows/images.yml`
+builds on every push to `main`, swaps the stack, waits for `/api/health` through Caddy, and puts
+the previous images back if the new ones do not come up.
+
+Building on the box is not an option: `docker compose up --build` of `web` on 887 MB of RAM ran
+the Next.js compiler out of memory, the box swapped, `sshd` stopped answering, and the site served
+502s until the VM was restarted from the provider console.
+
+One-time setup, in GitHub: **Packages** -> `regency-web` -> *Package settings* -> *Change
+visibility* -> **Public**, and the same for `regency-server`. Without that the pull is refused
+with `unauthorized`. (The alternative is `docker login ghcr.io` on the VM with a token that has
+`read:packages`, which means keeping another secret on the box.)
+
+Then, on the VM:
+
+    cd ~/regency && ./infra/deploy.sh

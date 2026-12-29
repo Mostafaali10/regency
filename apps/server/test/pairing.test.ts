@@ -13,6 +13,13 @@ import { accounts, devices, invitedEmails } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
 import { resetAllRateLimiters } from '../src/lib/rate-limit.js';
 import { attachAgentChannel } from '../src/ws/channel.js';
+import {
+  formatPairCode,
+  issueShortPairCode,
+  normalizePairCode,
+  peekPairCode,
+  takePairCode,
+} from '../src/lib/pairing-codes.js';
 
 const config = loadConfig({
   NODE_ENV: 'test',
@@ -766,5 +773,39 @@ describe('P2 agent channel authentication', () => {
       channel.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('P4 a code the dashboard hands out', () => {
+  it('opens one device and cannot be used twice', async () => {
+    const issued = await issueShortPairCode({
+      accountId: randomUUID(),
+      email: 'code@example.test',
+    });
+    expect(issued).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/);
+    expect(formatPairCode(issued)).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    // Whatever they typed - lower case, the dash, a trailing space - is the same code.
+    const typed = `${formatPairCode(issued).toLowerCase()} `;
+
+    const peeked = await peekPairCode(normalizePairCode(typed), null);
+    expect(peeked?.email).toBe('code@example.test');
+
+    const taken = await takePairCode(normalizePairCode(typed), null);
+    expect(taken?.email).toBe('code@example.test');
+    expect(await takePairCode(normalizePairCode(typed), null)).toBeNull();
+  });
+
+  it('leaves a long code exactly as it was issued', () => {
+    // A code from the browser flow is 43 characters of base64url and is carried by the machine, not
+    // typed: its case and its - and _ are part of it, so normalising it would destroy it.
+    const long = 'Zm9vYmFyYmF6cXV1eC1sb25nLV9jb2RlX3dpdGhfY2FzZQ';
+    expect(normalizePairCode(long)).toBe(long);
+    expect(normalizePairCode('  ' + long + '  ')).toBe(long);
+  });
+
+  it('refuses to hand one out to a request with no session', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/pair/codes' });
+    expect(response.statusCode).toBe(401);
   });
 });

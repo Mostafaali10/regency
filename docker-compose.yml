@@ -28,9 +28,9 @@ services:
       retries: 3
 
   web:
-    build:
-      context: .
-      dockerfile: apps/web/Dockerfile
+    # Built by .github/workflows/images.yml and pulled here. Building this image on
+    # the VM drove it to swap and took the site down with it.
+    image: ghcr.io/mostafaali10/regency-web:latest
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -47,9 +47,7 @@ services:
       start_period: 30s
 
   server:
-    build:
-      context: .
-      dockerfile: apps/server/Dockerfile
+    image: ghcr.io/mostafaali10/regency-server:latest
     restart: unless-stopped
     env_file:
       - .env

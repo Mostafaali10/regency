@@ -7,8 +7,9 @@ import { resolveAccount } from '../../lib/accounts.js';
 import type { Config } from '../../lib/config.js';
 import { isEd25519PublicKey } from '../../lib/ed25519.js';
 import type { GoogleOAuth } from '../../lib/google-oauth.js';
-import { issuePairCode, peekPairCode, takePairCode } from '../../lib/pairing-codes.js';
+import { formatPairCode, issuePairCode, issueShortPairCode, normalizePairCode, peekPairCode, takePairCode } from '../../lib/pairing-codes.js';
 import { createRateLimiter } from '../../lib/rate-limit.js';
+import { requireSession } from './auth.js';
 
 /**
  * Pairing: the agent's in-app sign-in, and the device it creates.
@@ -133,6 +134,8 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
   // is not a person. Confirming is what creates a device, so it gets the tighter budget.
   const identifyLimiter = createRateLimiter({ name: 'pair-identify', windowMs: 5 * 60 * 1000, max: 60 });
   const confirmLimiter = createRateLimiter({ name: 'pair-confirm', windowMs: 5 * 60 * 1000, max: 10 });
+  // A signed-in person asking for a code is cheap, but a loop is a loop.
+  const codeLimiter = createRateLimiter({ name: 'pair-codes', windowMs: 5 * 60 * 1000, max: 20 });
 
   app.get('/api/pair/native/start', async (request, reply) => {
     if (!(await startLimiter.check(request.ip))) {
@@ -202,10 +205,10 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
       });
     }
     const body = request.body as { pair_code?: string; code_verifier?: string } | undefined;
-    if (!body?.pair_code || !body.code_verifier) {
-      return reply.code(400).send({ code: 'E_BAD_REQUEST', message: 'pair_code and code_verifier are required.' });
+    if (!body?.pair_code) {
+      return reply.code(400).send({ code: 'E_BAD_REQUEST', message: 'pair_code is required.' });
     }
-    const entry = await peekPairCode(body.pair_code, body.code_verifier);
+    const entry = await peekPairCode(normalizePairCode(body.pair_code), body.code_verifier ?? null);
     if (!entry) {
       return reply.code(400).send({ code: 'E_PAIR_CODE_INVALID', message: 'This pairing code is not valid.' });
     }
@@ -229,10 +232,10 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
         }
       | undefined;
 
-    if (!body?.pair_code || !body.code_verifier || !body.public_key) {
+    if (!body?.pair_code || !body.public_key) {
       return reply.code(400).send({
         code: 'E_BAD_REQUEST',
-        message: 'pair_code, code_verifier and public_key are required.',
+        message: 'pair_code and public_key are required.',
       });
     }
     if ((body.key_alg ?? 'ed25519') !== 'ed25519') {
@@ -254,7 +257,7 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
 
     // Consuming the code here is the whole anti-replay story: one confirm per code, and a
     // second attempt finds nothing.
-    const entry = await takePairCode(body.pair_code, body.code_verifier);
+    const entry = await takePairCode(normalizePairCode(body.pair_code), body.code_verifier ?? null);
     if (!entry) {
       return reply.code(400).send({ code: 'E_PAIR_CODE_INVALID', message: 'This pairing code is not valid.' });
     }
@@ -363,6 +366,42 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
       account_email: entry.email,
     });
   });
+  /**
+   * Issue a short code for a signed-in person to type on the machine.
+   *
+   * This is the flow a person actually walks: they install the app, it asks for a code, they open
+   * the dashboard and press Add device. No Google round trip in the middle of an install.
+   *
+   * The code is short because a person reads it off a screen. It is bound to nothing but the
+   * account: it cannot be redeemed for a session, and it produces at most one pending device.
+   */
+  app.post('/api/pair/codes', async (request, reply) => {
+    if (!(await codeLimiter.check(request.ip))) {
+      return reply.code(429).send({
+        code: 'E_RATE_LIMITED',
+        message: 'Too many pairing codes. Try again shortly.',
+      });
+    }
+    const session = await requireSession(database, request.headers.cookie);
+    if (!session) {
+      return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
+    }
+
+    const rows = await database
+      .select({ email: accounts.email, status: accounts.status })
+      .from(accounts)
+      .where(and(eq(accounts.id, session.accountId), isNull(accounts.deletedAt)));
+    const account = rows[0];
+    if (!account || account.status !== 'active') {
+      return reply
+        .code(403)
+        .send({ code: 'E_ACCOUNT_INACTIVE', message: 'This account is not active.' });
+    }
+
+    const code = await issueShortPairCode({ accountId: session.accountId, email: account.email });
+    return reply.code(201).send({ code: formatPairCode(code), expires_in: 600 });
+  });
+
 };
 
 /** A random state value for a caller that wants one (tests and the agent's own bookkeeping). */
