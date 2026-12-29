@@ -41,12 +41,6 @@ export default function DownloadPage() {
             <code>{release.sha256}</code>
           </aside>
         </section>
-        <div className="warning">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 3 2 21h20zM12 9v6m0 2v1" />
-          </svg>
-          <div><strong>This build is unsigned.</strong> Windows may show “Unknown publisher”. Only continue if you trust the release and the checksum matches.</div>
-        </div>
         <section id="installation">
           <div>
             <span className="eyebrow">Setup guide</span>
@@ -68,7 +62,7 @@ export default function DownloadPage() {
               <p>Run the installer you downloaded. It installs for the current user, adds a Start Menu entry and starts the agent. It asks for no administrator rights.</p>
               <details>
                 <summary>What if SmartScreen blocks the installer?</summary>
-                <p>If you see <strong>Windows protected your PC</strong>, confirm you trust the release and verified the hash before selecting <strong>More info</strong>, then <strong>Run anyway</strong>. If your organization blocks installation, contact your administrator.</p>
+                <p>The installer is unsigned. If you see <strong>Windows protected your PC</strong>, confirm you trust the release and verified the hash before selecting <strong>More info</strong>, then <strong>Run anyway</strong>. If your organization blocks installation, contact your administrator.</p>
               </details>
             </li>
             <li>
