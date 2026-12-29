@@ -30,3 +30,9 @@ it('groups the release details, checksum and ordered installation guide', () => 
   expect(html).toMatch(/<ol[^>]*>.*Verify the download.*Install the agent.*Link your PC.*<\/ol>/s);
   expect(html).toContain('href="/dashboard"');
 });
+
+it('keeps signing information in the SmartScreen details without a separate banner', () => {
+  const html = renderToStaticMarkup(<Download />);
+  expect(html).not.toContain('class="warning"');
+  expect(html).toMatch(/SmartScreen blocks the installer.*unsigned.*<\/details>/s);
+});

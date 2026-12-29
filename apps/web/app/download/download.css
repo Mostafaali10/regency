@@ -6,7 +6,7 @@
 .release .row { margin-top: 32px; gap: 24px; }
 .release .button { min-height: 48px; padding-inline: 20px; font-size: 16px; }
 .release aside,.terminal { border-radius: 16px; border: 1px solid var(--line); background: #181818; padding: 24px; }
-.package,.copy-line,.warning { display: flex; align-items: center; gap: 16px; }
+.package,.copy-line { display: flex; align-items: center; gap: 16px; }
 .package { padding-bottom: 24px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
 .package svg,.package span { color: var(--teal); flex-shrink: 0; }
 .package span { margin-left: auto; border: 1px solid #24524c; border-radius: 24px; padding: 4px 12px; font-size: 14px; }
@@ -16,9 +16,7 @@ main.download button.copy { color: var(--teal); background: transparent; padding
 main.download button.copy:hover { color: white; }
 .download code { font-size: 14px; }
 .copy-line + code { display: block; line-height: 1.7; margin-top: 8px; color: #cacaca; }
-.warning { margin: 40px 0 64px; padding: 16px 24px; color: #dacdb1; border: 1px solid #4b3d22; background: #131209; border-radius: 12px; font-size: 14px; }
-.warning svg,.warning strong { flex-shrink: 0; color: #ffcf77; }
-#installation { align-items: start; grid-template-columns: 1fr 2fr; border-top: 1px solid var(--line); padding-top: 64px; }
+#installation { margin-top: 64px; align-items: start; grid-template-columns: 1fr 2fr; border-top: 1px solid var(--line); padding-top: 64px; }
 #installation h2 { margin: 12px 0 16px; font-size: 36px; }
 #installation > div p { font-size: 14px; max-width: 260px; }
 #installation ol { list-style: none; padding: 0; margin: 0; counter-reset: guide; }
@@ -53,10 +51,9 @@ main.download button.copy:hover { color: white; }
   .release .row { flex-direction: column; }
   .release .button { width: 100%; }
   .release p { font-size: 16px; line-height: 24px; }
-  .release aside,.warning { padding: 16px; }
-  .package,.warning { gap: 12px; }
-  .warning { margin: 16px 0 32px; align-items: start; }
-  #installation { padding-top: 32px; }
+  .release aside { padding: 16px; }
+  .package { gap: 12px; }
+  #installation { margin-top: 32px; padding-top: 32px; }
   #installation > div p { max-width: none; }
   #installation li { padding-left: 44px; }
   #installation li::before { width: 30px; line-height: 30px; }
