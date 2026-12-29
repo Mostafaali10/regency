@@ -39,17 +39,18 @@ export function Session() {
   const [clock, setClock] = useState(0);
   useEffect(() => {
     if (!running) return;
-    const timer = setInterval(() => setClock(t => (t + 1) % (sessions.length * 180)), 50);
+    const timer = setInterval(() => setClock(t => (t + 1) % (sessions.length * 220)), 50);
     return () => clearInterval(timer);
   }, [running]);
-  const index = Math.floor(clock / 180);
+  const index = Math.floor(clock / 220);
   const item = sessions[index]!;
-  const tick = reduced ? 179 : clock % 180;
+  const tick = reduced ? 219 : clock % 220;
   const sent = tick >= 42;
   const approved = tick >= 94;
-  const done = tick >= 136;
+  const executed = tick >= 136;
+  const done = tick >= 161;
   const typing = item.ask.slice(0, Math.ceil(item.ask.length * tick / 40));
-  const progress = Math.min(1, Math.max(0, (tick - 127) / 14));
+  const progress = Math.min(1, Math.max(0, (tick - 147) / 14));
   return (
     <section className="chapter reveal" id="session" data-running={running} ref={root}>
       <div className="chapter-head">
@@ -58,21 +59,22 @@ export function Session() {
         <p>Follow a simulated request. Nothing runs on your PC in this demo.</p>
       </div>
       <div className="screens" data-active={sent && !done} key={index}>
-        <article className="window" data-lit={!approved}>
+        <article className="window" data-lit={!approved || done}>
           <header><b><ClientIcon name={item.client} />{item.client}</b><small>Example session</small></header>
           <div className="inside">
             {sent && <p className="bubble">{item.ask}</p>}
             {tick >= 50 && <div className="calls">
-              <div><b>Regency</b><small>2 tool calls</small></div>
+              <div><b>Regency</b><small>3 tool calls</small></div>
               <div>Check folder <span>{tick < 60 ? <i className="spinner" /> : "✓ 84 ms"}</span></div>
-              <div>Run command <span>{done ? '✓ ' + [346,1850,212,458][index] + ' ms' : approved ? <><i className="spinner" /> Running</> : 'Pending approval'}</span></div>
+              <div>Run command <span>{executed ? '✓ ' + [346,1850,212,458][index] + ' ms' : approved ? <><i className="spinner" /> Running</> : 'Pending approval'}</span></div>
+              {executed && <div>Verify result <span>{done ? '✓ 92 ms' : <><i className="spinner" /> Checking</>}</span></div>}
             </div>}
             {done && <p>{item.result}</p>}
           </div>
           <div className="composer">{sent ? 'Ask your AI…' : typing + '▏'}<span>↑</span></div>
         </article>
-        <div className="relay" data-transfer={sent && !done}><SealMark id="relay" size={40} /></div>
-        <article className="window terminal" data-lit={approved}>
+        <div className="relay" data-return={executed} data-transfer={sent && !done}><SealMark id="relay" size={40} /></div>
+        <article className="window terminal" data-lit={approved && !done}>
           <header><b>›_ Windows PC</b><small>● Online</small></header>
           <div className="inside">
             <code>PS C:\\{item.path}&gt; </code>
@@ -83,20 +85,21 @@ export function Session() {
             </div>}
             {approved && <code><em>{item.command.split(' ')[0]!.slice(0, tick - 94)}</em>{item.command.slice(item.command.indexOf(' '), tick - 94)}{done ? '' : '▏'}</code>}
             {tick >= 125 && <div className="command-output"><code>{['12 matches · *.pdf','Store.Tests · net8.0','api.log · timeout','old-build.zip · 48 MB'][index]}</code></div>}
+            {executed && <div className="command-output"><code>{['PDF folder · 12 files','Passed 24 · Failed 0','3 matches · 1 log','Archive removed'][index]}</code></div>}
             {done && <p>✓ {item.result}</p>}
           </div>
           <div className="stats">
             <div><b>{Number(approved)}</b>Approved</div>
-            <div><b>{Number(done)}</b>Commands</div>
+            <div><b>{Number(executed)}</b>Commands</div>
             <div><b>{Math.round(progress * item.count)}</b>{item.unit}</div>
           </div>
         </article>
       </div>
       <div className="scene-tabs" role="group" aria-label="Choose a session">
         {sessions.map((s, i) => <button key={s.name} aria-pressed={i === index}
-          onClick={() => setClock(i * 180 + (paused ? 179 : 0))}>
+          onClick={() => setClock(i * 220 + (paused ? 219 : 0))}>
           <b><Topic index={i} />{s.name}</b><small>{s.hint}</small>
-          {i === index && <i style={{transform: 'scaleX(' + tick / 179 + ')'}} />}
+          {i === index && <i style={{transform: 'scaleX(' + tick / 219 + ')'}} />}
         </button>)}
         {control}
       </div>
@@ -146,25 +149,29 @@ export function Setup() {
             <h3>{stages[active]![0]}</h3>
             {[
               <div className="mock" key="login">
+                <small>Regency · Private beta</small>
                 <strong><ClientIcon name="Google" />Continue with Google</strong>
                 <a href="/signin">Open sign in →</a>
               </div>,
               <div className="mock" key="agent">
                 <strong>↓ Regency · Windows ZIP</strong><i className="download-track" />
+                <small className="confirm-step">Verify SHA-256 before installing</small>
                 <a href="/download">Get the Windows agent ↓</a>
               </div>,
               <div className="mock" key="pair">
                 <strong>Studio PC <span className="connected">● Online</span></strong>
-                <strong>Home PC <span className="pairing"><i className="spinner" /> Linking</span></strong>
+                <strong>Home PC <span className="pair-flow"><span className="pairing"><i className="spinner" /> Linking</span><span className="connected">● Online</span></span></strong>
                 <small>Link this PC → Approve in dashboard</small>
               </div>,
               <div className="mock" key="url">
                 <strong><ClientIcon name="Claude" />Regency connector</strong>
                 <code>https://regencyx.me/mcp</code>
+                <small className="confirm-step">Studio PC · Review permissions</small>
               </div>,
               <div className="mock" key="request">
                 <p className="bubble">List my project files.</p>
-                <strong><Topic index={0} />Notes.txt · Brief.pdf</strong>
+                <small>Studio PC · Project folder</small>
+                <strong className="confirm-step"><Topic index={0} />Notes.txt · Brief.pdf</strong>
               </div>,
             ][active]}
           </div>
@@ -175,10 +182,10 @@ export function Setup() {
 }
 
 const library = {
-  Files: ['List the documents in my project folder.', 'Find duplicate filenames in Downloads.', 'Compare the text of my two reports.'],
-  Code: ['Explain the entry point of this project.', 'Run the tests and summarize any failures.', 'Compare the two configuration files.'],
-  Logs: ['Look for timeouts in the API log.', 'Group the errors in this log by type.', 'Find the latest failed build.'],
-  Cleanup: ['List old build archives by size.', 'Show the largest folders in my workspace.', 'Suggest files I could archive.'],
+  Files: [{icon:0, title:'Inventory documents', text:'List the documents in my project folder.'}, {icon:4, title:'Find duplicate names', text:'Find duplicate filenames in Downloads.'}, {icon:5, title:'Compare reports', text:'Compare the text of my two reports.'}],
+  Code: [{icon:6, title:'Trace the startup flow', text:'Explain the entry point of this project.'}, {icon:7, title:'Diagnose a test run', text:'Run the tests and summarize any failures.'}, {icon:8, title:'Review configuration', text:'Compare the two configuration files.'}],
+  Logs: [{icon:9, title:'Find timeouts', text:'Look for timeouts in the API log.'}, {icon:10, title:'Group recurring errors', text:'Group the errors in this log by type.'}, {icon:11, title:'Identify a build failure', text:'Find the latest failed build.'}],
+  Cleanup: [{icon:12, title:'Review old builds', text:'List old build archives by size.'}, {icon:13, title:'Locate large folders', text:'Show the largest folders in my workspace.'}, {icon:14, title:'Plan an archive', text:'Suggest files I could archive.'}],
 };
 
 export function Prompts() {
@@ -196,13 +203,18 @@ export function Prompts() {
         </div>
         <div>
           <div className="prompt-tabs">{groups.map((g,i) => <button key={g} aria-pressed={!expanded && category === g} onClick={() => {choose(g); expand(false);}}><Topic index={i} />{g}</button>)}</div>
-          {(expanded ? all : library[category]).map(text => <div key={text} className="prompt">{text}<Copy value={text} label="Copy prompt" /></div>)}
+          {(expanded ? all : library[category]).map(({title,text,icon}) => <div key={text} className="prompt">
+            <div className="prompt-info">
+              <Topic index={icon} />
+              <div><strong className="prompt-title">{title}</strong><small>{text}</small></div>
+            </div>
+            <Copy value={text} label="Copy prompt" /></div>)}
         </div>
       </section>
       <section ref={root} className="ideas" data-running={running} aria-label="Example requests">
         <h2>What would you ask?</h2>{control}
-        {[all.slice(0,6), all.slice(6)].map(row => <div className="ribbon" key={row[0]}>
-          {[...row,...row].map((t,i) => <span key={i} aria-hidden={i>=row.length}>{t}</span>)}
+        {[all.slice(0,6), all.slice(6)].map(row => <div className="ribbon" key={row[0]?.title}>
+          {[...row,...row].map((t,i) => <span key={i} aria-hidden={i>=row.length}>{t.text}</span>)}
         </div>)}
       </section>
     </>
@@ -214,24 +226,32 @@ export function Phone() {
   const [time, setTime] = useState(0);
   useEffect(() => {
     if (!running) return;
-    const timer = setInterval(() => setTime(t => (t + 1) % 110), 100);
+    const timer = setInterval(() => setTime(t => (t + 1) % 156), 100);
     return () => clearInterval(timer);
   }, [running]);
   const message = 'List my project reports.';
-  const tick = reduced ? 109 : time;
+  const tick = reduced ? 155 : time;
   const sent = tick >= 32;
-  const key = message[tick - 1]?.toUpperCase();
+  const followUp = 'Which is newer?';
+  const second = tick >= 75;
+  const sentAgain = tick >= 96;
+  const draft = second ? followUp : message;
+  const cursor = second ? tick - 75 : tick;
+  const composing = second ? !sentAgain : !sent;
+  const key = draft[cursor - 1]?.toUpperCase();
   return (
     <figure ref={root} className="remote-art" aria-label="Simulated mobile conversation" data-running={running}>
-      <div className="phone" data-sent={sent} data-typing={tick > 4 && tick < 30}>
+      <div className="phone" data-sent={!composing} data-typing={composing && cursor > 4} data-followup={second}>
         <small className="statusbar">9:41 <i /> <span>▂▅▇ 5G ▰</span></small>
         <b><ClientIcon name="Claude" />Project files</b>
-        {sent && <p className="bubble">{message}</p>}
+        {sent && !second && <p className="bubble">{message}</p>}
         {tick >= 39 && <div className="reply"><small>Studio PC · Regency</small>
           {tick < 54 ? <p><i className="spinner" /> Finding reports</p> :
-            <div>I found two reports.<p>▤ April.txt</p><p>▤ May.txt</p></div>}
+            <div>{!second && "I found two reports."}<p>▤ April.txt</p><p>▤ May.txt</p></div>}
         </div>}
-        <div className="composer">{sent ? 'Ask a follow-up' : message.slice(0,tick) + '▏'}<span>↑</span></div>
+        {sentAgain && <p className="bubble">{followUp}</p>}
+        {tick >= 100 && <div className="reply">{tick < 113 ? <><i className="spinner" /> Checking dates</> : 'May.txt is newer. It was updated on May 28.'}</div>}
+        <div className="composer">{!composing ? 'Ask a follow-up' : draft.slice(0,cursor) + '▏'}<span>↑</span></div>
         <div className="keys" aria-hidden="true">{['QWERTYUIOP','ASDFGHJKL','ZXCVBNM',' '].map(row =>
           <div key={row}>{row.split('').map(c => <span key={c} data-hit={c === key}>{c === ' ' ? 'space' : c}</span>)}</div>)}</div>
       </div>

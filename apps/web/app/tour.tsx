@@ -6,7 +6,11 @@ import { Phone, Prompts, Session, Setup } from './playback';
 
 const address = 'https://regencyx.me/mcp';
 const config = JSON.stringify({ mcpServers: { regency: { url: address } } }, null, 2);
-const clients = ['ChatGPT', 'Claude Web', 'Claude Desktop', 'Cursor'];
+const geminiCommand = 'gemini mcp add --transport http regency ' + address;
+const clients = [
+  ['ChatGPT', 'chatgpt'], ['Claude Web', 'claude'], ['Claude Desktop', 'claude'],
+  ['Cursor', 'cursor'], ['Gemini CLI', 'gemini'], ['Grok Build', 'grok'],
+] as const;
 
 function Install() {
   return (
@@ -33,8 +37,20 @@ function Install() {
         <p>Merge this entry into <code>.cursor/mcp.json</code>, enable Regency and complete sign in.</p>
         <pre>{config}</pre><Copy label="Copy configuration" value={config} />
       </details>
+      <details id="gemini"><summary>Set up Gemini CLI</summary>
+        <p>In your project folder, run the following command in a terminal.</p>
+        <pre>{geminiCommand}</pre><Copy label="Copy Gemini command" value={geminiCommand} />
+        <p>Open Gemini CLI and run <code>/mcp auth regency</code>. Sign in, choose your PC and review permissions. Check the connection with <code>/mcp</code>.</p>
+        <a href="https://geminicli.com/docs/tools/mcp-server/">Gemini CLI guide ↗</a>
+      </details>
+      <details id="grok"><summary>Set up Grok Build</summary>
+        <p>Merge this entry into <code>.cursor/mcp.json</code> in your project. Keep any other servers you already have.</p>
+        <pre>{config}</pre><Copy label="Copy Grok configuration" value={config} />
+        <p>In Grok Build, open Customize → MCPs and select Regency. Complete browser authorization and choose your PC. If your version doesn’t offer OAuth, use another compatible client. Never paste credentials into the file.</p>
+        <a href="https://docs.grok.com/build/agents-window/help/customization/mcp">Grok Build guide ↗</a>
+      </details>
       <details id="endpoint"><summary>What is the MCP endpoint?</summary>
-        <p>MCP lets a client discover tools and request actions. Add <code>{address}</code> to a client that supports remote MCP and OAuth. For Gemini and Grok, check whether your app allows a custom remote MCP URL with OAuth. We haven’t verified these connections. Availability depends on your plan and workspace settings.</p>
+        <p>MCP lets a client discover tools and request actions. Add <code>{address}</code> to a client that supports remote MCP and OAuth. Availability depends on your plan and workspace settings.</p>
       </details>
     </section>
   );
@@ -94,12 +110,9 @@ export function Tour() {
       <Session /><Install /><Remote /><Examples /><Setup /><Prompts />
       <section id="clients" className="chapter reveal">
         <div className="chapter-head"><span className="eyebrow">Clients</span><h2>Connect your AI client</h2><p>Choose a setup guide or check what your client needs.</p></div>
-        <div className="clients">{clients.map(name => <a className="tile" key={name} href={name.startsWith('Claude') ? '#claude' : name === 'Cursor' ? '#cursor' : '#chatgpt'}>
+        <div className="clients">{clients.map(([name, id]) => <a className="tile" key={name} href={'#' + id}>
           <ClientIcon name={name} /><b>{name} ↗</b><small>Remote MCP</small>
         </a>)}
-          {['Gemini', 'Grok'].map(name => <a className="tile" key={name} href="#endpoint">
-            <ClientIcon name={name} /><b>{name} ↗</b><small>Not verified · Requirements</small>
-          </a>)}
         </div>
       </section>
       <section className="chapter reveal" id="security">

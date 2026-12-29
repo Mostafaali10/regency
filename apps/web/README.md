@@ -27,4 +27,4 @@ The phone preview has its own pause control. The five setup previews follow the 
 
 The six locally served brand icons come from `@lobehub/icons-static-svg` 1.107.0 (MIT, see `public/brands/LICENSE.txt`).
 
-The sign-in and invitation pages open the waitlist dialog directly. Gemini and Grok link to the remote MCP requirements while client compatibility remains unverified.
+The sign-in and invitation pages open the waitlist dialog directly. Gemini CLI and Grok Build have separate remote MCP setup guides with a copyable command or configuration. Browser authorization is required. Client cards describe setup, not connection status.

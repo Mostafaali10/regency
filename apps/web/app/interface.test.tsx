@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import NotFound from './not-found';
@@ -98,7 +99,24 @@ it('connects both account screens and the waitlist without losing Google sign-in
   expect(modal).toContain('href="/signin"');
 });
 
-it('shows Gemini and Grok with their own logos and explicit compatibility limits', () => {
-  const clients = renderToStaticMarkup(<Home />).split('id="clients"')[1]!.split('</section>')[0]!;
-  for (const label of ['Gemini','Grok','gemini-color.svg','grok.svg','Not verified']) expect(clients).toContain(label);
+it('links all six branded client cards to MCP setup, including Gemini CLI and Grok Build', () => {
+  const html = renderToStaticMarkup(<Home />);
+  const clients = html.split('id="clients"')[1]!.split('</section>')[0]!;
+  for (const label of ['Gemini','Grok','gemini-color.svg','grok.svg','href="#gemini"','href="#grok"']) expect(clients).toContain(label);
+  expect(clients.match(/Remote MCP/g)).toHaveLength(6);
+  expect(clients).not.toContain('Not verified');
+  expect(html.split('id="gemini"')[1]!.split('</details>')[0]).toContain('gemini mcp add --transport http regency https://regencyx.me/mcp');
+  expect(html.split('id="grok"')[1]!.split('</details>')[0]).toContain('mcpServers');
+});
+
+it('shows the verification phase, follow-up and distinct prompt titles in completed previews', () => {
+  const html = renderToStaticMarkup(<Home />);
+  expect(html).toContain('Verify result');
+  expect(html).toContain('Which is newer?');
+  expect(html.match(/class="prompt-title"/g)).toHaveLength(3);
+});
+
+it('uses a black launch surface and browser theme for installed web apps', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../public/site.webmanifest', import.meta.url), 'utf8'));
+  expect(manifest).toMatchObject({ background_color: '#000000', theme_color: '#000000' });
 });

@@ -10,7 +10,7 @@ const resources = [
   ] },
   { title: 'Learn', links: [
     ['What is MCP?', '/#endpoint'], ['Example session', '/#session'], ['Connecting Claude', '/#claude'],
-    ['Connecting ChatGPT', '/#chatgpt'], ['Approval rules', '/#security', 'See example commands'],
+    ['Connecting ChatGPT', '/#chatgpt'], ['Gemini CLI', '/#gemini'], ['Grok Build', '/#grok'], ['Approval rules', '/#security', 'See example commands'],
   ] },
   { title: 'Company', links: [
     ['GitHub', 'https://github.com/Mostafaali10/regency'], ['Status', '/api/health'],
@@ -102,10 +102,14 @@ export function ConnectionGraphic() {
       onPointerMove={e => {
         if (paused || e.pointerType !== 'mouse' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
         const box = e.currentTarget.getBoundingClientRect();
+        e.currentTarget.style.setProperty('--shift', ((e.clientX - box.left) / box.width - .5) * 16 + 'px');
+        e.currentTarget.style.setProperty('--depth', ((e.clientY - box.top) / box.height - .5) * 14 + 'px');
         e.currentTarget.style.setProperty('--tilt', ((e.clientX - box.left) / box.width - .5) * 12 + 'deg');
         e.currentTarget.style.setProperty('--pitch', (.5 - (e.clientY - box.top) / box.height) * 10 + 'deg');
       }}
       onPointerLeave={e => {
+        e.currentTarget.style.removeProperty('--shift');
+        e.currentTarget.style.removeProperty('--depth');
         e.currentTarget.style.removeProperty('--tilt');
         e.currentTarget.style.removeProperty('--pitch');
       }}>
@@ -146,8 +150,9 @@ export function ConnectionGraphic() {
             <use href="#plate" y="-52" />
             <use href="#tile" y="-57" fill="#30ffda" filter="url(#bloom)" opacity=".5" />
           </g>
-          <g className="top-tier">
+          <g className="top-tier tier-depth">
             <use href="#plate" y="-109" />
+            <use className="tier-edge" href="#tile" y="-109" fill="none" stroke="#aefff4" strokeDasharray="38 682" strokeWidth="2" />
             <g transform="translate(0 -109) scale(1 .58) rotate(45) translate(-59 -59)">
               <SealMark id="chip" size={118} />
             </g>

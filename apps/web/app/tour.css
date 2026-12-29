@@ -135,7 +135,7 @@
 .ideas {overflow:hidden;text-align:center}
 .ideas .motion-toggle {margin-bottom:24px}
 .ribbon {width:max-content;gap:0;margin:12px 0}
-.ribbon span {margin-right:16px;width:300px;min-height:110px;text-align:left;padding:24px;color:#dce6ed}
+.ribbon span {margin-right:16px;width:300px;min-height:110px;text-align:left;padding:24px;color:#ddd}
 .facts div {color:var(--muted);padding:12px 24px;border-left:1px solid var(--edge)}
 .facts b {font-size:22px}
 .closing .row {justify-content:center}
@@ -276,7 +276,7 @@
   .relay[data-transfer=true] {animation:relay-pulse 1.2s ease-out infinite}
   .download-track {animation:progress-in 1.8s var(--ease) both}
   .mock strong,.mock code {animation:enter-card .55s .2s both}
-  .mock .connected,.mock .bubble + strong {animation:enter-card .5s 1s both}
+  .mock .connected,.mock .confirm-step {animation:enter-card .5s 1s both}
   .chapter:not(.waiting) .files div:nth-child(2) {animation:reorder 2.2s both,highlight 3s 1s}
   .chapter:not(.waiting) .files div:nth-child(3) {animation:reorder 2.2s both;--offset:-1}
   .chapter:not(.waiting) .test-result del {animation:fail 1.6s both}
@@ -340,7 +340,7 @@
 .clients .tile {display:grid;grid-template-columns:auto 1fr;align-items:center;gap:2px 16px;padding:22px}
 .clients .client-icon {grid-row:span 2}
 .clients b,.clients small {margin:0}
-.clients a:nth-child(n+5) small {color:#e5cc9c}
+
 @media(prefers-reduced-motion:no-preference) {
   .screens::before {transition:opacity .6s}
   .command-output,.mock strong:nth-child(2) {animation:enter-card .5s both}
@@ -368,4 +368,53 @@
 @media(min-width:1101px) and (max-width:1210px) {
   .device-tag {padding:8px;font-size:12px;column-gap:5px}
   .device-tag svg {width:16px}
+}
+.prompt-info {display:flex;align-items:center;gap:14px}
+.prompt-info .topic {flex:none;background:#102721;color:var(--teal);width:38px;height:38px;padding:9px;border-radius:12px;margin:0}
+.prompt-title {display:block;margin-bottom:4px;letter-spacing:-.02em}
+.prompt-info small {display:block;line-height:1.45}
+.prompt:focus-within,.prompt:hover {border-color:#437f77}
+.pair-flow {display:grid;align-items:center}
+.pair-flow > span {grid-area:1/1}
+.pair-flow .pairing {opacity:0}
+.phone[data-followup=true] {gap:9px}
+.phone[data-followup=true] .reply p {margin:3px 0;padding:3px 7px}
+.phone[data-followup=true] .reply {font-size:13px}
+.screens .calls {padding:6px 10px}
+.screens .inside p {margin-block:8px}
+.screens .inside .bubble {margin-top:0}
+.screens .composer {margin-top:0}
+.screens .inside {padding-bottom:6px}
+.screens .inside .command-output {margin-top:8px}
+#install details pre {overflow-wrap:anywhere}
+#install details .copy {margin-top:14px}
+@keyframes packet {from {background-position:100% 0}to {background-position:0 0}}
+@keyframes link-pending {0%,85% {opacity:1}100% {opacity:0}}
+@media(prefers-reduced-motion:no-preference) {
+  .mock .pairing {animation:link-pending 1.85s both}
+  .pair-flow .connected {animation-delay:1.85s}
+  .calls div + div {animation:enter-card .35s both}
+  .prompt {transition:border-color .25s}
+  .prompt + .prompt {animation-delay:.07s}
+  .prompt + .prompt + .prompt {animation-delay:.14s}
+  .relay[data-transfer=true]::before,.relay[data-transfer=true]::after {
+    background:linear-gradient(90deg,#23534e 20%,#a8fff2 50%,#23534e 80%) 0 0/300% 100%;
+    animation:packet .65s linear infinite;
+  }
+  .relay[data-return=true]::before,.relay[data-return=true]::after {animation-direction:reverse}
+  #session[data-running=false] .relay::before,#session[data-running=false] .relay::after {animation-play-state:paused}
+  .phone .composer {transition:border-color .3s}
+  .phone[data-typing=true] .composer {border-color:#479387}
+}
+@media(max-width:760px) {
+  .prompt .copy {align-self:flex-end}
+  .mock {gap:6px}
+  .mock small {font-size:12px}
+  .mock strong {font-size:14px}
+  .screens .window:not(.terminal) {min-height:392px}
+}
+@media(min-width:761px) and (max-width:1000px) {
+  .screens .window {min-height:454px}
+  .screens .calls {font-size:13px}
+  .prompt {align-items:start;flex-direction:column}
 }

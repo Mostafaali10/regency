@@ -13,7 +13,7 @@ type SealMarkProps = {
 
 const TONES: Record<NonNullable<SealMarkProps['tone']>, string> = {
   accent: '#2dd4bf',
-  ink: '#0f172a',
+  ink: '#000000',
   light: '#f1f5f9',
 };
 
