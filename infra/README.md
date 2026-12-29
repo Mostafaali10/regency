@@ -15,7 +15,8 @@
 
 ## P0 verification
 - Copy `.env.example` to `.env` and set real local values before starting Compose.
-- Start the local stack: `docker compose up --build`
+- Set `REGENCY_RELEASE_SHA` in the local shell to a published commit and use the deployment
+  script below. For an empty Docker host, pull Caddy and PostgreSQL first.
 - Liveness: `curl -f http://localhost/health`
 - Readiness: `curl -f http://localhost/api/health/ready`
 - Database: `bash infra/scripts/verify-db.sh`
@@ -56,8 +57,10 @@ In the CI run for the commit, check both `publish-images` matrix jobs before dep
 Each checks out the tested SHA and tags its GHCR image with that SHA and `latest`.
 The two pushes are independent, so verify both tags if either job fails.
 
-The VM pulls `latest` for both services. `infra/deploy.sh` swaps the stack, waits for
-`/api/health` through Caddy, and puts the previous images back if the new ones do not come up.
+The VM selects both images by the same full, lowercase Git SHA tag. The script checks
+each image's `org.opencontainers.image.revision` label against that tag before changing
+containers. A missing image, missing label or mismatch stops the upgrade. Use a release
+built with these labels. Older images can still be rollback targets by ID.
 
 Building on the box is not an option: `docker compose up --build` of `web` on 887 MB of RAM ran
 the Next.js compiler out of memory, the box swapped, `sshd` stopped answering, and the site served
@@ -68,6 +71,29 @@ visibility* -> **Public**, and the same for `regency-server`. Without that the p
 with `unauthorized`. (The alternative is `docker login ghcr.io` on the VM with a token that has
 `read:packages`, which means keeping another secret on the box.)
 
-Then, on the VM:
+### First transition from latest and subsequent upgrades
 
-    cd ~/regency && ./infra/deploy.sh
+1. Use the checkout for the successful main run. Run only one upgrade at a time.
+   Keep both current containers running. On a new host without either service, pre-pull
+   Caddy and PostgreSQL with `docker compose pull caddy postgres` after exporting the SHA.
+2. From the checkout root, export the exact commit and run the script with Bash.
+   The export is required even if Compose has a default in the local `.env`.
+
+   ```bash
+   export REGENCY_RELEASE_SHA="$(git rev-parse --verify HEAD)"
+   bash infra/deploy.sh
+   ```
+
+3. Before the switch the script records both running containers' image IDs using
+   `docker inspect --format '{{.Image}}'` and tags those IDs locally as
+   `regency-rollback-web:previous` and `regency-rollback-server:previous`.
+   Keep the printed IDs with the release record. Neither a moved `latest` nor a
+   re-pull selects the rollback images. A partial running pair blocks the upgrade.
+4. The script starts with builds and pulls disabled and checks `/api/health` through
+   Caddy. A failed switch returns a nonzero exit even after successful rollback.
+   On a first installation there is no prior pair to restore.
+5. After success, set `REGENCY_RELEASE_SHA` in the VM's local `.env` to the working SHA
+   for standalone Compose commands and restore jobs. After failure, unset the shell
+   override and keep the previous setting. During the first transition, supply the
+   SHA in the environment for Compose stop/start until a working pin is saved.
+   Do not run a bare `compose up` to recover the old latest-based installation.

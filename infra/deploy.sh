@@ -11,8 +11,10 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-WEB_IMAGE="ghcr.io/mostafaali10/regency-web:latest"
-SERVER_IMAGE="ghcr.io/mostafaali10/regency-server:latest"
+if [[ ! ${REGENCY_RELEASE_SHA:-} =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Export REGENCY_RELEASE_SHA as a full lowercase 40-character commit SHA." >&2
+  exit 64
+fi
 
 health() {
   curl -fsS --max-time 5 --resolve regencyx.me:443:127.0.0.1 \
@@ -27,31 +29,61 @@ wait_healthy() {
   return 1
 }
 
-prev_web=$(docker image inspect --format '{{.Id}}' "$WEB_IMAGE" 2>/dev/null || true)
-prev_server=$(docker image inspect --format '{{.Id}}' "$SERVER_IMAGE" 2>/dev/null || true)
-echo "current: web=${prev_web:0:19} server=${prev_server:0:19}"
+# Resolve the release from the tag. A label can veto it, never select it.
+images=$(docker compose config --images)
+for service in web server; do
+  image="ghcr.io/mostafaali10/regency-$service:$REGENCY_RELEASE_SHA"
+  if ! grep -Fxq "$image" <<<"$images"; then
+    echo "Compose did not select $image" >&2
+    exit 65
+  fi
+  docker pull "$image"
+  revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
+  if [[ $revision != "$REGENCY_RELEASE_SHA" ]]; then
+    echo "Missing or mismatched revision on $image" >&2
+    exit 65
+  fi
+done
 
-echo "pulling"
-docker compose pull web server
+# A tag can move after container creation. Keep the actual running IDs even
+# on the first upgrade from latest. Never rewrite a release tag on rollback.
+web=$(docker compose ps -q web)
+server=$(docker compose ps -q server)
+if [[ -n $web || -n $server ]]; then
+  if [[ -z $web || -z $server ]]; then
+    echo "Cannot capture a rollback pair with only one service running" >&2
+    exit 65
+  fi
+  prev_web=$(docker inspect --format '{{.Image}}' "$web")
+  prev_server=$(docker inspect --format '{{.Image}}' "$server")
+  if [[ ! $prev_web =~ ^sha256:[0-9a-f]{64}$ || ! $prev_server =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    echo "Cannot verify both running image IDs" >&2
+    exit 65
+  fi
+  echo "rollback: web=$prev_web server=$prev_server"
+  docker tag "$prev_web" regency-rollback-web:previous
+  docker tag "$prev_server" regency-rollback-server:previous
+fi
 
 echo "starting"
-docker compose up -d --remove-orphans
-
-if wait_healthy; then
+if docker compose up -d --no-build --pull never --remove-orphans && wait_healthy; then
   echo "healthy"
   docker image prune -f --filter "until=168h" >/dev/null 2>&1 || true
   exit 0
 fi
 
-echo "unhealthy after the swap" >&2
-if [ -n "$prev_web" ]; then
-  echo "rolling back to web=${prev_web:0:19}" >&2
-  docker tag "$prev_web" "$WEB_IMAGE"
+echo "start or health check failed" >&2
+if [[ -z $web ]]; then
+  echo "No previous running release to restore" >&2
+  exit 1
 fi
-if [ -n "$prev_server" ]; then
-  docker tag "$prev_server" "$SERVER_IMAGE"
-fi
-docker compose up -d --remove-orphans
+docker compose -f docker-compose.yml -f - up -d --no-build --pull never --remove-orphans <<'YAML'
+services:
+  web:
+    image: regency-rollback-web:previous
+  server:
+    image: regency-rollback-server:previous
+YAML
 if wait_healthy; then
   echo "rolled back, healthy" >&2
 else

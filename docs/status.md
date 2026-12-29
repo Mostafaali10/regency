@@ -1,5 +1,16 @@
 # Component status
 
+## R01 — release pin and first transition
+
+Local Windows checks passed with Git Bash and stubbed Docker commands.
+`bash infra/scripts/test-deploy-pin-sha.sh` covers R01-01 through 07 and
+09–10, including invalid references, mismatched tags and labels, unavailable
+images and rollback by running image ID. `bash infra/scripts/test-r1.sh`
+passed the existing restore checks. `node --test tests/ci/audit.test.mjs`
+passed 4/4. The infra job runs `bash infra/scripts/test-deploy-pin-sha.sh --docker`
+for R01-08 through 12 with local CI images, real Compose and simulated health
+failure. Check its result on the PR. No production deployment was performed.
+
 ## R00 — image publication gate
 
 `node --test tests/ci/audit.test.mjs` passed locally (3/3). E04 exercises

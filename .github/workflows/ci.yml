@@ -153,6 +153,8 @@ jobs:
 
   infra:
     name: infra
+    env:
+      REGENCY_RELEASE_SHA: ${{ github.sha }}
     # The image, the compose file and the reverse proxy are only proven when something builds
     # and starts them. There is no Docker on the development machine, so this is the only place
     # that happens.
@@ -207,10 +209,11 @@ jobs:
           # cannot verify, and that the metrics check covers every series the rules use. It is
           # here because a script nobody runs is a script nobody can trust.
           bash infra/scripts/test-r1.sh
+          bash infra/scripts/test-deploy-pin-sha.sh
 
       - name: Build the server image
         id: server
-        run: docker build -f apps/server/Dockerfile -t regency-server:ci .
+        run: docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -f apps/server/Dockerfile -t regency-server:ci .
 
       - name: The server image carries the deploy layout, not the repository
         id: layout
@@ -222,7 +225,11 @@ jobs:
 
       - name: Build the web image
         id: web
-        run: docker build -f apps/web/Dockerfile -t regency-web:ci .
+        run: docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -f apps/web/Dockerfile -t regency-web:ci .
+
+      - name: Verify pinned images and rollback with Docker
+        id: pinned
+        run: bash infra/scripts/test-deploy-pin-sha.sh --docker
 
       - name: The web image is the standalone build and it serves the landing page
         id: weblayout

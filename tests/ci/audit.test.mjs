@@ -70,3 +70,17 @@ test('R00 only a main push passing required can publish images for the tested SH
   assert.ok(images.includes('${{ steps.name.outputs.image }}:${{ github.sha }}'));
   assert.ok(images.includes('${{ steps.name.outputs.image }}:latest'));
 });
+
+test('R01 web and server use the same required release tag and CI checks the revision', () => {
+  const compose = readFileSync('docker-compose.yml', 'utf8').replaceAll('\r\n', '\n');
+  const images = readFileSync('.github/workflows/images.yml', 'utf8');
+  for (const service of ['web', 'server']) {
+    const section = compose.split(`\n  ${service}:\n`)[1].split(/\n {2}\S/)[0];
+    const image = section.match(/^ {4}image: (.+)$/m)[1];
+    assert.ok(image.startsWith(`ghcr.io/mostafaali10/regency-${service}:` +
+      '${REGENCY_RELEASE_SHA:?'), image);
+  }
+  assert.ok(images.includes('org.opencontainers.image.revision=${{ github.sha }}'));
+  assert.match(workflow, /bash infra\/scripts\/test-deploy-pin-sha\.sh$/m);
+  assert.match(workflow, /bash infra\/scripts\/test-deploy-pin-sha\.sh --docker$/m);
+});

@@ -30,7 +30,7 @@ services:
   web:
     # Built by .github/workflows/images.yml and pulled here. Building this image on
     # the VM drove it to swap and took the site down with it.
-    image: ghcr.io/mostafaali10/regency-web:latest
+    image: ghcr.io/mostafaali10/regency-web:${REGENCY_RELEASE_SHA:?Set REGENCY_RELEASE_SHA to the full release commit}
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -47,7 +47,7 @@ services:
       start_period: 30s
 
   server:
-    image: ghcr.io/mostafaali10/regency-server:latest
+    image: ghcr.io/mostafaali10/regency-server:${REGENCY_RELEASE_SHA:?Set REGENCY_RELEASE_SHA to the full release commit}
     restart: unless-stopped
     env_file:
       - .env
