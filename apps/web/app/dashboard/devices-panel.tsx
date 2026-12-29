@@ -63,7 +63,13 @@ function AddDevicePanel() {
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch("/api/pair/codes", { method: "POST" });
+      // Fastify refuses a POST that carries no content type with a 415 before the handler ever
+      // runs, so the empty body has to say what it is.
+      const response = await fetch("/api/pair/codes", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
       if (!response.ok) {
         throw new Error(String(response.status));
       }
@@ -234,8 +240,7 @@ export function DevicesPanel() {
           <strong>No devices yet.</strong>
         </p>
         <p className="muted">
-          <a href="/download">Install the Windows agent</a> on the machine you want to control, press <strong>Add a device</strong> above, and type the code it gives you in the app
-          the pairing on that machine. Then approve it here with your passkey.
+          <a href="/download">Install the Windows agent</a> on the machine you want to control, press <strong>Add a device</strong> above, and type the code it gives you in the app. Then approve the machine here.
         </p>
         </div>
       </div>
