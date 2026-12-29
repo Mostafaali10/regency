@@ -9,7 +9,8 @@ import { isEd25519PublicKey } from '../../lib/ed25519.js';
 import type { GoogleOAuth } from '../../lib/google-oauth.js';
 import { formatPairCode, issuePairCode, issueShortPairCode, normalizePairCode, peekPairCode, takePairCode } from '../../lib/pairing-codes.js';
 import { createRateLimiter } from '../../lib/rate-limit.js';
-import { requireSession } from './auth.js';
+import { accountForRequest } from '../../lib/session-account.js';
+import type { Auth } from '../../lib/auth.js';
 
 /**
  * Pairing: the agent's in-app sign-in, and the device it creates.
@@ -33,6 +34,7 @@ const DEFAULT_DEVICE_SCOPES = ['fs.read'];
 export type PairingOptions = {
   config: Config;
   database: Database;
+  auth: Auth;
   googleOAuth?: GoogleOAuth;
 };
 
@@ -382,23 +384,15 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
         message: 'Too many pairing codes. Try again shortly.',
       });
     }
-    const session = await requireSession(database, request.headers.cookie);
-    if (!session) {
+    // The dashboard signs in through better-auth, so this route has to read the session the same
+    // way every other authenticated route does (D18). Reading the legacy `regency_session` cookie
+    // here is what made Add a device answer 401 to a person who was plainly signed in.
+    const account = await accountForRequest(options.auth, database, config, request.headers);
+    if (!account) {
       return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
     }
 
-    const rows = await database
-      .select({ email: accounts.email, status: accounts.status })
-      .from(accounts)
-      .where(and(eq(accounts.id, session.accountId), isNull(accounts.deletedAt)));
-    const account = rows[0];
-    if (!account || account.status !== 'active') {
-      return reply
-        .code(403)
-        .send({ code: 'E_ACCOUNT_INACTIVE', message: 'This account is not active.' });
-    }
-
-    const code = await issueShortPairCode({ accountId: session.accountId, email: account.email });
+    const code = await issueShortPairCode({ accountId: account.id, email: account.email });
     return reply.code(201).send({ code: formatPairCode(code), expires_in: 600 });
   });
 

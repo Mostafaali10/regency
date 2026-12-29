@@ -808,4 +808,19 @@ describe('P4 a code the dashboard hands out', () => {
     const response = await app.inject({ method: 'POST', url: '/api/pair/codes' });
     expect(response.statusCode).toBe(401);
   });
+
+  it('hands one out to a person signed in the way the dashboard signs in', async () => {
+    // The dashboard's session is better-auth's. A route that read the legacy cookie answered 401
+    // here, and the 401 case above passed while Add a device was broken in production.
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/pair/codes',
+      headers: { cookie: sessionCookie },
+    });
+    expect(response.statusCode, response.body).toBe(201);
+
+    const body = response.json() as { code: string; expires_in: number };
+    expect(body.code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    expect(body.expires_in).toBe(600);
+  });
 });

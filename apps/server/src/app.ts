@@ -204,6 +204,7 @@ export async function buildApp(
   await app.register(pairingRoutes, {
     config,
     database: dependencies.database,
+    auth,
     googleOAuth: dependencies.googleOAuth,
   });
   await registerMcpRoute(app, {
