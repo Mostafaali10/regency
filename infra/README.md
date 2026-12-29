@@ -50,9 +50,14 @@ remote fails the run instead of passing quietly.
 
 ## Deploying
 
-The VM does not build. `infra/deploy.sh` pulls the images that `.github/workflows/images.yml`
-builds on every push to `main`, swaps the stack, waits for `/api/health` through Caddy, and puts
-the previous images back if the new ones do not come up.
+On a push to `main`, CI calls `.github/workflows/images.yml` only after `required` passes.
+Pull requests run the checks without publishing. Images has no manual trigger.
+In the CI run for the commit, check both `publish-images` matrix jobs before deploying.
+Each checks out the tested SHA and tags its GHCR image with that SHA and `latest`.
+The two pushes are independent, so verify both tags if either job fails.
+
+The VM pulls `latest` for both services. `infra/deploy.sh` swaps the stack, waits for
+`/api/health` through Caddy, and puts the previous images back if the new ones do not come up.
 
 Building on the box is not an option: `docker compose up --build` of `web` on 887 MB of RAM ran
 the Next.js compiler out of memory, the box swapped, `sshd` stopped answering, and the site served

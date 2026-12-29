@@ -45,3 +45,28 @@ test('E04 a skipped job or step fails the release gate even when the other jobs 
     needs[job] = original;
   }
 });
+
+test('R00 only a main push passing required can publish images for the tested SHA', () => {
+  const images = readFileSync('.github/workflows/images.yml', 'utf8');
+  const triggers = images.split('\non:\n')[1].split(/\n\S/)[0].trim();
+  assert.equal(triggers, 'workflow_call:', 'Images must not run independently');
+
+  // E04 checks the aggregate itself. Pin its connection to the only publication job.
+  const publish = workflow.split('\n  publish-images:\n')[1]?.split(/\n {2}\S/)[0];
+  assert.ok(publish, 'CI must call Images');
+  assert.match(publish, /^ {4}needs: required$/m);
+  assert.ok(publish.split('\n').includes(
+    "    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'",
+  ));
+  assert.match(publish, /^ {4}uses: \.\/\.github\/workflows\/images\.yml$/m);
+  assert.equal(workflow.match(/images\.yml/g)?.length, 1);
+  assert.match(workflow, /^permissions:\n {2}contents: read$/m);
+  assert.match(publish, /^ {6}packages: write$/m);
+  assert.equal(workflow.match(/packages: write/g)?.length, 1);
+
+  assert.match(images, /actions\/checkout@v4\s+with:\s+ref: \$\{\{ github\.sha \}\}$/m);
+  assert.deepEqual([...images.matchAll(/- service: (\w+)/g)].map(m => m[1]), ['web', 'server']);
+  assert.match(images, /^ +push: true$/m);
+  assert.ok(images.includes('${{ steps.name.outputs.image }}:${{ github.sha }}'));
+  assert.ok(images.includes('${{ steps.name.outputs.image }}:latest'));
+});

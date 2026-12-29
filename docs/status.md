@@ -1,5 +1,14 @@
 # Component status
 
+## R00 — image publication gate
+
+`node --test tests/ci/audit.test.mjs` passed locally (3/3). E04 exercises
+the aggregate check with incomplete and failed jobs. R00 checks the workflow
+wiring from `required` to the reusable image build on a push to `main`,
+including checkout and tagging of the tested SHA. A pull request skips
+publication. Actual publication of both GHCR images still needs verification
+on a successful main push.
+
 ## R04b — database state checks (independent QA pending)
 
 Migration `0016_state_check_constraints` checks existing rows before adding
