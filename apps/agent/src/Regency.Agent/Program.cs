@@ -1,5 +1,9 @@
 using System.Diagnostics;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json.Serialization;
 using Regency.Agent.Core.Tools;
+using Regency.Agent.Core.Updates;
 using System.Runtime.Versioning;
 using Regency.Agent.Core.Channel;
 using Regency.Agent.Core.Identity;
@@ -25,6 +29,8 @@ internal sealed class TrayContext : ApplicationContext
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _statusItem = new("Not paired") { Enabled = false };
     private readonly ToolStripMenuItem _pairItem = new("Link this PC...");
+    private readonly ToolStripMenuItem _startItem = new("Start agent");
+    private readonly ToolStripMenuItem _stopItem = new("Stop agent");
     private readonly ActionJournal _journal;
     private readonly SynchronizationContext _ui;
     private AgentSettings _settings;
@@ -64,10 +70,19 @@ internal sealed class TrayContext : ApplicationContext
 
         _pairItem.Click += async (_, _) => await PairAsync().ConfigureAwait(true);
 
+        _startItem.Click += (_, _) => StartChannel();
+        _stopItem.Click += (_, _) => StopChannel();
+
         var menu = new ContextMenuStrip();
         menu.Items.Add(_statusItem);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Open dashboard", null, (_, _) => OpenDashboard());
         menu.Items.Add("Device manager...", null, (_, _) => ShowDeviceManager());
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(_startItem);
+        menu.Items.Add(_stopItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Update agent...", null, async (_, _) => await UpdateAgentAsync().ConfigureAwait(true));
         menu.Items.Add(_pairItem);
         menu.Items.Add("Open data folder", null, (_, _) => OpenDataFolder());
         menu.Items.Add("Quit", null, (_, _) => Quit());
@@ -190,6 +205,8 @@ internal sealed class TrayContext : ApplicationContext
         _channelCancellation?.Cancel();
         _channelCancellation?.Dispose();
         _channelCancellation = new CancellationTokenSource();
+        _startItem.Enabled = false;
+        _stopItem.Enabled = true;
 
         var endpoint = new Uri(new Uri(_settings.ServerBase), "/agent-ws");
 
@@ -306,6 +323,8 @@ internal sealed class TrayContext : ApplicationContext
                 // enabled "Link this PC" invites a second sign-in for no reason. The option comes
                 // back when the connection is down, which is when re-linking can actually help.
                 _pairItem.Enabled = !connected;
+                _startItem.Enabled = !ChannelRunning && !string.IsNullOrEmpty(_settings.DeviceId);
+                _stopItem.Enabled = ChannelRunning;
             },
             null);
 
@@ -340,18 +359,121 @@ internal sealed class TrayContext : ApplicationContext
         _settings.ServerBase,
         _settings.DeviceId ?? string.Empty,
         _settings.AccountEmail ?? string.Empty,
-        _channelCancellation is not null && !_channelCancellation.IsCancellationRequested,
+        ChannelRunning,
         _connected,
         _channelText);
+
+    private bool ChannelRunning =>
+        _channelCancellation is not null && !_channelCancellation.IsCancellationRequested;
 
     private void StopChannel()
     {
         _channelCancellation?.Cancel();
         _connected = false;
         _channelText = "stopped";
+        _startItem.Enabled = !string.IsNullOrEmpty(_settings.DeviceId);
+        _stopItem.Enabled = false;
         SetStatus("Agent stopped");
     }
 
+    /// <summary>
+    /// Check the signed manifest, and install what it points at when it is newer than this copy.
+    ///
+    /// The signature is the whole safety story: the key is compiled into this binary, so a server
+    /// that has been taken over can refuse to hand out an update but cannot write one. A download
+    /// that does not match the manifest's own hash is thrown away rather than run.
+    /// </summary>
+    private async Task UpdateAgentAsync()
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            using var response = await http
+                .GetAsync(new Uri(new Uri(_settings.ServerBase), "/api/agent/update"))
+                .ConfigureAwait(true);
+
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                // Nothing has been published to this server yet, which is a normal state.
+                Notify("No update has been published yet. Opening the download page.");
+                OpenDownloadPage();
+                return;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                Notify("Could not check for updates. Try again later.");
+                return;
+            }
+
+            var body = await response.Content.ReadFromJsonAsync<UpdateEnvelope>().ConfigureAwait(true);
+            if (body?.Manifest is null || body.Signature is null)
+            {
+                Notify("The server sent no update. Nothing was installed.");
+                return;
+            }
+
+            if (!ReleaseManifestVerifier.TryVerify(
+                    body.Manifest,
+                    body.Signature,
+                    ReleaseManifestVerifier.ReleasePublicKey,
+                    out var manifest)
+                || manifest is null)
+            {
+                Notify("That update is not signed by Regency. Nothing was installed.");
+                return;
+            }
+
+            if (!ReleaseManifestVerifier.IsNewer(manifest.Version, AgentVersion))
+            {
+                Notify($"This PC is on the latest version ({AgentVersion}).");
+                return;
+            }
+
+            Notify($"Downloading version {manifest.Version}...");
+            var bytes = await http.GetByteArrayAsync(manifest.Url).ConfigureAwait(true);
+            var digest = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            if (!string.Equals(digest, manifest.Sha256.ToLowerInvariant(), StringComparison.Ordinal))
+            {
+                Notify("The download did not match its manifest. Nothing was installed.");
+                return;
+            }
+
+            var installer = Path.Combine(Path.GetTempPath(), $"RegencyAgent-{manifest.Version}-setup.exe");
+            await File.WriteAllBytesAsync(installer, bytes).ConfigureAwait(true);
+
+            // The installer stops this process itself, so nothing here has to race it.
+            Process.Start(new ProcessStartInfo(installer)
+            {
+                UseShellExecute = true,
+                Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
+            });
+            Notify($"Installing {manifest.Version}. The agent will come back on its own.");
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or IOException or System.Text.Json.JsonException)
+        {
+            Notify("Could not check for updates. Try again later.");
+        }
+    }
+
+    private void OpenDownloadPage()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(new Uri(new Uri(_settings.ServerBase), "/download").AbsoluteUri)
+            {
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Notify("The download page could not be opened.");
+        }
+    }
+
+    private sealed record UpdateEnvelope(
+        [property: JsonPropertyName("manifest")] string? Manifest,
+        [property: JsonPropertyName("signature")] string? Signature);
     private void OpenDashboard()
     {
         try
