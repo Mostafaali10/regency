@@ -32,6 +32,9 @@ internal sealed class TrayContext : ApplicationContext
     private CancellationTokenSource? _channelCancellation;
     private Task? _channelTask;
     private bool _pairing;
+    private bool _connected;
+    private string _channelText = "not connected";
+    private DeviceManagerForm? _manager;
 
     private static Icon LoadAppIcon()
     {
@@ -64,6 +67,7 @@ internal sealed class TrayContext : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.Add(_statusItem);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Device manager...", null, (_, _) => ShowDeviceManager());
         menu.Items.Add(_pairItem);
         menu.Items.Add("Open data folder", null, (_, _) => OpenDataFolder());
         menu.Items.Add("Quit", null, (_, _) => Quit());
@@ -75,7 +79,7 @@ internal sealed class TrayContext : ApplicationContext
             Visible = true,
             ContextMenuStrip = menu,
         };
-        _tray.DoubleClick += async (_, _) => await PairAsync().ConfigureAwait(true);
+        _tray.DoubleClick += (_, _) => ShowDeviceManager();
 
         if (created)
         {
@@ -291,6 +295,8 @@ internal sealed class TrayContext : ApplicationContext
             _ =>
             {
                 var connected = state == ChannelState.Connected;
+                _connected = connected;
+                _channelText = text;
                 SetStatus(
                     connected && !string.IsNullOrEmpty(_settings.AccountEmail)
                         ? $"Connected - {_settings.AccountEmail}"
@@ -303,6 +309,61 @@ internal sealed class TrayContext : ApplicationContext
             },
             null);
 
+    /// <summary>
+    /// Open the status window. A machine that has never been linked gets the pairing window
+    /// instead, because a status window with nothing in it is a dead end.
+    /// </summary>
+    private void ShowDeviceManager()
+    {
+        if (string.IsNullOrEmpty(_settings.DeviceId))
+        {
+            _ = PairAsync();
+            return;
+        }
+
+        _manager ??= new DeviceManagerForm(Snapshot, StartChannel, StopChannel, OpenDashboard);
+        if (_manager.IsDisposed)
+        {
+            _manager = new DeviceManagerForm(Snapshot, StartChannel, StopChannel, OpenDashboard);
+        }
+
+        _manager.Show();
+        if (_manager.WindowState == FormWindowState.Minimized)
+        {
+            _manager.WindowState = FormWindowState.Normal;
+        }
+        _manager.Activate();
+    }
+
+    private DeviceManagerState Snapshot() => new(
+        AgentVersion,
+        _settings.ServerBase,
+        _settings.DeviceId ?? string.Empty,
+        _settings.AccountEmail ?? string.Empty,
+        _channelCancellation is not null && !_channelCancellation.IsCancellationRequested,
+        _connected,
+        _channelText);
+
+    private void StopChannel()
+    {
+        _channelCancellation?.Cancel();
+        _connected = false;
+        _channelText = "stopped";
+        SetStatus("Agent stopped");
+    }
+
+    private void OpenDashboard()
+    {
+        try
+        {
+            var url = new Uri(new Uri(_settings.ServerBase), "/dashboard");
+            Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or UriFormatException)
+        {
+            Notify("The dashboard could not be opened.");
+        }
+    }
     private void SetStatus(string text)
     {
         _statusItem.Text = text;
