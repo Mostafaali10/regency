@@ -41,7 +41,9 @@ export default function SignInPage() {
         // Absolute, on the browser's own origin. A relative path is resolved against the
         // auth server's baseURL, which is the API (:3001 in development), so the person landed
         // on a route that only the dashboard has and got a 404 after a successful sign-in.
-        body: JSON.stringify({ provider: 'google', callbackURL: `${window.location.origin}/dashboard` }),
+        // /welcome, not /dashboard: the landing decision lives there, and a sign-in that
+        // goes straight to the dashboard walks past the only place that decides who gets in.
+        body: JSON.stringify({ provider: 'google', callbackURL: `${window.location.origin}/welcome` }),
       });
       const body = (await answer.json()) as { url?: string; message?: string };
       if (!answer.ok || !body.url) {
