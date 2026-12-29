@@ -17,5 +17,8 @@ ENV NODE_ENV=production
 # the tests and the dev dependencies into an image that serves one site.
 COPY --from=build /repo/apps/web/.next/standalone ./
 COPY --from=build /repo/apps/web/.next/static ./apps/web/.next/static
+# Standalone output does not include public/, so every file in it 404s in production: the brand
+# logos, the icons, the manifest and the web fonts the pages name in their CSS.
+COPY --from=build /repo/apps/web/public ./apps/web/public
 EXPOSE 3000
 CMD ["node", "apps/web/server.js"]
