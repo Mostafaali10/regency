@@ -34,7 +34,7 @@ function Install() {
         <pre>{config}</pre><Copy label="Copy configuration" value={config} />
       </details>
       <details id="endpoint"><summary>What is the MCP endpoint?</summary>
-        <p>MCP lets a client discover tools and request actions. Add <code>{address}</code> to a client that supports remote MCP and OAuth. Availability depends on your plan and workspace settings.</p>
+        <p>MCP lets a client discover tools and request actions. Add <code>{address}</code> to a client that supports remote MCP and OAuth. For Gemini and Grok, check whether your app allows a custom remote MCP URL with OAuth. We haven’t verified these connections. Availability depends on your plan and workspace settings.</p>
       </details>
     </section>
   );
@@ -93,10 +93,14 @@ export function Tour() {
     <>
       <Session /><Install /><Remote /><Examples /><Setup /><Prompts />
       <section id="clients" className="chapter reveal">
-        <div className="chapter-head"><span className="eyebrow">Clients</span><h2>Works with your AI client</h2><p>Choose a setup guide for your client.</p></div>
+        <div className="chapter-head"><span className="eyebrow">Clients</span><h2>Connect your AI client</h2><p>Choose a setup guide or check what your client needs.</p></div>
         <div className="clients">{clients.map(name => <a className="tile" key={name} href={name.startsWith('Claude') ? '#claude' : name === 'Cursor' ? '#cursor' : '#chatgpt'}>
           <ClientIcon name={name} /><b>{name} ↗</b><small>Remote MCP</small>
-        </a>)}</div>
+        </a>)}
+          {['Gemini', 'Grok'].map(name => <a className="tile" key={name} href="#endpoint">
+            <ClientIcon name={name} /><b>{name} ↗</b><small>Not verified · Requirements</small>
+          </a>)}
+        </div>
       </section>
       <section className="chapter reveal" id="security">
         <div className="chapter-head"><span className="eyebrow">Security</span><h2>You set the limits</h2></div>

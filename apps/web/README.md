@@ -25,4 +25,6 @@ The homepage walkthrough uses local examples. The session cycles through four ta
 
 The phone preview has its own pause control. The five setup previews follow the highlighted step as you scroll or select it. Timings, approval states and device names are illustrative.
 
-The four locally served brand icons come from `@lobehub/icons-static-svg` 1.107.0 (MIT, see `public/brands/LICENSE.txt`).
+The six locally served brand icons come from `@lobehub/icons-static-svg` 1.107.0 (MIT, see `public/brands/LICENSE.txt`).
+
+The sign-in and invitation pages open the waitlist dialog directly. Gemini and Grok link to the remote MCP requirements while client compatibility remains unverified.

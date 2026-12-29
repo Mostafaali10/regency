@@ -354,3 +354,52 @@ main.dashboard .stop:hover { background: #ffc6c3; }
   .mast-actions .button { min-width: 0; padding-inline: 9px; }
   .burger { width: 34px; }
 }
+
+/* Account entry and private beta */
+main.access-page {
+  width:100%; max-width:none; min-height:100svh; display:grid; place-items:center;
+  padding:32px 16px; isolation:isolate; position:relative; overflow:hidden;
+  background:radial-gradient(ellipse 480px 360px at 50% 45%,#07312b,transparent),#000;
+}
+.access-page::before {
+  content:''; position:absolute; inset:0; z-index:-1;
+  background:radial-gradient(#50efcf40 1px,transparent 1px) center/24px 24px;
+  mask-image:radial-gradient(ellipse 530px 360px,#000,transparent);
+}
+.access-card {
+  width:min(100%,430px); padding:clamp(22px,5vw,36px);
+  background:radial-gradient(ellipse 70% 95px at 50% 0,#14342f75,transparent),#0c0c0c;
+  border:1px solid #343937; border-radius:24px; text-align:center; color:#fafafa;
+  box-shadow:inset 0 1px #ffffff0a,0 24px 72px #0009;
+}
+.access-card.modal {width:min(430px,calc(100% - 28px));max-height:calc(100dvh - 28px);overflow:auto;position:fixed}
+.access-brand {display:inline-flex;align-items:center;gap:9px;color:white;font-size:21px;font-weight:650;letter-spacing:-.04em}
+.access-brand:hover {text-decoration:none}
+.access-card :is(h1,h2) {margin:26px 0 10px;font-size:clamp(25px,5vw,32px);letter-spacing:-.045em}
+.access-card p:not([role=alert]) {color:#c6c6c6;font-size:16px;line-height:1.55;margin:10px auto 0}
+.access-card .field {text-align:left;margin:24px 0 14px;font-weight:550}
+.access-card input {min-width:0;font-size:16px;font-weight:400;border:1px solid #474747;border-radius:12px;background:#050505;padding:12px 14px}
+.access-card input::placeholder {color:#999}
+.access-card input:focus {outline:0;border-color:var(--teal);box-shadow:0 0 0 3px #2dd4bf26}
+.access-card .button {width:100%;min-height:48px;border-radius:12px;font-size:16px}
+.access-card .button:disabled {opacity:1;background:#204c46;color:#c2e5e0}
+.access-card button.google-signin {margin-top:26px;background:#fafafa;color:#151515}
+.access-card button.google-signin:hover {background:#d9fff9}
+.google-signin .client-icon {width:22px;height:22px;background:transparent center/contain no-repeat}
+.access-card .field ~ p.muted {font-size:13px;color:#aaa}
+.access-card .access-links,.access-card p.access-links {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;
+  border-top:1px solid #2e2e2e;padding-top:20px;margin:24px 0 0;font-size:14px;font-weight:500;
+}
+.access-card .access-links > a:first-child,.access-card .access-link {color:#ddd}
+.access-card button.access-link,.access-card button.close {background:transparent;padding:0;min-height:0;border:none;font:inherit}
+.access-card button.access-link:hover {color:var(--teal);text-decoration:underline}
+.access-card button.close {position:absolute;top:14px;right:14px;display:grid;place-items:center;width:34px;height:34px;color:#eee;border-radius:50%;font-size:22px;line-height:1}
+.access-card button.close:hover {background:#292929}
+@media(prefers-reduced-motion:no-preference) {
+  .access-page > .access-card,.modal.access-card[open] {animation:arrive .45s var(--ease) both}
+  .access-card input {transition:border-color .2s,box-shadow .2s}
+}
+@media(max-width:400px) {
+  .access-card .access-links,.access-card p.access-links {justify-content:center;gap:12px 24px}
+}

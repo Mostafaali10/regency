@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { SealMark } from '../mark';
+import { AccessBrand } from '../access-brand';
+import { WaitlistCta } from '../waitlist-modal';
 import { isInviteCode } from '../invite-code';
 
 /**
@@ -28,37 +29,33 @@ export default function JoinPage() {
   }
 
   return (
-    <main className="doc auth">
-      <div className="doc-mark">
-        <SealMark id="join" size={30} />
+    <main className="access-page">
+      <div className="access-card">
+        <AccessBrand id="join" />
+        <h1>Use your invitation</h1>
+        <p className="muted">Enter the code from your invitation, then sign in with Google.</p>
+
+        <form onSubmit={submit}>
+          <label className="field">
+            Invitation code
+            <input
+              value={code}
+              onChange={event => setCode(event.target.value)}
+              autoComplete="one-time-code"
+              spellCheck={false}
+              placeholder="Enter your code"
+            />
+          </label>
+          <button className="button" type="submit" disabled={code.trim().length === 0}>
+            Continue
+          </button>
+        </form>
+
+        {error ? <p role="alert">{error}</p> : null}
+
+        <div className="access-links"><WaitlistCta className="access-link" />
+          <a href="/signin">Sign in</a></div>
       </div>
-      <h1>I have an invitation</h1>
-      <p className="muted">Type the code you were given. The link in your invitation does the same thing.</p>
-
-      <form onSubmit={submit}>
-        <label className="field">
-          Invitation code
-          <input
-            value={code}
-            onChange={event => setCode(event.target.value)}
-            autoComplete="one-time-code"
-            spellCheck={false}
-            placeholder="abc12def34"
-          />
-        </label>
-        <button className="button" type="submit" disabled={code.trim().length === 0}>
-          Continue
-        </button>
-      </form>
-
-      {error ? <p role="alert">{error}</p> : null}
-
-      <p className="muted">
-        No invitation? <a href="/">Join the waitlist</a>.
-      </p>
-      <p>
-        <a href="/signin">Already a member? Sign in</a>
-      </p>
     </main>
   );
 }

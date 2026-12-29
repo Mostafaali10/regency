@@ -57,7 +57,7 @@ export function Session() {
         <h2>From chat to your computer</h2>
         <p>Follow a simulated request. Nothing runs on your PC in this demo.</p>
       </div>
-      <div className="screens" key={index}>
+      <div className="screens" data-active={sent && !done} key={index}>
         <article className="window" data-lit={!approved}>
           <header><b><ClientIcon name={item.client} />{item.client}</b><small>Example session</small></header>
           <div className="inside">
@@ -82,6 +82,7 @@ export function Session() {
               <span className={tick >= 84 ? 'tap' : ''}>Approve once</span>
             </div>}
             {approved && <code><em>{item.command.split(' ')[0]!.slice(0, tick - 94)}</em>{item.command.slice(item.command.indexOf(' '), tick - 94)}{done ? '' : '▏'}</code>}
+            {tick >= 125 && <div className="command-output"><code>{['12 matches · *.pdf','Store.Tests · net8.0','api.log · timeout','old-build.zip · 48 MB'][index]}</code></div>}
             {done && <p>✓ {item.result}</p>}
           </div>
           <div className="stats">
@@ -154,6 +155,7 @@ export function Setup() {
               </div>,
               <div className="mock" key="pair">
                 <strong>Studio PC <span className="connected">● Online</span></strong>
+                <strong>Home PC <span className="pairing"><i className="spinner" /> Linking</span></strong>
                 <small>Link this PC → Approve in dashboard</small>
               </div>,
               <div className="mock" key="url">
@@ -221,7 +223,7 @@ export function Phone() {
   const key = message[tick - 1]?.toUpperCase();
   return (
     <figure ref={root} className="remote-art" aria-label="Simulated mobile conversation" data-running={running}>
-      <div className="phone" data-sent={sent}>
+      <div className="phone" data-sent={sent} data-typing={tick > 4 && tick < 30}>
         <small className="statusbar">9:41 <i /> <span>▂▅▇ 5G ▰</span></small>
         <b><ClientIcon name="Claude" />Project files</b>
         {sent && <p className="bubble">{message}</p>}
@@ -233,7 +235,10 @@ export function Phone() {
         <div className="keys" aria-hidden="true">{['QWERTYUIOP','ASDFGHJKL','ZXCVBNM',' '].map(row =>
           <div key={row}>{row.split('').map(c => <span key={c} data-hit={c === key}>{c === ' ' ? 'space' : c}</span>)}</div>)}</div>
       </div>
-      {['Studio PC','Home PC','Laptop'].map(label => <div className="device-tag" key={label}>{label}<small>● Online</small></div>)}
+      {['Studio PC','Home PC','Laptop'].map(label => <div className="device-tag" key={label}>
+        <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+          <rect x="3" y="4" width="18" height="13" rx="2" /><path d={label === 'Laptop' ? 'M1 20h22' : 'M12 17v4M7 21h10'} />
+        </svg>{label}<small>● Online</small></div>)}
       <svg aria-hidden="true" viewBox="0 0 500 500" preserveAspectRatio="none">
         <path d="M55 70V150Q55 170 75 170H200 M450 230V310Q450 330 430 330H300 M55 395V350Q55 330 75 330H190" />
       </svg>

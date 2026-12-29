@@ -263,7 +263,7 @@
 .services svg {overflow:hidden}
 @keyframes wire {to {stroke-dashoffset:-30}}
 @keyframes spin {to {transform:rotate(360deg)}}
-@keyframes transmit {from {box-shadow:0 0 0 0 #2dd4bf70}to {box-shadow:0 0 0 20px #2dd4bf00}}
+@keyframes relay-pulse {from {box-shadow:0 0 0 0 #2dd4bf70}to {box-shadow:0 0 0 20px #2dd4bf00}}
 @keyframes progress-in {from {transform:scaleX(0)}}
 @keyframes reorder {from,55% {transform:translateY(calc((100% + 6px) * var(--offset,1)))}}
 @keyframes fail {from,80% {opacity:1}to {opacity:0}}
@@ -273,7 +273,7 @@
   .stage[data-paused=false]:hover > svg {transform:perspective(850px) rotateX(var(--pitch,0deg)) rotateY(var(--tilt,0deg));filter:drop-shadow(0 0 14px #2dd4bf22)}
   .spinner {animation:spin .75s linear infinite}
   .screens {animation:enter-card .4s both}
-  .relay[data-transfer=true] {animation:transmit 1.2s ease-out infinite}
+  .relay[data-transfer=true] {animation:relay-pulse 1.2s ease-out infinite}
   .download-track {animation:progress-in 1.8s var(--ease) both}
   .mock strong,.mock code {animation:enter-card .55s .2s both}
   .mock .connected,.mock .bubble + strong {animation:enter-card .5s 1s both}
@@ -327,4 +327,45 @@
   .phone .composer {font-size:12px}
   .keys span {width:16px}
   .scene-tabs .topic {display:none}
+}
+.screens::before {content:'';position:absolute;inset:0 -2%;background:radial-gradient(ellipse 22% 66% at 47% 68%,#2dd4bf35,transparent);opacity:.45;pointer-events:none}
+.screens[data-active=true]::before {opacity:1}
+.screens .window {position:relative}
+.terminal .command-output code {color:#bcbcbc;font-size:14px}
+.device-tag {display:grid;grid-template-columns:auto auto;align-items:center;gap:0 9px;z-index:1}
+.device-tag svg {grid-row:span 2;color:var(--teal)}
+.pairing {color:#ffd18e}
+.mock .pairing .spinner {border-top-color:currentColor}
+.clients {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.clients .tile {display:grid;grid-template-columns:auto 1fr;align-items:center;gap:2px 16px;padding:22px}
+.clients .client-icon {grid-row:span 2}
+.clients b,.clients small {margin:0}
+.clients a:nth-child(n+5) small {color:#e5cc9c}
+@media(prefers-reduced-motion:no-preference) {
+  .screens::before {transition:opacity .6s}
+  .command-output,.mock strong:nth-child(2) {animation:enter-card .5s both}
+  .mock strong:nth-child(2) {animation-delay:.55s}
+  .mock .spinner {animation-iteration-count:4}
+  #remote:not(.waiting) .benefits li {animation:enter-card .6s .18s both}
+  #remote:not(.waiting) li:nth-child(2) {animation-delay:.3s}
+  #remote:not(.waiting) li:nth-child(3) {animation-delay:.42s}
+  #remote:not(.waiting) li:nth-child(4) {animation-delay:.54s}
+}
+@media(min-width:1101px) and (prefers-reduced-motion:no-preference) {
+  .phone {transition:transform .85s var(--ease)}
+  .phone[data-typing=true] {transform:scale(1.13) translateY(-4px)}
+}
+@media(max-width:1000px) {.clients {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px) {
+  .clients .tile {display:block;padding:14px}
+  .clients b {margin:12px 0 4px}
+  .device-tag svg {width:15px}
+  .screens::before {inset:0}
+}
+@media(min-width:1101px) {
+  .device-tag:nth-child(4) {left:-3%}
+}
+@media(min-width:1101px) and (max-width:1210px) {
+  .device-tag {padding:8px;font-size:12px;column-gap:5px}
+  .device-tag svg {width:16px}
 }

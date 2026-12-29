@@ -1,6 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import NotFound from './not-found';
+import SignIn from './signin/page';
+import Join from './join/page';
+import { WaitlistModal } from './waitlist-modal';
 import Home from './page';
 import Dashboard from './dashboard/page';
 
@@ -78,4 +81,24 @@ it('separates installation from linking in the five setup steps', () => {
   expect(setup).toContain('Link your Windows PC');
   expect(setup).toContain('01 / 05');
   expect(setup).toContain('google-color.svg');
+});
+
+it('connects both account screens and the waitlist without losing Google sign-in', () => {
+  const sign = renderToStaticMarkup(<SignIn />);
+  const join = renderToStaticMarkup(<Join />);
+  const modal = renderToStaticMarkup(<WaitlistModal open onClose={() => {}} />);
+  expect(sign).toContain('google-color.svg');
+  expect(sign).toContain('href="/join"');
+  expect(join).toContain('aria-haspopup="dialog"');
+  for (const screen of [sign, join, modal]) {
+    expect(screen).toContain('access-card');
+    expect(screen).toContain('Regency');
+  }
+  expect(modal).toContain('type="email"');
+  expect(modal).toContain('href="/signin"');
+});
+
+it('shows Gemini and Grok with their own logos and explicit compatibility limits', () => {
+  const clients = renderToStaticMarkup(<Home />).split('id="clients"')[1]!.split('</section>')[0]!;
+  for (const label of ['Gemini','Grok','gemini-color.svg','grok.svg','Not verified']) expect(clients).toContain(label);
 });

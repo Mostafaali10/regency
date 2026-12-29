@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from 'react';
 
-import { SealMark } from '../mark';
+import { AccessBrand } from '../access-brand';
+import { WaitlistCta } from '../waitlist-modal';
+import { ClientIcon } from '../icons';
 
 /**
  * Sign-in, the way D18 does it: better-auth starts the Google flow and answers with the URL the
@@ -53,23 +55,22 @@ export default function SignInPage() {
   }
 
   return (
-    <main className="doc auth">
-      <div className="doc-mark">
-        <SealMark id="signin" size={30} />
+    <main className="access-page">
+      <div className="access-card">
+        <AccessBrand id="signin" />
+        <h1>Sign in to Regency</h1>
+        <p className="muted">Use your Google account to manage your Windows devices.</p>
+        {fresh ? <p className="muted">Sign in again to confirm this change.</p> : null}
+
+        <button className="button google-signin" type="button" onClick={continueWithGoogle} disabled={busy}>
+          <ClientIcon name="Google" />{busy ? 'Opening Google...' : 'Continue with Google'}
+        </button>
+
+        {error ? <p role="alert">{error}</p> : null}
+
+        <div className="access-links"><a href="/join">I have an invitation</a>
+          <WaitlistCta className="access-link" /></div>
       </div>
-      <h1>Sign in</h1>
-      <p className="muted">Regency uses your Google account to identify you. No password to keep.</p>
-      {fresh ? <p className="muted">Sign in again to confirm this change.</p> : null}
-
-      <button className="button" type="button" onClick={continueWithGoogle} disabled={busy}>
-        {busy ? 'Opening Google...' : 'Continue with Google'}
-      </button>
-
-      {error ? <p role="alert">{error}</p> : null}
-
-      <p>
-        <a href="/">Back</a>
-      </p>
     </main>
   );
 }

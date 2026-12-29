@@ -1,5 +1,6 @@
 'use client';
 
+import { AccessBrand } from './access-brand';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 
 /**
@@ -52,20 +53,20 @@ export function WaitlistModal({ open, onClose }: { open: boolean; onClose: () =>
   }
 
   return (
-    <dialog ref={dialog} className="modal" aria-labelledby={title} onCancel={onClose}>
+    <dialog ref={dialog} className="modal access-card" aria-labelledby={title} onCancel={onClose}>
       <button type="button" aria-label="Close" className="close" onClick={onClose}>×</button>
+      <AccessBrand id={title + '-brand'} />
       <div>
         {position === null ? (
           <form onSubmit={submit}>
             <h2 id={title}>Join the waitlist</h2>
             <p className="muted">
-              Regency is an private beta. Leave your address and we will write to you when a
-              place opens.
+              We’ll email you when a spot opens in the private beta.
             </p>
             <label className="field">
               Email
               <input
-                type="email"
+                type="email" placeholder="you@example.com"
                 value={email}
                 onChange={event => setEmail(event.target.value)}
                 autoComplete="email"
@@ -77,9 +78,9 @@ export function WaitlistModal({ open, onClose }: { open: boolean; onClose: () =>
             </button>
             <p className="muted">We use your email only to send an invitation.</p>
             {error ? <p role="alert">{error}</p> : null}
-            <p className="modal-links">
+            <p className="access-links">
               <a href="/join">I have an invitation</a>
-              <a href="/signin">Already a member? Sign in</a>
+              <a href="/signin">Sign in</a>
             </p>
           </form>
         ) : (
@@ -112,8 +113,8 @@ export function WaitlistCta({ label = 'Join the waitlist', className = 'button c
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className={className} type="button" onClick={() => setOpen(true)}>
-        {label}<span aria-hidden="true">→</span>
+      <button className={className} aria-haspopup="dialog" type="button" onClick={() => setOpen(true)}>
+        {label}{className !== 'access-link' && <span aria-hidden="true">→</span>}
       </button>
       <WaitlistModal open={open} onClose={() => setOpen(false)} />
     </>
