@@ -210,6 +210,7 @@ jobs:
           # here because a script nobody runs is a script nobody can trust.
           bash infra/scripts/test-r1.sh
           bash infra/scripts/test-deploy-pin-sha.sh
+          bash infra/scripts/test-deploy-migrations.sh
 
       - name: Build the server image
         id: server
@@ -230,6 +231,20 @@ jobs:
       - name: Verify pinned images and rollback with Docker
         id: pinned
         run: bash infra/scripts/test-deploy-pin-sha.sh --docker
+
+      - name: Check out the previous server for migration compatibility
+        id: previous
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.before }}
+          path: previous-release
+          persist-credentials: false
+
+      - name: Rehearse migrations with the runtime image and previous server
+        id: migrations
+        run: |
+          docker build -f previous-release/apps/server/Dockerfile -t regency-server:previous previous-release
+          bash infra/scripts/test-migration-image.sh
 
       - name: The web image is the standalone build and it serves the landing page
         id: weblayout

@@ -65,6 +65,10 @@ if [[ -n $web || -n $server ]]; then
   docker tag "$prev_server" regency-rollback-server:previous
 fi
 
+echo "migrating $REGENCY_RELEASE_SHA"
+# Run from the verified server image before touching either running service.
+docker compose run --rm --no-deps --pull never -T server node dist/migrate.js
+
 echo "starting"
 if docker compose up -d --no-build --pull never --remove-orphans && wait_healthy; then
   echo "healthy"

@@ -1,5 +1,21 @@
 # Component status
 
+## R02 — release migrations
+
+Local PostgreSQL 16.16 rehearsal passed 6/6 with `REGENCY_SCHEMA_SNAPSHOT`
+set and `pnpm --filter @regency/server exec vitest run test/release-migrations.test.ts --reporter=verbose`.
+A applied 0000–0014 once. B applied 0014 to a synthetic 0013 database,
+preserved existing records and verified invite backfill. An injected SQL
+failure left the prior history and schema intact. C restored schema and the
+original journal only. All 15 hashes and timestamps matched the release.
+The 29 public table names matched the counts file. The normalized schema
+matched A and a separate Drizzle Kit reference. Both runs on C applied zero.
+This describes the supplied snapshot, not a live query or a production deployment.
+
+`bash infra/scripts/test-deploy-migrations.sh` passed the local order and failure
+checks. See the infra job on PR #21 for the runtime image and prior-server
+check. Missing revocation history remains a separate R27 recovery risk.
+
 ## R01 — release pin and first transition
 
 Local Windows checks passed with Git Bash and stubbed Docker commands.

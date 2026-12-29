@@ -84,3 +84,13 @@ test('R01 web and server use the same required release tag and CI checks the rev
   assert.match(workflow, /bash infra\/scripts\/test-deploy-pin-sha\.sh$/m);
   assert.match(workflow, /bash infra\/scripts\/test-deploy-pin-sha\.sh --docker$/m);
 });
+
+test('R02 runs deployment and runtime migration checks, including the production image', () => {
+  assert.ok(workflow.includes('bash infra/scripts/test-deploy-migrations.sh'));
+  assert.ok(workflow.includes('bash infra/scripts/test-migration-image.sh'));
+  const deploy = readFileSync('infra/deploy.sh', 'utf8');
+  assert.ok(deploy.includes('docker compose run --rm --no-deps --pull never -T server node dist/migrate.js'));
+  assert.doesNotMatch(deploy, /drizzle-kit|pnpm|db:migrate/);
+  const dockerfile = readFileSync('apps/server/Dockerfile', 'utf8');
+  assert.ok(dockerfile.includes('COPY apps/server/src/db/migrations ./dist/db/migrations'));
+});

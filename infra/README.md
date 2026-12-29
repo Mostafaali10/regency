@@ -76,6 +76,8 @@ with `unauthorized`. (The alternative is `docker login ghcr.io` on the VM with a
 1. Use the checkout for the successful main run. Run only one upgrade at a time.
    Keep both current containers running. On a new host without either service, pre-pull
    Caddy and PostgreSQL with `docker compose pull caddy postgres` after exporting the SHA.
+   Before the first deployment start only the database with
+   `docker compose up -d --wait --no-build --pull never postgres`.
 2. From the checkout root, export the exact commit and run the script with Bash.
    The export is required even if Compose has a default in the local `.env`.
 
@@ -89,7 +91,8 @@ with `unauthorized`. (The alternative is `docker login ghcr.io` on the VM with a
    `regency-rollback-web:previous` and `regency-rollback-server:previous`.
    Keep the printed IDs with the release record. Neither a moved `latest` nor a
    re-pull selects the rollback images. A partial running pair blocks the upgrade.
-4. The script starts with builds and pulls disabled and checks `/api/health` through
+4. After capturing the running IDs, the script runs the migration step below. Only
+   on success does it switch with builds and pulls disabled and check `/api/health` through
    Caddy. A failed switch returns a nonzero exit even after successful rollback.
    On a first installation there is no prior pair to restore.
 5. After success, set `REGENCY_RELEASE_SHA` in the VM's local `.env` to the working SHA
@@ -97,3 +100,49 @@ with `unauthorized`. (The alternative is `docker login ghcr.io` on the VM with a
    override and keep the previous setting. During the first transition, supply the
    SHA in the environment for Compose stop/start until a working pin is saved.
    Do not run a bare `compose up` to recover the old latest-based installation.
+
+### Release migrations
+
+The verified Server SHA supplies the one-shot process and its SQL files. The
+deployment script runs this command before the switch, once per deployment.
+
+```bash
+docker compose run --rm --no-deps --pull never -T server node dist/migrate.js
+```
+
+PostgreSQL must already be available. The entry point reads the journal and SQL
+from `/app/dist/db/migrations` relative to its own module. No migration directory
+is mounted. The VM needs neither pnpm nor drizzle-kit. Server startup does not
+run migrations. A session lock excludes concurrent migration runners.
+
+Drizzle applies only the pending suffix. The runner first verifies each recorded
+hash and timestamp against the release and rejects a missing revocation table
+when 0011 is recorded. A current database prints `Applied 0 migrations`.
+On failure the script stops before switching. Check database availability, the
+release tag, the image contents and the history on an isolated copy. Stop on
+unexplained drift. Never edit the journal, force a replay or rerun old SQL by
+hand. Container rollback does not undo schema changes. Only ship changes
+compatible with the previous server.
+
+### Rehearsal on a local PostgreSQL 16 instance
+
+Run `pnpm --filter @regency/server exec vitest run test/release-migrations.test.ts`
+with a local test role allowed to create disposable databases. A applies the
+release to an empty database. B preserves synthetic accounts, devices, grants,
+sessions, activity and revocations across the upgrade from 0013.
+
+For the 0014 reference snapshot, set `REGENCY_SCHEMA_SNAPSHOT` to an external
+trusted directory with the three files below. Put PostgreSQL 16 client tools on
+PATH. Keep the files outside the repository, Docker context and hosted CI.
+
+- `schema.sql` contains schema-only SQL without ownership or privileges.
+- `journal.tsv` contains the original headerless `id|hash|created_at` export ordered by ID.
+- `rowcounts.tsv` contains headerless `public_table_name|count` rows.
+
+C imports the unmodified journal via COPY into a new scratch database. It
+checks the public table inventory and compares normalized schema-only dumps
+with A and a separate Drizzle Kit reference database. Counts describe the
+source only. No source application rows are restored or synthesized from counts.
+Without the snapshot, C does not run. The hosted Docker rehearsal uses a
+disposable database and the PR base (previous commit on main) as its compatibility
+reference. No live GHCR pulls of application images are needed.

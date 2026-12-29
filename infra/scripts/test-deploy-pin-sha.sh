@@ -57,6 +57,8 @@ YAML
   docker() {
     case "$*" in
       pull\ *|image\ prune*) return 0 ;;
+      # R02 exercises the actual one-shot command with PostgreSQL in its own fixture.
+      'compose run --rm --no-deps --pull never -T server node dist/migrate.js') return 0 ;;
       'compose up '*)
         command docker "$@" || return 1
         for service in web server; do
@@ -106,6 +108,7 @@ docker() {
       echo "$registry-web:$REGENCY_RELEASE_SHA"
       echo "$registry-server:${override:-$REGENCY_RELEASE_SHA}" ;;
     'tag '*|'image prune '*) : ;;
+    'compose run --rm --no-deps --pull never -T server node dist/migrate.js') : ;;
     'compose up '*) echo "switch $REGENCY_RELEASE_SHA" >> "$trace" ;;
     'compose -f docker-compose.yml -f - up '*)
       cat >> "$trace"
