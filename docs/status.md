@@ -1,6 +1,35 @@
 # Component status
 
-## R04a — receipt ownership (independent QA pending)
+## R04b — database state checks (independent QA pending)
+
+Migration `0016_state_check_constraints` checks existing rows before adding
+eight PostgreSQL constraints. An unrecognized state aborts the migration with
+SQLSTATE `23514` and the affected field name. Investigate the source of the
+value before retrying. The migration never rewrites existing data.
+
+| Field | Accepted text | NULL allowed |
+| --- | --- | --- |
+| `accounts.status` | active, suspended | No |
+| `accounts.admission` | admitted, waiting | No |
+| `waitlist_entries.status` | waiting, admitted | No |
+| `devices.status` | pending, active, revoked | No |
+| `pairing_requests.status` | pending, confirmed | No |
+| `tool_calls.decision` | requested, not_required, approved, denied | Yes |
+| `tool_calls.outcome` | running, ok, failed, unknown | Yes |
+| `approvals.decision` | approved, denied, expired, auto | Yes |
+
+On isolated PostgreSQL 16.16, `pnpm --filter @regency/server exec vitest run test/state-check-constraints.test.ts`
+went from 11 failures and 36 passes on `7bba1fd` to 47/47. The tests cover
+all 23 values, typos, nullability, transitions, upgrades from 0015, unchanged
+rows and journal on failure, fresh installs and repeat runs. The local
+server suite passed 243 tests with five Redis tests skipped. The separate
+isolation run passed 8/8. Production data was not accessed.
+
+## R04a — receipt ownership
+
+The owner confirmed independent QA at `5772f43` with 12/12 passing and no
+weakened tests or changes to previous journal entries. [PR #22](https://github.com/Mostafaali10/regency/pull/22)
+merged at `7bba1fd`.
 
 Migration `0015_receipt_account_fk` checks for unmatched account IDs before
 adding the foreign key from `mutation_receipts.account_id` to `accounts.id`.
