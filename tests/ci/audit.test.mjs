@@ -45,3 +45,79 @@ test('E04 a skipped job or step fails the release gate even when the other jobs 
     needs[job] = original;
   }
 });
+
+test('R00 only a main push passing required can publish images for the tested SHA', () => {
+  const images = readFileSync('.github/workflows/images.yml', 'utf8');
+  const triggers = images.split('\non:\n')[1].split(/\n\S/)[0].trim();
+  assert.equal(triggers, 'workflow_call:', 'Images must not run independently');
+
+  // E04 checks the aggregate itself. Pin its connection to the only publication job.
+  const publish = workflow.split('\n  publish-images:\n')[1]?.split(/\n {2}\S/)[0];
+  assert.ok(publish, 'CI must call Images');
+  assert.match(publish, /^ {4}needs: required$/m);
+  assert.ok(publish.split('\n').includes(
+    "    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'",
+  ));
+  assert.match(publish, /^ {4}uses: \.\/\.github\/workflows\/images\.yml$/m);
+  assert.equal(workflow.match(/images\.yml/g)?.length, 1);
+  assert.match(workflow, /^permissions:\n {2}contents: read$/m);
+  assert.match(publish, /^ {6}packages: write$/m);
+  assert.equal(workflow.match(/packages: write/g)?.length, 1);
+
+  assert.match(images, /actions\/checkout@v4\s+with:\s+ref: \$\{\{ github\.sha \}\}$/m);
+  assert.deepEqual([...images.matchAll(/- service: (\w+)/g)].map(m => m[1]), ['web', 'server']);
+  assert.match(images, /^ +push: true$/m);
+  assert.ok(images.includes('${{ steps.name.outputs.image }}:${{ github.sha }}'));
+  assert.ok(images.includes('${{ steps.name.outputs.image }}:latest'));
+});
+
+test('R01 web and server use the same required release tag and CI checks the revision', () => {
+  const compose = readFileSync('docker-compose.yml', 'utf8').replaceAll('\r\n', '\n');
+  const images = readFileSync('.github/workflows/images.yml', 'utf8');
+  for (const service of ['web', 'server']) {
+    const section = compose.split(`\n  ${service}:\n`)[1].split(/\n {2}\S/)[0];
+    const image = section.match(/^ {4}image: (.+)$/m)[1];
+    assert.ok(image.startsWith(`ghcr.io/mostafaali10/regency-${service}:` +
+      '${REGENCY_RELEASE_SHA:?'), image);
+  }
+  assert.ok(images.includes('org.opencontainers.image.revision=${{ github.sha }}'));
+  assert.match(workflow, /bash infra\/scripts\/test-deploy-pin-sha\.sh$/m);
+  assert.match(workflow, /bash infra\/scripts\/test-deploy-pin-sha\.sh --docker$/m);
+});
+
+test('R02 runs deployment and runtime migration checks, including the production image', () => {
+  assert.ok(workflow.includes('bash infra/scripts/test-deploy-migrations.sh'));
+  assert.ok(workflow.includes('bash infra/scripts/test-migration-image.sh'));
+  const deploy = readFileSync('infra/deploy.sh', 'utf8');
+  assert.ok(deploy.includes('docker compose run --rm --no-deps --pull never -T server node dist/migrate.js'));
+  assert.doesNotMatch(deploy, /drizzle-kit|pnpm|db:migrate/);
+  const dockerfile = readFileSync('apps/server/Dockerfile', 'utf8');
+  assert.ok(dockerfile.includes('COPY apps/server/src/db/migrations ./dist/db/migrations'));
+});
+
+test('R03 CI exercises health failures and real recovery through Caddy', () => {
+  assert.ok(workflow.includes('bash infra/scripts/test-deploy-health.sh'));
+  assert.ok(workflow.includes('bash infra/scripts/test-deploy-recovery.sh'));
+});
+
+test('R04 both builds receive the tested commit and check their HTTP revision', () => {
+  const images = readFileSync('.github/workflows/images.yml', 'utf8');
+  assert.ok(images.includes('build-args: REGENCY_BUILD_SHA=${{ github.sha }}'));
+  for (const service of ['server', 'web']) {
+    const build = workflow.split('\n').find(line => line.includes(`-t regency-${service}:ci`));
+    assert.ok(build?.includes('--build-arg "REGENCY_BUILD_SHA=$GITHUB_SHA"'));
+    assert.ok(workflow.includes(`bash infra/scripts/test-build-info.sh ${service}`));
+  }
+});
+
+test('R04 the landing page exposes only a valid commit or unknown', () => {
+  const valid = 'a'.repeat(40);
+  for (const input of [valid, '', 'short', 'private-config-value', 'z'.repeat(40), 'b'.repeat(40) + '\n']) {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e',
+      "import config from './apps/web/next.config.mjs'; console.log(JSON.stringify(await config.headers()))",
+    ], { env: { ...process.env, REGENCY_BUILD_SHA: input }, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const page = JSON.parse(result.stdout).find(rule => rule.source === '/');
+    assert.deepEqual(page.headers, [{ key: 'X-Regency-Revision', value: input === valid ? valid : 'unknown' }]);
+  }
+});

@@ -20,5 +20,8 @@ FROM node:24-alpine AS run
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /out ./
+COPY apps/server/src/db/migrations ./dist/db/migrations
+ARG REGENCY_BUILD_SHA
+RUN printf '%s' "$REGENCY_BUILD_SHA" > dist/build-revision
 EXPOSE 3001
 CMD ["node", "dist/index.js"]

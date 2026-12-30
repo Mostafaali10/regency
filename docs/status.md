@@ -44,6 +44,90 @@ rows and journal on failure, fresh installs and repeat runs. The local
 server suite passed 243 tests with five Redis tests skipped. The separate
 isolation run passed 8/8. Production data was not accessed.
 
+## R04 — build identification (independent QA pending)
+
+Independent QA at `c31aede` saw two static failures on the base and two
+passes on the branch. [CI](https://github.com/Mostafaali10/regency/actions/runs/52724667872)
+verified all three HTTP paths. The isolated health runs collected no tests
+because the builds of `@regency/protocol` and `@regency/mcp-tools` were missing.
+Build the workspace in each isolated checkout and repeat the health comparison.
+
+Local `node --test tests/ci/audit.test.mjs` passed 8/8, including the
+landing header and CI build arguments. Server `test/health.test.ts` passed
+5/5, including the unstamped fallback and existing 200/503 JSON contracts.
+The hosted Web and Server smoke tests compare the HTTP revision with the
+checkout and image label while passing a different runtime value. See the
+PR run for the actual image results. Production has not been probed.
+
+## R03 — health and rollback
+
+Independent QA passed at `144fd44`. The base reported
+`R03-02 FAIL db expected 1 got 0`. The branch passed 18/18 with exit 0.
+[CI](https://github.com/Mostafaali10/regency/actions/runs/52723649679)
+passed node, dotnet, infra and required, including recovery through Caddy
+with the original images and data. Image publication was skipped.
+
+Local Git Bash checks passed all 18 cases in `infra/scripts/test-deploy-health.sh`.
+They cover both services, consecutive readiness, timeouts, captured image IDs,
+failed starts, verified rollback and unrecoverable failures. The deployment
+pin, migration order and R1 regression scripts passed. Node CI audit passed
+6/6. No production deployment or live probe.
+
+## R02 — release migrations
+
+Release notes R00–R04 follow R04b so the R04c update in PR #24 can
+change the opening section independently of PR #21.
+
+After the rebase onto `aa0b8b9`, R02-03 reproduced SQLSTATE `23505`
+on `19e2947`. Copying explicit journal IDs left the scratch sequence at 1.
+The rehearsal now advances only that sequence to the highest imported ID
+to preserve the original journal and avoid hard-coding the next ID.
+With the authorized 0014 snapshot, R02-03 passed in 3510 ms and all six
+release migration tests passed together. The first run applied 0015 and
+0016, the second applied zero, and journal IDs were consecutive from 1
+through 17. The final schema matched both references. SHA-256 digests of
+all three snapshot files were unchanged.
+
+### Earlier rehearsal through 0014
+
+Independent QA reported PASS at `b5d1deb` on isolated local PostgreSQL
+with the authorized snapshot. R02-03 passed in 5593 ms, 6/6 tests passed,
+exit 0, fixture hashes unchanged and working tree clean.
+
+Local PostgreSQL 16.16 rehearsal passed 6/6 with `REGENCY_SCHEMA_SNAPSHOT`
+set and `pnpm --filter @regency/server exec vitest run test/release-migrations.test.ts --reporter=verbose`.
+A applied 0000–0014 once. B applied 0014 to a synthetic 0013 database,
+preserved existing records and verified invite backfill. An injected SQL
+failure left the prior history and schema intact. C restored schema and the
+original journal only. All 15 hashes and timestamps matched the release.
+The 29 public table names matched the counts file. The normalized schema
+matched A and a separate Drizzle Kit reference. Both runs on C applied zero.
+This describes the supplied snapshot, not a live query or a production deployment.
+
+`bash infra/scripts/test-deploy-migrations.sh` passed the local order and failure
+checks. See the infra job on PR #21 for the runtime image and prior-server
+check. Missing revocation history remains a separate R27 recovery risk.
+
+## R01 — release pin and first transition
+
+Local Windows checks passed with Git Bash and stubbed Docker commands.
+`bash infra/scripts/test-deploy-pin-sha.sh` covers R01-01 through 07 and
+09–10, including invalid references, mismatched tags and labels, unavailable
+images and rollback by running image ID. `bash infra/scripts/test-r1.sh`
+passed the existing restore checks. `node --test tests/ci/audit.test.mjs`
+passed 4/4. The infra job runs `bash infra/scripts/test-deploy-pin-sha.sh --docker`
+for R01-08 through 12 with local CI images, real Compose and simulated health
+failure. Check its result on the PR. No production deployment was performed.
+
+## R00 — image publication gate
+
+`node --test tests/ci/audit.test.mjs` passed locally (3/3). E04 exercises
+the aggregate check with incomplete and failed jobs. R00 checks the workflow
+wiring from `required` to the reusable image build on a push to `main`,
+including checkout and tagging of the tested SHA. A pull request skips
+publication. Actual publication of both GHCR images still needs verification
+on a successful main push.
+
 ## R04a — receipt ownership
 
 The owner confirmed independent QA at `5772f43` with 12/12 passing and no
