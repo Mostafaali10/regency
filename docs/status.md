@@ -1,5 +1,22 @@
 # Component status
 
+## R04a — receipt ownership (independent QA pending)
+
+Migration `0015_receipt_account_fk` checks for unmatched account IDs before
+adding the foreign key from `mutation_receipts.account_id` to `accounts.id`.
+An unmatched receipt stops the migration with SQLSTATE `23503`. Leave the
+rows intact until ownership can be verified. The constraint blocks account
+deletion while receipts exist. Removing a device or a tool call leaves its
+receipt in place. The existing 24-hour retention rule still applies.
+
+On isolated local PostgreSQL 16.16, `pnpm --filter @regency/server exec vitest run test/receipt-account-fk.test.ts test/audit.test.ts -t R04a`
+went from six failures and six passes to 12/12. The rehearsal covered an
+empty database, a repeat run, an upgrade from 0014 and a rejected upgrade
+with unchanged receipts and journal. All 16 SQL hashes and timestamps matched
+the local journal. The server suite passed 196 tests with five Redis tests
+skipped locally. The separate isolation run passed 8/8. No production data
+was inspected or migrated.
+
 ## Audit batch 0 (local verification only)
 
 - **E01** passed a clean offline frozen install on Windows with pnpm 12.30.1.

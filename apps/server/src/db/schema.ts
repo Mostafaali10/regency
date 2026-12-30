@@ -110,7 +110,7 @@ export const accounts = pgTable(
  * Keep the claim even if the device or the corresponding audit row is removed. */
 export const mutationReceipts = pgTable('mutation_receipts', {
   actionId: text('action_id').primaryKey(),
-  accountId: uuid('account_id').notNull(),
+  accountId: uuid('account_id').notNull().references(() => accounts.id, { onDelete: 'restrict' }),
   clientId: text('client_id').notNull(),
   deviceId: uuid('device_id').notNull(),
   tool: text('tool').notNull(),

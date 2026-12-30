@@ -16,7 +16,7 @@ import { PROTOCOL_VERSION } from '@regency/protocol';
 import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { accounts, approvals, auditEvents, deviceAccounts, devices, invitedEmails, toolCalls } from '../src/db/schema.js';
+import { accounts, approvals, auditEvents, deviceAccounts, devices, invitedEmails, mutationReceipts, toolCalls } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
 import { createJsonRpcHandler } from '../src/mcp/server.js';
 import { Scope } from '../src/policy/scopes.js';
@@ -260,6 +260,7 @@ afterAll(async () => {
   socket?.close();
   channel?.close();
   await new Promise<void>((resolve) => server.close(() => resolve()));
+  await database.db.delete(mutationReceipts).where(eq(mutationReceipts.accountId, accountId));
   await database.db.delete(accounts).where(eq(accounts.emailHash, emailHash(EMAIL)));
   await app.close();
   await database.close();
@@ -547,7 +548,6 @@ describe('D09 mutation identity', () => {
   beforeAll(async () => {
     // Every run starts from a clean slate: two of these tests name a fixed action id, and a
     // receipt left by an earlier run would answer them with a conflict instead of a first call.
-    const { mutationReceipts } = await import('../src/db/schema.js');
     await database.db.delete(mutationReceipts).where(eq(mutationReceipts.accountId, accountId));
     for (const key of fixedKeys) {
       await database.db.delete(mutationReceipts).where(eq(mutationReceipts.actionId, key));
@@ -589,6 +589,70 @@ describe('D09 mutation identity', () => {
   async function rows() {
     return database.db.select({ id: toolCalls.id }).from(toolCalls).where(eq(toolCalls.accountId, accountId));
   }
+
+  async function completedWrite() {
+    const key = randomUUID();
+    const device = randomUUID();
+    await database.db.insert(devices).values({
+      id: device, accountId, name: 'Receipt PC', keyAlg: 'ed25519',
+      publicKey: randomBytes(32), status: 'active',
+    });
+    expect((await call(key, { device })).status).toBe(200);
+    const receipt = async () => (await database.db.select().from(mutationReceipts)
+      .where(eq(mutationReceipts.actionId, key)))[0];
+    const saved = await receipt();
+    expect(saved?.receipt).toBeTruthy();
+    return { key, device, receipt, saved };
+  }
+
+  it('R04a-05 removing a device preserves its completed receipt', async () => {
+    const { device, receipt, saved } = await completedWrite();
+    expect(await database.db.delete(devices).where(eq(devices.id, device)).returning()).toHaveLength(1);
+    expect(await receipt()).toEqual(saved);
+  });
+
+  it('R04a-06 deleting only the audit row preserves the completed receipt', async () => {
+    const { device, receipt, saved } = await completedWrite();
+    expect(await database.db.delete(toolCalls).where(eq(toolCalls.deviceId, device)).returning()).toHaveLength(1);
+    expect(await receipt()).toEqual(saved);
+  });
+
+  it('R04a-07 retry without the audit row returns the receipt without dispatching again', async () => {
+    const { key, device, saved } = await completedWrite();
+    expect(await database.db.delete(toolCalls).where(eq(toolCalls.deviceId, device)).returning()).toHaveLength(1);
+    const retry = await call(key, { device });
+    expect(retry.status).toBe(200);
+    expect((await retry.json()).result).toEqual(saved!.receipt);
+    expect(effects.filter(v => v.endsWith(key))).toHaveLength(1);
+  });
+
+  it('R04a-08 another existing account cannot reuse the same action id', async () => {
+    const { key, device } = await completedWrite();
+    const other = randomUUID();
+    await database.db.insert(accounts).values({ id: other, name: 'Other', email: 'fixture', emailHash: randomUUID() });
+    try {
+      expect((await call(key, { device, account: other })).status).toBe(409);
+      expect(effects.filter(v => v.endsWith(key))).toHaveLength(1);
+    } finally {
+      await database.db.delete(accounts).where(eq(accounts.id, other));
+    }
+  });
+
+  it('R04a-09 cleanup keeps the claim inside 24 hours and releases it after the window', async () => {
+    const { pruneReceipts } = await import('../src/mcp/receipts.js');
+    const { key, device, receipt } = await completedWrite();
+    for (const minutes of [1439, 1441]) {
+      await database.db.update(mutationReceipts).set({ createdAt: new Date(Date.now() - minutes * 60000) })
+        .where(eq(mutationReceipts.actionId, key));
+      await pruneReceipts(database.db);
+      if (minutes < 1440) {
+        expect(await receipt()).toBeDefined();
+        expect((await call(key, { device })).status).toBe(200);
+        expect(effects.filter(v => v.endsWith(key))).toHaveLength(1);
+      }
+    }
+    expect(await receipt()).toBeUndefined();
+  });
 
   it('D09 same id and args twice runs once, answers the first with the result and the retry with a receipt', async () => {
     const key = randomUUID();
@@ -672,7 +736,6 @@ describe('D09 mutation identity', () => {
   });
 
   it('D09 cleanup removes only receipts older than 24 hours', async () => {
-    const { mutationReceipts } = await import('../src/db/schema.js');
     const { pruneReceipts } = await import('../src/mcp/receipts.js');
     const key = randomUUID();
     const fresh = randomUUID();
