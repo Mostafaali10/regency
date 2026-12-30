@@ -1,6 +1,33 @@
 # Component status
 
-## R04c — unfinished calls (independent QA pending)
+## R05 — consistent admission (independent QA pending)
+
+The first signed-in request creates a waiting account even if the dashboard
+loads before the sign-in landing page. Only the landing request can spend a
+personal invite. D23 still admits active members and honors the operator
+allowlist, including addresses already waiting. Legacy Google sign-in
+accepts a previously admitted member after provider verification.
+
+An email match can link an unclaimed legacy account. It cannot reassign an
+account bound to another identity. The dashboard read fixture now uses the
+identity returned by sign-in so it exercises the same ownership check.
+Suspended and deleted accounts cannot spend invites. Existing Google
+sessions, invite issuers, OAuth device consent and MCP requests check
+current admission. No historical admissions were reclassified because the
+stored state alone cannot establish how someone was admitted.
+
+Local PostgreSQL ran the R05 cases in `invites-signup.test.ts`,
+`google-signin.test.ts` and `oauth-round-trip.test.ts`. All 13 failed
+before the fix on `1b45098` and all 13 passed after it. The Google provider
+was simulated. Better Auth sessions, OAuth consent, tokens and the MCP
+route ran locally. The separate isolation suite passed 8/8.
+
+## R04c — unfinished calls
+
+Independent QA reported 12/12 passing on `24a22c8` and 7 failures on the
+prior main. [PR #24](https://github.com/Mostafaali10/regency/pull/24)
+merged at `1b45098`. [Main CI](https://github.com/Mostafaali10/regency/actions/runs/52861771286)
+passed all four required jobs including isolation 8/8.
 
 The server checks unfinished calls every five minutes. Each tick locks the
 oldest 500 eligible rows at most, skipping locked rows. Only calls still
@@ -194,7 +221,7 @@ executed).
 | Tool call trail | implemented | Every `tools/call` opens a `tool_calls` row before the request leaves the server and closes it with the outcome, the error code and the duration. `audit_events` gets one `tool.call` per call, and one `tool.refused` for a call the credential may not make. Arguments are stored as a shape and a digest, never as values: the path a call touched is not in the database. A failed audit write is logged and never fails the call. 6 cases in `test/audit.test.ts` |
 | Approval trail | implemented | The device's `approval_pending` writes an `approvals` row and an `approval.requested` event; its `approval_result` writes the decision and an `approval.approved`/`denied`/`expired` event; the row is consumed when the result it authorised is relayed. The device can answer before the insert lands, so the write is awaited rather than assumed. Proven in the same suite |
 | Agent channel through the tunnel | implemented | `mcp.wolfx.store` routes `/api`, `/mcp`, `/agent-ws` and `/.well-known` to the server and everything else to the dashboard. Before this, `/agent-ws` fell through to the dashboard and no agent could connect at all: the OAuth connector completed and every tool call answered `E_DEVICE_OFFLINE`. Verified with a real paired device answering `get_system_info` |
-| Invitation rule | implemented for the rule, unverified for the path | `isInvitedEmail` is still the one invitation check and the admin override: an address on the allowlist is always admitted. It is no longer a `user.create.before` hook that refuses the address, because a person without an invite now gets a session and a place in the line instead of an error. The rule is enforced by `accountForRequest` (`lib/session-account.ts`), which refuses an account whose `admission` is not `admitted`, so no route can be reached around it. The hook firing during a real Google sign-up was never exercised and still is not: that needs a browser round trip |
+| Invitation rule | tested locally | D23 admits members, operator invitations and valid personal invite redemptions. A session alone cannot access the dashboard or grant device consent. See R05 for HTTP tests and the limits of provider coverage. |
 | Personal invite links | written, never executed | Every account has one code (`accounts.invite_code`, minted on first read, backfilled by migration 0014). `GET /api/me` answers with the code, how many people it has admitted and the cap, and the dashboard header shows "Invite friends (n of 5)" in the account menu with the link and a copy button. The link is `https://<dashboard host>/join/<code>`, built from the browser's own origin because the join page is on the site and the API is a different host. `test/invites-signup.test.ts` covers the code, the count and the copy source; nothing has been rendered in a browser |
 | Invite redemption | written, never executed | A join link sets an httpOnly, SameSite=Lax cookie (`regency_invite`, 15 minutes) before the Google round trip, and `POST /api/signup/landing` reads it after. Redemption runs in one transaction that locks the inviter's row, so two people cannot both take the last place; `uq_invite_redemptions_invitee` means one person cannot spend two invites. Quota defaults to 5 (`accounts.invite_quota`). The landing clears the cookie either way. Covered by `test/invites-signup.test.ts`; the cookie is set by the web app's `/join/[code]` route handler, which no test drives |
 | Waitlist | written, never executed | An address reaches the line two ways: the landing page's public form (`POST /api/waitlist`, ten an hour per caller, sealed address + hash only) and a Google sign-in that carried no invite. Both write one row, so asking early keeps the place. `GET /api/signup/waitlist` shows the position to a signed-in person who is not admitted yet; every other route answers them 401. Positions are computed from the waiting rows at or before them, so they move up as people are admitted |

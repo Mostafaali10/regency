@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Database } from '../db/client.js';
 import { authOauthConsent } from '../db/auth-schema.js';
 import { accounts, deviceAccounts, devices } from '../db/schema.js';
+import { admittedAccount } from '../lib/accounts.js';
 import { Scope } from './scopes.js';
 
 export async function activeGrant(database: Database, deviceId: string, clientId?: string) {
@@ -25,8 +26,8 @@ export async function activeGrant(database: Database, deviceId: string, clientId
     ) : sql`false`)
     .where(and(
       eq(devices.id, deviceId), eq(devices.status, 'active'), isNull(devices.revokedAt),
-      eq(accounts.status, 'active'), isNull(accounts.deletedAt),
-      // Passkeys are optional (D23). An account may connect a device on its sign-in session
+      admittedAccount,
+      // Passkeys are optional (D24). An account may connect a device on its sign-in session
       // alone; the local approval on the machine and the device grant still decide what a tool
       // call may do. The passkey stays available as a second factor for step-up actions.
     )).limit(2);

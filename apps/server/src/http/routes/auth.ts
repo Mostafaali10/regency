@@ -5,7 +5,7 @@ import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { accounts, auditEvents, sessions } from '../../db/schema.js';
 import { authSession } from '../../db/auth-schema.js';
-import { resolveAccount } from '../../lib/accounts.js';
+import { admittedAccount, resolveAccount } from '../../lib/accounts.js';
 import type { Config } from '../../lib/config.js';
 import { defaultGoogleOAuth, type GoogleOAuth } from '../../lib/google-oauth.js';
 import { handleNativePairCallback } from './pairing.js';
@@ -173,6 +173,7 @@ export async function requireSession(
     .where(
       and(
         eq(sessions.tokenHash, hashToken(token)),
+        admittedAccount,
         isNull(sessions.revokedAt),
         gt(sessions.expiresAt, now),
         gt(sessions.lastUsedAt, idleCutoff),

@@ -84,6 +84,30 @@ afterAll(async () => {
 });
 
 describe('Google sign-in, end to end against a fake Google', () => {
+  it.each(['member', 'admin-invited'])('R05 signs in a %s and rechecks admission on session reuse', async kind => {
+    const email = 'google-signin-' + randomUUID() + '@example.test';
+    const emailHash = hashEmail(email);
+    if (kind === 'admin-invited') {
+      await database.db.insert(invitedEmails).values({ emailHash });
+    } else {
+      await database.db.insert(accounts).values({ emailHash, email: 'fixture', name: 'Member', admission: 'admitted' });
+    }
+    fakeGoogle({ sub: randomUUID(), email, email_verified: true });
+    const { state, cookie } = await startSignIn();
+    const callback = await app.inject({
+      method: 'GET', url: '/api/auth/google/callback?code=test&state=' + encodeURIComponent(state),
+      headers: { cookie },
+    });
+    expect(callback.statusCode).toBe(302);
+    const session = cookiePair(callback.headers['set-cookie'], 'regency_session');
+    const me = () => app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: session } });
+    const [member] = await database.db.select().from(accounts).where(eq(accounts.emailHash, emailHash));
+    expect(member!.admission).toBe('admitted');
+    expect((await me()).json().id).toBe(member!.id);
+    await database.db.update(accounts).set({ admission: 'waiting' }).where(eq(accounts.id, member!.id));
+    expect((await me()).statusCode).toBe(401);
+  });
+
   it('signs in an invited, verified address and lands on the dashboard with a session', async () => {
     const email = 'google-signin-' + randomUUID() + '@example.test';
     await database.db.insert(invitedEmails).values({ emailHash: hashEmail(email) }).onConflictDoNothing();

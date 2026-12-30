@@ -28,9 +28,8 @@ export type SignupOptions = {
  * but the sealed address and its hash.
  *
  * `POST /api/signup/landing` is what happens once Google has answered: the person is signed in,
- * the invite code is in a cookie, and this decides between admitted and waitlisted. It is the one
- * place a new account is created with `admission = 'waiting'`, and the one place an invite is
- * spent.
+ * the invite code is in a cookie, and this decides between admitted and waitlisted. Only this
+ * route spends a personal invite.
  *
  * `GET /api/signup/waitlist` is the waitlist page reading its own place. It is behind a session
  * but not behind admission, which is why it uses `signedInAccount` rather than the gated helper.
@@ -78,6 +77,9 @@ export const signupRoutes: FastifyPluginAsync<SignupOptions> = async (app, optio
       reply.header('set-cookie', clearInviteCookie());
     }
 
+    if (!outcome) {
+      return reply.code(401).send({ code: 'E_UNAUTHENTICATED', message: 'Sign-in required.' });
+    }
     return outcome;
   });
 
