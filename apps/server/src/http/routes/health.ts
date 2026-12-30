@@ -1,5 +1,12 @@
+import { existsSync, readFileSync } from 'node:fs';
 import type { FastifyPluginAsync } from 'fastify';
 import { SERVER_VERSION } from '../../lib/config.js';
+
+// Read the image's build stamp once. A runtime release selection can be
+// different during rollback and must never identify the serving process.
+const stamp = new URL('../../build-revision', import.meta.url);
+const revision = existsSync(stamp) ? readFileSync(stamp, 'utf8') : '';
+const build = /^[0-9a-f]{40}$/.test(revision) ? revision : 'unknown';
 
 /**
  * Liveness for the load balancer and the dashboard, plus database readiness.
@@ -15,9 +22,13 @@ export const healthRoutes: FastifyPluginAsync<{
 }> = async (app, options) => {
   const liveness = async () => ({ ok: true, version: SERVER_VERSION });
 
-  app.get('/api/health', liveness);
+  app.get('/api/health', async (_request, reply) => {
+    reply.header('X-Regency-Revision', build);
+    return liveness();
+  });
   app.get('/health', liveness);
   app.get('/api/health/ready', async (_request, reply) => {
+    reply.header('X-Regency-Revision', build);
     const connected = await options.checkDatabase();
 
     if (!connected) {

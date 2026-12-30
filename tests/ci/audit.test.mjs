@@ -99,3 +99,25 @@ test('R03 CI exercises health failures and real recovery through Caddy', () => {
   assert.ok(workflow.includes('bash infra/scripts/test-deploy-health.sh'));
   assert.ok(workflow.includes('bash infra/scripts/test-deploy-recovery.sh'));
 });
+
+test('R04 both builds receive the tested commit and check their HTTP revision', () => {
+  const images = readFileSync('.github/workflows/images.yml', 'utf8');
+  assert.ok(images.includes('build-args: REGENCY_BUILD_SHA=${{ github.sha }}'));
+  for (const service of ['server', 'web']) {
+    const build = workflow.split('\n').find(line => line.includes(`-t regency-${service}:ci`));
+    assert.ok(build?.includes('--build-arg "REGENCY_BUILD_SHA=$GITHUB_SHA"'));
+    assert.ok(workflow.includes(`bash infra/scripts/test-build-info.sh ${service}`));
+  }
+});
+
+test('R04 the landing page exposes only a valid commit or unknown', () => {
+  const valid = 'a'.repeat(40);
+  for (const input of [valid, '', 'short', 'private-config-value', 'z'.repeat(40), 'b'.repeat(40) + '\n']) {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e',
+      "import config from './apps/web/next.config.mjs'; console.log(JSON.stringify(await config.headers()))",
+    ], { env: { ...process.env, REGENCY_BUILD_SHA: input }, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const page = JSON.parse(result.stdout).find(rule => rule.source === '/');
+    assert.deepEqual(page.headers, [{ key: 'X-Regency-Revision', value: input === valid ? valid : 'unknown' }]);
+  }
+});

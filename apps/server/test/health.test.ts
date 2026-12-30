@@ -29,6 +29,15 @@ afterAll(async () => {
 });
 
 describe('GET /api/health', () => {
+  it('R04 local health and readiness have no release file and never echo configuration', async () => {
+    for (const url of ['/api/health', '/api/health/ready']) {
+      const response = await app.inject({ method: 'GET', url });
+      expect(response.headers['x-regency-revision']).toBe('unknown');
+      expect(response.body).not.toContain(config.DATABASE_URL);
+      expect(response.body).not.toContain(config.SESSION_SECRET);
+    }
+  });
+
   it('answers 200 with ok and a version', async () => {
     const response = await app.inject({ method: 'GET', url: '/api/health' });
 
@@ -59,6 +68,7 @@ describe('GET /api/health', () => {
     try {
       const response = await unavailableApp.inject({ method: 'GET', url: '/api/health/ready' });
       expect(response.statusCode).toBe(503);
+      expect(response.headers['x-regency-revision']).toBe('unknown');
       expect(response.json()).toEqual({
         ok: false,
         version: expect.any(String),

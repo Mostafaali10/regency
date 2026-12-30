@@ -1,5 +1,14 @@
 # Component status
 
+## R04 — build identification (independent QA pending)
+
+Local `node --test tests/ci/audit.test.mjs` passed 8/8, including the
+landing header and CI build arguments. Server `test/health.test.ts` passed
+5/5, including the unstamped fallback and existing 200/503 JSON contracts.
+The hosted Web and Server smoke tests compare the HTTP revision with the
+checkout and image label while passing a different runtime value. See the
+PR run for the actual image results. Production has not been probed.
+
 ## R03 — health and rollback (independent QA pending)
 
 Local Git Bash checks passed all 18 cases in `infra/scripts/test-deploy-health.sh`.

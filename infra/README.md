@@ -101,6 +101,20 @@ with `unauthorized`. (The alternative is `docker login ghcr.io` on the VM with a
    SHA in the environment for Compose stop/start until a working pin is saved.
    Do not run a bare `compose up` to recover the old latest-based installation.
 
+### Identify the running builds
+
+Compare the `X-Regency-Revision` HTTP response header on `/` (Web) and
+`/api/health` or `/api/health/ready` (Server) with the full commit expected
+for each image. Readiness also carries the header on 503. After rollback
+compare with the previous release. A missing header on an older build or
+`unknown` on an unstamped build cannot confirm identity.
+
+CI and the image publisher supply `REGENCY_BUILD_SHA` at build time. Next
+records it in the route manifest. Server reads its packaged stamp. Changing
+the runtime environment does not select the reported revision. The existing
+JSON version is the server package version. The Windows agent has its own
+release version. This header is diagnostic and grants no permissions.
+
 ### Health and recovery
 
 Export `REGENCY_HOST` as the TLS hostname if it differs from `regencyx.me`.

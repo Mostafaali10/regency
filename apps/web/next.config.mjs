@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { env } from 'node:process';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -8,6 +9,14 @@ const nextConfig = {
   output: 'standalone',
   outputFileTracingRoot: path.resolve(import.meta.dirname, '../../'),
   reactStrictMode: true,
+  // Next records these headers in its routes manifest at build time.
+  async headers() {
+    const sha = env.REGENCY_BUILD_SHA ?? '';
+    return [{
+      source: '/',
+      headers: [{ key: 'X-Regency-Revision', value: /^[0-9a-f]{40}$/.test(sha) ? sha : 'unknown' }],
+    }];
+  },
   // The protocol package is built to dist before the web app builds; transpiling it keeps
   // the app's own type imports working in dev without a second build step.
   transpilePackages: ['@regency/protocol'],

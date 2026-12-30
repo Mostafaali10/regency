@@ -7,6 +7,7 @@ COPY . .
 RUN pnpm install --frozen-lockfile=false
 # The trailing ... builds the package together with its workspace dependencies,
 # in order.
+ARG REGENCY_BUILD_SHA
 RUN pnpm --filter "@regency/web..." build
 
 FROM node:24-alpine AS run

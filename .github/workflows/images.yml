@@ -48,6 +48,7 @@ jobs:
           file: ${{ matrix.dockerfile }}
           push: true
           labels: org.opencontainers.image.revision=${{ github.sha }}
+          build-args: REGENCY_BUILD_SHA=${{ github.sha }}
           tags: |
             ${{ steps.name.outputs.image }}:latest
             ${{ steps.name.outputs.image }}:${{ github.sha }}

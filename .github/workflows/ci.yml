@@ -215,7 +215,7 @@ jobs:
 
       - name: Build the server image
         id: server
-        run: docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -f apps/server/Dockerfile -t regency-server:ci .
+        run: docker build --build-arg "REGENCY_BUILD_SHA=$GITHUB_SHA" --label "org.opencontainers.image.revision=$GITHUB_SHA" -f apps/server/Dockerfile -t regency-server:ci .
 
       - name: The server image carries the deploy layout, not the repository
         id: layout
@@ -227,7 +227,7 @@ jobs:
 
       - name: Build the web image
         id: web
-        run: docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -f apps/web/Dockerfile -t regency-web:ci .
+        run: docker build --build-arg "REGENCY_BUILD_SHA=$GITHUB_SHA" --label "org.opencontainers.image.revision=$GITHUB_SHA" -f apps/web/Dockerfile -t regency-web:ci .
 
       - name: Verify pinned images and rollback with Docker
         id: pinned
@@ -256,18 +256,20 @@ jobs:
         run: |
           docker run --rm regency-web:ci sh -c 'test -f /app/apps/web/server.js'
           docker image inspect regency-web:ci --format '{{.Size}}' | awk '{ printf "web image: %.1f MB\\n", $1/1048576 }'
-          docker run -d --name regency-web-ci -p 3000:3000 regency-web:ci
+          docker run -d --name regency-web-ci -e REGENCY_BUILD_SHA=runtime-override -p 3000:3000 regency-web:ci
           for i in $(seq 1 40); do
             if curl -fsS http://localhost:3000 >/dev/null 2>&1; then break; fi
             sleep 1
           done
           curl -fsS http://localhost:3000 | grep -q Regency
+          bash infra/scripts/test-build-info.sh web
           docker rm -f regency-web-ci
 
       - name: The server image answers its own health check
         id: health
         run: |
           docker run -d --name regency-server-ci -p 3001:3001 \
+            -e REGENCY_BUILD_SHA=runtime-override \
             -e NODE_ENV=production \
             -e PORT=3001 \
             -e HOST=0.0.0.0 \
@@ -282,6 +284,7 @@ jobs:
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:3001/api/health; then
               echo
+              bash infra/scripts/test-build-info.sh server
               docker rm -f regency-server-ci
               exit 0
             fi
