@@ -2,6 +2,12 @@
 
 ## R04 — build identification (independent QA pending)
 
+Independent QA at `c31aede` saw two static failures on the base and two
+passes on the branch. [CI](https://github.com/Mostafaali10/regency/actions/runs/52724667872)
+verified all three HTTP paths. The isolated health runs collected no tests
+because the builds of `@regency/protocol` and `@regency/mcp-tools` were missing.
+Build the workspace in each isolated checkout and repeat the health comparison.
+
 Local `node --test tests/ci/audit.test.mjs` passed 8/8, including the
 landing header and CI build arguments. Server `test/health.test.ts` passed
 5/5, including the unstamped fallback and existing 200/503 JSON contracts.
@@ -9,14 +15,19 @@ The hosted Web and Server smoke tests compare the HTTP revision with the
 checkout and image label while passing a different runtime value. See the
 PR run for the actual image results. Production has not been probed.
 
-## R03 — health and rollback (independent QA pending)
+## R03 — health and rollback
+
+Independent QA passed at `144fd44`. The base reported
+`R03-02 FAIL db expected 1 got 0`. The branch passed 18/18 with exit 0.
+[CI](https://github.com/Mostafaali10/regency/actions/runs/52723649679)
+passed node, dotnet, infra and required, including recovery through Caddy
+with the original images and data. Image publication was skipped.
 
 Local Git Bash checks passed all 18 cases in `infra/scripts/test-deploy-health.sh`.
 They cover both services, consecutive readiness, timeouts, captured image IDs,
 failed starts, verified rollback and unrecoverable failures. The deployment
 pin, migration order and R1 regression scripts passed. Node CI audit passed
-6/6. See the hosted infra job for the isolated local-TLS exercise with Caddy,
-Web, Server and PostgreSQL. No production deployment or live probe.
+6/6. No production deployment or live probe.
 
 ## R02 — release migrations
 
