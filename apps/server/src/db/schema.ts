@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   customType,
   index,
   integer,
@@ -97,6 +98,8 @@ export const accounts = pgTable(
     admittedAt: timestamp('admitted_at', { withTimezone: true }),
   },
   (table) => [
+    check('ck_accounts_status', sql`${table.status} IN ('active', 'suspended')`),
+    check('ck_accounts_admission', sql`${table.admission} IN ('admitted', 'waiting')`),
     // Postgres treats NULLs as distinct in a unique index, so a row with no Google subject is
     // not a conflict with another one.
     uniqueIndex('uq_accounts_google_sub').on(table.googleSub),
@@ -211,6 +214,7 @@ export const waitlistEntries = pgTable(
     admittedBy: uuid('admitted_by'),
   },
   (table) => [
+    check('ck_waitlist_entries_status', sql`${table.status} IN ('waiting', 'admitted')`),
     uniqueIndex('uq_waitlist_entries_email').on(table.emailHash),
     index('idx_waitlist_entries_requested').on(table.requestedAt),
   ],
@@ -234,6 +238,7 @@ export const devices = pgTable(
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
   },
   (table) => [
+    check('ck_devices_status', sql`${table.status} IN ('pending', 'active', 'revoked')`),
     index('idx_devices_account_active')
       .on(table.accountId)
       .where(sql`${table.status} = 'active'`),
@@ -278,6 +283,7 @@ export const pairingRequests = pgTable(
     confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
   },
   (table) => [
+    check('ck_pairing_requests_status', sql`${table.status} IN ('pending', 'confirmed')`),
     index('idx_pairing_requests_device_status').on(table.deviceId, table.status),
     index('idx_pairing_requests_expires').on(table.expiresAt),
   ],
@@ -361,6 +367,8 @@ export const toolCalls = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    check('ck_tool_calls_decision', sql`${table.decision} IN ('requested', 'not_required', 'approved', 'denied')`),
+    check('ck_tool_calls_outcome', sql`${table.outcome} IN ('running', 'ok', 'failed', 'unknown')`),
     uniqueIndex('uq_tool_calls_account_idempotency')
       .on(table.accountId, table.idempotencyKey)
       .where(sql`${table.idempotencyKey} is not null`),
@@ -390,7 +398,10 @@ export const approvals = pgTable(
     consumedAt: timestamp('consumed_at', { withTimezone: true }),
     decision: text('decision'),
   },
-  (table) => [index('idx_approvals_expires').on(table.expiresAt).where(sql`${table.consumedAt} is null`)],
+  (table) => [
+    check('ck_approvals_decision', sql`${table.decision} IN ('approved', 'denied', 'expired', 'auto')`),
+    index('idx_approvals_expires').on(table.expiresAt).where(sql`${table.consumedAt} is null`),
+  ],
 );
 
 /** Everything that happened, for the user and for an incident review. Meta is redacted. */
