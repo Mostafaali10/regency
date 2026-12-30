@@ -13,6 +13,8 @@ docker() {
         echo "ghcr.io/mostafaali10/regency-$service:$REGENCY_RELEASE_SHA"
       done ;;
     'pull '*|'image prune '*) : ;;
+    'image inspect --format {{.Id}} '*) printf 'sha256:%064d\n' 1 ;;
+    'exec -i server-running node -e '*) shift 3; "$@" ;;
     'image inspect '*)
       if [[ $scenario == wrong-tag && $* == *-server:* ]]; then echo wrong
       else echo "$REGENCY_RELEASE_SHA"; fi ;;
@@ -26,8 +28,20 @@ docker() {
     *) echo "unexpected Docker command: $*" >&2; return 1 ;;
   esac
 }
-curl() { echo health >> "$trace"; }
-export -f docker curl
+timeout() { shift; "$@"; }
+sleep() { :; }
+curl() {
+  case "${!#}" in
+    */api/health/ready)
+      echo ready >> "$trace"
+      printf '{"ok":true,"database":"connected"}\n200:application/json' ;;
+    */)
+      echo web >> "$trace"
+      printf '<title>Regency</title>\n200:text/html' ;;
+    *) return 1 ;;
+  esac
+}
+export -f docker curl timeout sleep
 for scenario in failed wrong-tag ok; do
   : > "$trace"
   rc=0
@@ -40,7 +54,7 @@ for scenario in failed wrong-tag ok; do
         exit 1
       fi ;;
     wrong-tag) [[ $rc != 0 && ! -s $trace ]] ;;
-    ok) [[ $rc == 0 && $(cat "$trace") == $'capture\ncapture\nmigrate\nswitch\nhealth' ]] ;;
+    ok) [[ $rc == 0 && $(cat "$trace") == $'capture\ncapture\nmigrate\nswitch\nready\nweb\nready\nweb' ]] ;;
   esac
   echo "R02 deployment order PASS ($scenario)"
 done

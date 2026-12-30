@@ -6,8 +6,21 @@ export trace
 trace=$(mktemp)
 trap 'rm -f "$trace"' EXIT
 
-sleep() { :; }
-curl() { [[ $scenario != unhealthy ]] || grep -q 'rollback-up' "$trace"; }
+sleep() {
+  if [[ $scenario == unhealthy ]] && ! grep -q 'rollback-up' "$trace"; then
+    SECONDS=$((SECONDS + 120))
+  else
+    SECONDS=$((SECONDS + 3))
+  fi
+}
+curl() {
+  if [[ $scenario == unhealthy ]] && ! grep -q 'rollback-up' "$trace"; then return 7; fi
+  case "${!#}" in
+    */api/health/ready) printf '{"ok":true,"database":"connected"}\n200:application/json' ;;
+    */) printf '<title>Regency</title>\n200:text/html' ;;
+    *) return 1 ;;
+  esac
+}
 export -f sleep curl
 
 # Real Compose and Engine on a disposable Actions runner. No registry writes,
@@ -72,7 +85,9 @@ YAML
   }
   export -f docker
   export scenario=unhealthy
-  if bash infra/deploy.sh; then exit 1; fi
+  rc=0
+  bash infra/deploy.sh || rc=$?
+  [[ $rc == 1 ]]
   grep -q pinned-up "$trace"
   echo 'R01-08 PASS moving latest cannot change the selected images'
   grep -q rollback-up "$trace"
@@ -90,11 +105,16 @@ export scenario
 web_id=sha256:$(printf 'a%.0s' {1..64})
 server_id=sha256:$(printf 'b%.0s' {1..64})
 export web_id server_id
+timeout() { shift; "$@"; }
+export -f timeout
 docker() {
   echo "$*" >> "$trace"
   case "$*" in
     'compose ps -q web') echo running-web ;;
     'compose ps -q server') echo running-server ;;
+    'image inspect --format {{.Id}} '*-web:*) echo "$web_id" ;;
+    'image inspect --format {{.Id}} '*-server:*) echo "$server_id" ;;
+    'exec -i running-server node -e '*) shift 3; "$@" ;;
     "inspect --format {{.Image}} running-web") echo "$web_id" ;;
     "inspect --format {{.Image}} running-server")
       if [[ $scenario != missing-id ]]; then echo "$server_id"; fi ;;
@@ -134,7 +154,7 @@ run_case() {
         grep -Eq "^image inspect .*revision.* $registry-$service:$2$" "$trace"
       done ;;
     unhealthy)
-      [[ $result != 0 ]]
+      [[ $result == 1 ]]
       grep -Fxq 'rollback-up' "$trace"
       for service in web server; do
         local id="${service}_id"

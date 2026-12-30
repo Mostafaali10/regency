@@ -1,6 +1,19 @@
 # Component status
 
+## R03 — health and rollback (independent QA pending)
+
+Local Git Bash checks passed all 18 cases in `infra/scripts/test-deploy-health.sh`.
+They cover both services, consecutive readiness, timeouts, captured image IDs,
+failed starts, verified rollback and unrecoverable failures. The deployment
+pin, migration order and R1 regression scripts passed. Node CI audit passed
+6/6. See the hosted infra job for the isolated local-TLS exercise with Caddy,
+Web, Server and PostgreSQL. No production deployment or live probe.
+
 ## R02 — release migrations
+
+Independent QA reported PASS at `b5d1deb` on isolated local PostgreSQL
+with the authorized snapshot. R02-03 passed in 5593 ms, 6/6 tests passed,
+exit 0, fixture hashes unchanged and working tree clean.
 
 Local PostgreSQL 16.16 rehearsal passed 6/6 with `REGENCY_SCHEMA_SNAPSHOT`
 set and `pnpm --filter @regency/server exec vitest run test/release-migrations.test.ts --reporter=verbose`.

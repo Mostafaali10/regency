@@ -94,3 +94,8 @@ test('R02 runs deployment and runtime migration checks, including the production
   const dockerfile = readFileSync('apps/server/Dockerfile', 'utf8');
   assert.ok(dockerfile.includes('COPY apps/server/src/db/migrations ./dist/db/migrations'));
 });
+
+test('R03 CI exercises health failures and real recovery through Caddy', () => {
+  assert.ok(workflow.includes('bash infra/scripts/test-deploy-health.sh'));
+  assert.ok(workflow.includes('bash infra/scripts/test-deploy-recovery.sh'));
+});

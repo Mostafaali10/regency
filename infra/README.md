@@ -92,14 +92,43 @@ with `unauthorized`. (The alternative is `docker login ghcr.io` on the VM with a
    Keep the printed IDs with the release record. Neither a moved `latest` nor a
    re-pull selects the rollback images. A partial running pair blocks the upgrade.
 4. After capturing the running IDs, the script runs the migration step below. Only
-   on success does it switch with builds and pulls disabled and check `/api/health` through
-   Caddy. A failed switch returns a nonzero exit even after successful rollback.
-   On a first installation there is no prior pair to restore.
+   on success does it switch with builds and pulls disabled and check both
+   services through Caddy. A failed switch returns a nonzero exit even after
+   successful rollback. A first installation has no prior pair to restore.
 5. After success, set `REGENCY_RELEASE_SHA` in the VM's local `.env` to the working SHA
    for standalone Compose commands and restore jobs. After failure, unset the shell
    override and keep the previous setting. During the first transition, supply the
    SHA in the environment for Compose stop/start until a working pin is saved.
    Do not run a bare `compose up` to recover the old latest-based installation.
+
+### Health and recovery
+
+Export `REGENCY_HOST` as the TLS hostname if it differs from `regencyx.me`.
+Probes connect directly to local Caddy on 127.0.0.1:443 with certificate
+verification and no proxy or redirect following. Each verification phase has
+a 120-second budget. Requests get at most five seconds each. Two consecutive
+successful rounds three seconds apart are required. Every round checks:
+
+- both running container image IDs against the selected local images,
+- HTTP 200 JSON from `/api/health/ready` with `ok: true` and `database: connected`,
+- HTTP 200 HTML from `/` with the Regency title.
+
+The script uses the server container's Node runtime for JSON and the Linux
+`timeout` utility to bound Docker probes. Keep the previous image pair until
+recovery has been verified. A failed start or verification triggers at most
+one rollback. The same checks apply to the captured IDs after rollback.
+
+| After the switch attempt | Meaning and response |
+| --- | --- |
+| 0 | Candidate verified. Record the release. |
+| 1 | Previous pair verified. Keep its configuration and investigate the failed candidate. |
+| 2 | Critical. Rollback failed or could not be verified. Check `docker compose ps`, both running IDs and service logs before any retry. |
+| 3 | First installation failed without a prior pair. Diagnose and correct the initial release. |
+
+Prior to switching, input and image validation use 64/65. Pull or migration
+failures propagate their own status. Check the logged stage before interpreting
+an exit code. Recovery never reruns migrations, reverses schema changes or
+prunes images. The verification budget excludes image pulls and Compose startup.
 
 ### Release migrations
 

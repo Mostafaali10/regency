@@ -211,6 +211,7 @@ jobs:
           bash infra/scripts/test-r1.sh
           bash infra/scripts/test-deploy-pin-sha.sh
           bash infra/scripts/test-deploy-migrations.sh
+          bash infra/scripts/test-deploy-health.sh
 
       - name: Build the server image
         id: server
@@ -245,6 +246,10 @@ jobs:
         run: |
           docker build -f previous-release/apps/server/Dockerfile -t regency-server:previous previous-release
           bash infra/scripts/test-migration-image.sh
+
+      - name: Verify recovery through local Caddy TLS
+        id: recovery
+        run: bash infra/scripts/test-deploy-recovery.sh
 
       - name: The web image is the standalone build and it serves the landing page
         id: weblayout
