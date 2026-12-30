@@ -1,5 +1,30 @@
 # Component status
 
+## R04b — database state checks (independent QA pending)
+
+Migration `0016_state_check_constraints` checks existing rows before adding
+eight PostgreSQL constraints. An unrecognized state aborts the migration with
+SQLSTATE `23514` and the affected field name. Investigate the source of the
+value before retrying. The migration never rewrites existing data.
+
+| Field | Accepted text | NULL allowed |
+| --- | --- | --- |
+| `accounts.status` | active, suspended | No |
+| `accounts.admission` | admitted, waiting | No |
+| `waitlist_entries.status` | waiting, admitted | No |
+| `devices.status` | pending, active, revoked | No |
+| `pairing_requests.status` | pending, confirmed | No |
+| `tool_calls.decision` | requested, not_required, approved, denied | Yes |
+| `tool_calls.outcome` | running, ok, failed, unknown | Yes |
+| `approvals.decision` | approved, denied, expired, auto | Yes |
+
+On isolated PostgreSQL 16.16, `pnpm --filter @regency/server exec vitest run test/state-check-constraints.test.ts`
+went from 11 failures and 36 passes on `7bba1fd` to 47/47. The tests cover
+all 23 values, typos, nullability, transitions, upgrades from 0015, unchanged
+rows and journal on failure, fresh installs and repeat runs. The local
+server suite passed 243 tests with five Redis tests skipped. The separate
+isolation run passed 8/8. Production data was not accessed.
+
 ## R04 — build identification (independent QA pending)
 
 Independent QA at `c31aede` saw two static failures on the base and two
@@ -30,6 +55,21 @@ pin, migration order and R1 regression scripts passed. Node CI audit passed
 6/6. No production deployment or live probe.
 
 ## R02 — release migrations
+
+Release notes R00–R04 follow R04b so the R04c update in PR #24 can
+change the opening section independently of PR #21.
+
+After the rebase onto `aa0b8b9`, R02-03 reproduced SQLSTATE `23505`
+on `19e2947`. Copying explicit journal IDs left the scratch sequence at 1.
+The rehearsal now advances only that sequence to the highest imported ID
+to preserve the original journal and avoid hard-coding the next ID.
+With the authorized 0014 snapshot, R02-03 passed in 3510 ms and all six
+release migration tests passed together. The first run applied 0015 and
+0016, the second applied zero, and journal IDs were consecutive from 1
+through 17. The final schema matched both references. SHA-256 digests of
+all three snapshot files were unchanged.
+
+### Earlier rehearsal through 0014
 
 Independent QA reported PASS at `b5d1deb` on isolated local PostgreSQL
 with the authorized snapshot. R02-03 passed in 5593 ms, 6/6 tests passed,
@@ -68,31 +108,6 @@ wiring from `required` to the reusable image build on a push to `main`,
 including checkout and tagging of the tested SHA. A pull request skips
 publication. Actual publication of both GHCR images still needs verification
 on a successful main push.
-
-## R04b — database state checks (independent QA pending)
-
-Migration `0016_state_check_constraints` checks existing rows before adding
-eight PostgreSQL constraints. An unrecognized state aborts the migration with
-SQLSTATE `23514` and the affected field name. Investigate the source of the
-value before retrying. The migration never rewrites existing data.
-
-| Field | Accepted text | NULL allowed |
-| --- | --- | --- |
-| `accounts.status` | active, suspended | No |
-| `accounts.admission` | admitted, waiting | No |
-| `waitlist_entries.status` | waiting, admitted | No |
-| `devices.status` | pending, active, revoked | No |
-| `pairing_requests.status` | pending, confirmed | No |
-| `tool_calls.decision` | requested, not_required, approved, denied | Yes |
-| `tool_calls.outcome` | running, ok, failed, unknown | Yes |
-| `approvals.decision` | approved, denied, expired, auto | Yes |
-
-On isolated PostgreSQL 16.16, `pnpm --filter @regency/server exec vitest run test/state-check-constraints.test.ts`
-went from 11 failures and 36 passes on `7bba1fd` to 47/47. The tests cover
-all 23 values, typos, nullability, transitions, upgrades from 0015, unchanged
-rows and journal on failure, fresh installs and repeat runs. The local
-server suite passed 243 tests with five Redis tests skipped. The separate
-isolation run passed 8/8. Production data was not accessed.
 
 ## R04a — receipt ownership
 

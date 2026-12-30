@@ -170,6 +170,11 @@ if (snapshot) {
       pg(url, 'psql', psql, read('schema.sql'));
       pg(url, 'psql', [...psql, '-c', "\\copy drizzle.__drizzle_migrations(id,hash,created_at) FROM STDIN WITH (DELIMITER '|')"], ledger);
       expect(await journal(db)).toEqual(history.slice(0, 15));
+      // COPY supplied explicit IDs, so the restored sequence still starts at 1.
+      await db.query(`
+        SELECT setval(pg_get_serial_sequence('drizzle.__drizzle_migrations', 'id'), max(id), true)
+        FROM drizzle.__drizzle_migrations
+      `);
       const actual = await db.query("SELECT tablename FROM pg_tables WHERE schemaname='public'");
       expect(actual.rows.map(r => r.tablename).sort()).toEqual(tables);
       const before = schema(url);
@@ -177,6 +182,8 @@ if (snapshot) {
       expect(await runRelease(url)).toBe(files.length - 15);
       expect(await runRelease(url)).toBe(0);
       expect(await journal(db)).toEqual(history);
+      const ids = await db.query('SELECT id FROM drizzle.__drizzle_migrations ORDER BY id');
+      expect(ids.rows.map(row => row.id)).toEqual(history.map((_, i) => i + 1));
       expect(schema(url) === reference).toBe(true);
     });
   }, 120000);
