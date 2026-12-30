@@ -42,15 +42,17 @@ export function receiptFor(actionId: string, outcome: 'ok' | 'failed', errorCode
   };
 }
 
-// One bounded batch per hour. Ten minutes exceeds the 200-second channel deadline.
+// Every five minutes. Materialize once so a nested loop cannot rescan the locking LIMIT.
+// Ten minutes exceeds the 200-second channel deadline.
 export async function sweepUnfinished(db: Database): Promise<void> {
   await db.execute(sql`
-    update tool_calls set outcome = 'unknown', error_code = 'E_ACTION_UNKNOWN'
-    where outcome = 'running' and id in (
+    with batch as materialized (
       select id from tool_calls where outcome = 'running'
         and created_at < now() - interval '10 minutes'
       order by created_at, id limit 500 for update skip locked
-    )`);
+    )
+    update tool_calls set outcome = 'unknown', error_code = 'E_ACTION_UNKNOWN'
+    from batch where tool_calls.id = batch.id and tool_calls.outcome = 'running'`);
 }
 
 /** Receipts live for a day: long enough for a retry, short enough to forget. */

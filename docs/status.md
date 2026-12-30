@@ -1,6 +1,25 @@
 # Component status
 
-## R04b — database state checks (independent QA pending)
+## R04c — unfinished calls (independent QA pending)
+
+The server checks unfinished calls every five minutes. Each tick locks the
+oldest 500 eligible rows at most, skipping locked rows. Only calls still
+running for strictly more than ten minutes become `unknown` with
+`E_ACTION_UNKNOWN`. A materialized batch prevents a nested loop from
+rescanning the locking limit. The sweep never dispatches work or changes a
+receipt. A separate hourly timer prunes receipts older than 24 hours.
+Shutdown cancels both timers. A failed tick logs a fixed warning.
+
+On isolated local PostgreSQL, the old nested-loop plan updated 501 of 501
+rows. With the fix both nested-loop and hash plans updated 500. The 12
+R04c cases in `test/unfinished-call-schedule.test.ts` and `test/audit.test.ts`
+passed five consecutive runs, covering fake time, shutdown, failure logs,
+row locks, overlapping transactions and retries after a lost response.
+
+## R04b — database state checks
+
+Independent QA passed at `0afcaef`. [PR #23](https://github.com/Mostafaali10/regency/pull/23)
+merged at `aa0b8b9` with 47/47 state checks passing in CI.
 
 Migration `0016_state_check_constraints` checks existing rows before adding
 eight PostgreSQL constraints. An unrecognized state aborts the migration with
