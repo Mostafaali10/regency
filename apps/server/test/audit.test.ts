@@ -10,7 +10,11 @@ import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from '
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { Pool } from 'pg';
+import * as schema from '../src/db/schema.js';
+import { sweepUnfinished } from '../src/mcp/receipts.js';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@regency/protocol';
 import { authenticator } from './authenticator.js';
@@ -723,7 +727,6 @@ describe('D09 mutation identity', () => {
   });
 
   it('only overdue running calls become unknown in the receipt sweep', async () => {
-    const { sweepUnfinished } = await import('../src/mcp/receipts.js');
     const call = { accountId, deviceId: DEVICE_ID, tool: 'fs_read', outcome: 'running' };
     const old = new Date(Date.now() - 3600000);
     const rows = await database.db.insert(toolCalls).values([
@@ -733,6 +736,146 @@ describe('D09 mutation identity', () => {
     const outcomes = await Promise.all(rows.map(async row =>
       (await database.db.select().from(toolCalls).where(eq(toolCalls.id, row.id)))[0]!.outcome));
     expect(outcomes).toEqual(['unknown', 'running', 'ok']);
+  });
+
+  // Pin PostgreSQL's now() and hold row locks on a separate connection across statements.
+  async function inSweepTransaction(check: (db: typeof database.db) => Promise<void>) {
+    const pool = new Pool({ connectionString: config.DATABASE_URL, max: 1, lock_timeout: 1500 });
+    const db = drizzle(pool, { schema });
+    try {
+      await db.execute(sql`BEGIN`);
+      await check(db);
+    } finally {
+      await pool.end();
+    }
+  }
+
+  const overdue = sql`now() - interval '11 minutes'`;
+
+  it('R04c-07 only calls strictly older than ten minutes get E_ACTION_UNKNOWN', async () => {
+    await inSweepTransaction(async db => {
+      const created = await db.insert(toolCalls).values([599, 600, 601].map(seconds => ({
+        accountId, deviceId: DEVICE_ID, tool: 'fs_read', outcome: 'running',
+        createdAt: sql`now() - ${seconds} * interval '1 second'`,
+      }))).returning();
+      await sweepUnfinished(db);
+      for (const [index, row] of created.entries()) {
+        const [after] = await db.select().from(toolCalls).where(eq(toolCalls.id, row.id));
+        expect(after).toEqual(index === 2 ? { ...row, outcome: 'unknown', errorCode: 'E_ACTION_UNKNOWN' } : row);
+      }
+      await db.execute(sql`ROLLBACK`);
+    });
+  });
+
+  it('R04c-08 old terminal calls retain every field', async () => {
+    await inSweepTransaction(async db => {
+      const completed = await db.insert(toolCalls).values(['ok', 'failed', 'unknown'].map(outcome => ({
+        accountId, deviceId: DEVICE_ID, tool: 'fs_read', outcome, createdAt: overdue,
+        errorCode: outcome === 'ok' ? null : 'original-code',
+      }))).returning();
+      await sweepUnfinished(db);
+      for (const row of completed) {
+        expect(await db.select().from(toolCalls).where(eq(toolCalls.id, row.id))).toEqual([row]);
+      }
+      await db.execute(sql`ROLLBACK`);
+    });
+  });
+
+  async function batch(size: number, db = database.db) {
+    const tool = 'batch-' + randomUUID();
+    // The sweep is global. Put this batch ahead of any stale fixtures without deleting them.
+    await db.execute(sql`
+      WITH oldest AS (
+        SELECT least(now(), min(created_at)) - interval '1 hour' AS start_at
+        FROM tool_calls WHERE outcome = 'running'
+      )
+      INSERT INTO tool_calls (account_id, device_id, tool, outcome, created_at)
+      SELECT ${accountId}, ${DEVICE_ID}, ${tool}, 'running', start_at + n * interval '1 ms'
+      FROM oldest, generate_series(1, ${size}::int) AS n`);
+    return () => db.select({ id: toolCalls.id, outcome: toolCalls.outcome })
+      .from(toolCalls).where(eq(toolCalls.tool, tool)).orderBy(toolCalls.createdAt);
+  }
+
+  it('R04c-09 processes only the oldest 500 of 501 per tick', async () => {
+    const read = await batch(501);
+    await sweepUnfinished(database.db);
+    expect((await read()).map(row => row.outcome)).toEqual([...Array(500).fill('unknown'), 'running']);
+    await sweepUnfinished(database.db);
+    expect((await read()).map(row => row.outcome)).toEqual(Array(501).fill('unknown'));
+
+    // A nested-loop semi join can rescan a locking LIMIT for each updated row.
+    // Reproduce stale statistics without changing the shared table or other sessions.
+    await inSweepTransaction(async db => {
+      await db.execute(sql`CREATE TEMP TABLE tool_calls (LIKE public.tool_calls INCLUDING ALL) ON COMMIT DROP`);
+      await db.execute(sql`ANALYZE tool_calls`);
+      await db.execute(sql`SET LOCAL enable_hashjoin = off`);
+      await db.execute(sql`SET LOCAL enable_mergejoin = off`);
+      const reread = await batch(501, db);
+      await sweepUnfinished(db);
+      expect((await reread()).map(row => row.outcome)).toEqual([...Array(500).fill('unknown'), 'running']);
+      await db.execute(sql`ROLLBACK`);
+    });
+  });
+
+  it('R04c-10 skips a locked oldest row and still processes 500 of the other 501', async () => {
+    const read = await batch(502);
+    const first = (await read())[0]!;
+    await database.db.transaction(async tx => {
+      await tx.execute(sql`SELECT 1 FROM tool_calls WHERE id = ${first.id} FOR UPDATE`);
+      await inSweepTransaction(async db => {
+        await sweepUnfinished(db);
+        await db.execute(sql`COMMIT`);
+      });
+      expect((await read()).map(row => row.outcome)).toEqual(['running', ...Array(500).fill('unknown'), 'running']);
+    });
+    await sweepUnfinished(database.db);
+    expect((await read()).map(row => row.outcome)).toEqual(Array(502).fill('unknown'));
+  });
+
+  it('R04c-11 sweeping a lost write preserves the claim and cannot redispatch on retry', async () => {
+    const key = randomUUID();
+    const { device, receipt, saved } = await completedWrite();
+    expect((await call(key, { device, lose: true })).status).toBe(409);
+    const pending = () => database.db.select().from(mutationReceipts).where(eq(mutationReceipts.actionId, key));
+    const before = await pending();
+    expect(before[0]?.receipt).toBeNull();
+    // Recreate a crash after dispatch but before the final audit update.
+    const [lost] = await database.db.update(toolCalls).set({ outcome: 'running', createdAt: overdue, errorCode: null })
+      .where(and(eq(toolCalls.deviceId, device), eq(toolCalls.outcome, 'unknown'))).returning();
+    expect(lost).toBeDefined();
+    await sweepUnfinished(database.db);
+    expect(await database.db.select().from(toolCalls).where(eq(toolCalls.id, lost!.id)))
+      .toEqual([{ ...lost, outcome: 'unknown', errorCode: 'E_ACTION_UNKNOWN' }]);
+    const retry = await call(key, { device });
+    expect(retry.status).toBe(409);
+    expect(await retry.text()).toContain('E_ACTION_UNKNOWN');
+    expect(effects.filter(v => v.endsWith(key))).toHaveLength(1);
+    expect(await pending()).toEqual(before);
+    expect(await receipt()).toEqual(saved);
+  });
+
+  it('R04c-12 concurrent sweep and restart do not rewrite a finished row', async () => {
+    const read = await batch(1);
+    const id = (await read())[0]!.id;
+    const version = async (db: typeof database.db) => (await db.execute(sql`
+      SELECT xmin::text, ctid::text, outcome, error_code FROM tool_calls WHERE id = ${id}`)).rows;
+    await inSweepTransaction(async db => {
+      await sweepUnfinished(db);
+      const first = await version(db);
+      expect(first[0]).toMatchObject({ outcome: 'unknown', error_code: 'E_ACTION_UNKNOWN' });
+      await inSweepTransaction(async concurrent => {
+        await sweepUnfinished(concurrent);
+        await concurrent.execute(sql`COMMIT`);
+      });
+      await db.execute(sql`COMMIT`);
+      const restarted = createDb(config.DATABASE_URL);
+      try {
+        await sweepUnfinished(restarted.db);
+        expect(await version(restarted.db)).toEqual(first);
+      } finally {
+        await restarted.close();
+      }
+    });
   });
 
   it('D09 cleanup removes only receipts older than 24 hours', async () => {

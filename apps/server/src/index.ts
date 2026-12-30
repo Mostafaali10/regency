@@ -24,15 +24,15 @@ channel = attachAgentChannel(app.server, { log: app.log, database: database.db, 
 
 await app.listen({ port: config.PORT, host: config.HOST });
 
-// A receipt is only useful until the client stops retrying. Sweeping hourly keeps the table at
-// roughly one day of mutating calls without a separate worker to run.
-const receiptSweep = setInterval(() => {
-  void sweepUnfinished(database.db).catch(() => app.log.warn("Unfinished call sweep failed"));
-  void pruneReceipts(database.db).catch((error: unknown) => {
-    app.log.warn({ err: (error as Error).message }, 'could not prune mutation receipts');
-  });
+const unfinishedSweep = setInterval(() => {
+  void sweepUnfinished(database.db).catch(() => app.log.warn('Unfinished call sweep failed'));
+}, 5 * 60 * 1000);
+unfinishedSweep.unref();
+
+const receiptPrune = setInterval(() => {
+  void pruneReceipts(database.db).catch(() => app.log.warn('Could not prune mutation receipts'));
 }, 60 * 60 * 1000);
-receiptSweep.unref();
+receiptPrune.unref();
 
 let shuttingDown = false;
 
@@ -45,7 +45,8 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
 
   // Stop accepting connections, drop agent sockets, then close the pool. A dropped channel
   // fails closed on the device side: results are never replayed.
-  clearInterval(receiptSweep);
+  clearInterval(unfinishedSweep);
+  clearInterval(receiptPrune);
   channel?.close();
   await app.close();
   await database.close();
