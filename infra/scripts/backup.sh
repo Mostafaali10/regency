@@ -23,6 +23,23 @@ echo "dumping to $DUMP"
 # backup that carried it would hand a restore the very rows it is supposed to re-apply.
 pg_dump --dbname="$DATABASE_URL" --format=custom --file="$DUMP" --exclude-table=revocations
 
+# The ledger is not in the dump, so the dump alone cannot say whether the database it came from
+# had revocations to re-apply. A restore into a rebuilt box has no ledger table at all, and an
+# empty or absent table looks exactly like a database where nothing was ever revoked. Record the
+# count next to the dump so restore.sh can tell those two apart and refuse the ambiguous case.
+MANIFEST="$BACKUP_DIR/regency-$STAMP.manifest"
+LEDGER_ROWS="$BACKUP_DIR/regency-$STAMP.ledger.csv"
+REVOCATIONS="$(psql -XAt --set=ON_ERROR_STOP=1 --dbname="$DATABASE_URL" \
+  --command="SELECT CASE WHEN to_regclass('public.revocations') IS NULL THEN -1 ELSE (SELECT count(*) FROM revocations) END")"
+printf 'stamp=%s\nrevocations=%s\n' "$STAMP" "$REVOCATIONS" > "$MANIFEST"
+# The count alone cannot tell two snapshots apart. The rows themselves can, so they travel with
+# the dump and a restore is only accepted when every one of them is present afterwards.
+if [[ "$REVOCATIONS" =~ ^[0-9]+$ ]] && [[ "$REVOCATIONS" -gt 0 ]]; then
+  psql --no-password --set=ON_ERROR_STOP=1 --dbname="$DATABASE_URL" \
+    --command="\copy (SELECT subject_type, subject_id FROM revocations ORDER BY subject_type, subject_id) TO '$LEDGER_ROWS' WITH (FORMAT csv, HEADER true)"
+fi
+echo "ledger at snapshot: $REVOCATIONS revocations (manifest $MANIFEST)"
+
 if [[ -z "$BACKUP_REMOTE" ]]; then
   echo "ERROR: BACKUP_REMOTE is not set." >&2
   echo "  $DUMP is a local staging copy, not a backup." >&2
@@ -42,6 +59,9 @@ else
   # A listing only proves a name exists: an object truncated by a failed multipart upload still
   # appears in it. This reads the stored object back and compares it byte for byte with the local
   # dump, which is the only thing that answers "could I restore from this".
+  rclone copyto "$MANIFEST" "$BACKUP_REMOTE/regency-$STAMP.manifest"
+  if [[ -f "$LEDGER_ROWS" ]]; then rclone copyto "$LEDGER_ROWS" "$BACKUP_REMOTE/regency-$STAMP.ledger.csv"; fi
+
   LOCAL_SHA="$(sha256sum "$DUMP" | awk '{print $1}')"
   REMOTE_SHA="$(rclone cat "$TARGET" | sha256sum | awk '{print $1}')"
   if [[ "$LOCAL_SHA" != "$REMOTE_SHA" ]]; then

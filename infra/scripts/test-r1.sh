@@ -2,6 +2,8 @@
 set -euo pipefail
 export DATABASE_URL=postgres://localhost/mock RESTORE_CONFIRM=yes RESTORE_STOP_SERVER=1 COMPOSE_FILE=README.md
 export trace=$(mktemp)
+# The ledger guard is proven separately below; the loop here is about stop/start ordering.
+export RESTORE_ALLOW_UNPROVEN_LEDGER=1
 trap 'rm -f "$trace" "$trace.data"' EXIT
 docker() { case "$*" in *stop*) echo stop >> "$trace";; *start*) echo start >> "$trace";; esac; }
 pg_restore() { [[ $fail != restore ]]; }
@@ -34,6 +36,21 @@ for fail in restore reconcile probe ok; do
   if bash infra/scripts/restore.sh README.md; then [[ $fail == ok ]]; else [[ $fail != ok ]]; fi
   if [[ $fail == ok ]]; then [[ $(cat "$trace") == $'stop\nstart' ]]; else [[ $(cat "$trace") == stop ]]; fi
 done
+# A snapshot with no manifest cannot say how many revocations it carried, so a rebuilt database
+# looks identical to one where nothing was ever revoked. That case must stop with the server down.
+: > "$trace"
+unset RESTORE_ALLOW_UNPROVEN_LEDGER
+fail=ok
+if bash infra/scripts/restore.sh README.md; then
+  echo 'restore.sh finished a snapshot with no manifest: the ledger guard did not fire' >&2
+  exit 1
+fi
+if [[ "$(cat "$trace")" != stop ]]; then
+  echo 'the ledger guard fired after the server was started' >&2
+  exit 1
+fi
+export RESTORE_ALLOW_UNPROVEN_LEDGER=1
+
 export BACKUP_REMOTE=mock:
 unset DATABASE_URL
 fail=delete
