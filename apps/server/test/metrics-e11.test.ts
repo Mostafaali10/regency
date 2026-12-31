@@ -49,6 +49,16 @@ function valueOf(text: string, series: string): number | null {
 }
 
 describe('E11: the deployment can see what it is doing', () => {
+  it('R26 exposes the zero gauge and refusal counter before any device or refusal', async () => {
+    await app.inject({ method: 'GET', url: '/api/health' });
+    const { body } = await app.inject({ method: 'GET', url: '/metrics' });
+    expect.soft(valueOf(body, 'regency_agent_connections_open')).toBe(0);
+    expect.soft(valueOf(body, 'regency_rate_limit_refusals_total')).toBe(0);
+    expect(body).toContain('regency_http_request_duration_ms_sum{');
+    expect(body).toContain('regency_http_request_duration_ms_count{');
+    expect(body).toContain('regency_http_requests_total{');
+  });
+
   it('counts the requests it answers, by route and status', async () => {
     await app.inject({ method: 'GET', url: '/api/health' });
     await app.inject({ method: 'GET', url: '/api/health' });

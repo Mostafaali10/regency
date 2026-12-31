@@ -78,6 +78,12 @@ export function renderMetrics(): string {
     `regency_build_info{version="${escapeLabel(SERVER_VERSION)}"} 1`,
   ];
 
+  // The first scrape must distinguish an idle server from an absent metric.
+  if (!gauges.has(keyOf('regency_agent_connections_open', {}))) setGauge('regency_agent_connections_open', 0);
+  if (![...counters.values()].some(row => row.name === 'regency_rate_limit_refusals_total')) {
+    lines.push('# TYPE regency_rate_limit_refusals_total counter', 'regency_rate_limit_refusals_total 0');
+  }
+
   const names = [
     ...new Set([...counters.values(), ...summaries.values(), ...gauges.values()].map((series) => series.name)),
   ].sort();
