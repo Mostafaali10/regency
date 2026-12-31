@@ -1,6 +1,10 @@
 # Component status
 
-## R05 — consistent admission (independent QA pending)
+## R05 — consistent admission
+
+Owner-reported independent QA at `2c48009` found 2 web and 3 server failures
+before the fixes and 13 web and 67 server passes afterward. PR #25 merged
+as `8c2a85a`. [Main CI passed](https://github.com/Mostafaali10/regency/actions/runs/52930299530).
 
 The first signed-in request creates a waiting account even if the dashboard
 loads before the sign-in landing page. Only the landing request can spend a
@@ -33,7 +37,6 @@ issuance produced 201 and a pending device for both dashboard and native
 codes. Identification returned 200. After the fix all three requests
 returned 403. No device, grant or pairing request was added. The three new
 cases in `test/pairing.test.ts` and all 13 earlier R05 cases passed locally.
-Independent review of the fix is pending.
 
 The invitation link uses `/join/[code]` followed by sign-in and
 `POST /api/signup/landing`. There is no separate magic-link provider in
@@ -99,7 +102,11 @@ rows and journal on failure, fresh installs and repeat runs. The local
 server suite passed 243 tests with five Redis tests skipped. The separate
 isolation run passed 8/8. Production data was not accessed.
 
-## R06 — atomic invite redemption (independent QA pending)
+## R06 — atomic invite redemption
+
+Owner-reported independent QA at `85c38a6` found 3 server failures before
+the fix and 12 passes afterward. PR #26 merged as `46a2a65`.
+[Main CI passed](https://github.com/Mostafaali10/regency/actions/runs/52931426984).
 
 The landing handler locks the signed-in user inside a PostgreSQL transaction.
 The user exists before the first account lookup, so two sessions for the same
@@ -120,22 +127,24 @@ nothing. Reopening the reusable link can still spend a remaining place.
 The raw invite code has no server-side timestamp. No live browser or
 production data was used.
 
-## R04 — build identification (independent QA pending)
+## R04 — build identification
 
-Independent QA at `c31aede` saw two static failures on the base and two
-passes on the branch. [CI](https://github.com/Mostafaali10/regency/actions/runs/52724667872)
-verified all three HTTP paths. The isolated health runs collected no tests
-because the builds of `@regency/protocol` and `@regency/mcp-tools` were missing.
-Build the workspace in each isolated checkout and repeat the health comparison.
+PR #21 included `731060b`. After building `@regency/protocol` and
+`@regency/mcp-tools`, the same `test/health.test.ts` ran against isolated
+server sources. On `15f2df6` two cases failed and three passed. On
+`731060b` all five passed, including the unstamped revision fallback and
+the 503 readiness response. This closes the earlier test collection gap.
 
-Local `node --test tests/ci/audit.test.mjs` passed 8/8, including the
-landing header and CI build arguments. Server `test/health.test.ts` passed
-5/5, including the unstamped fallback and existing 200/503 JSON contracts.
-The hosted Web and Server smoke tests compare the HTTP revision with the
-checkout and image label while passing a different runtime value. See the
-PR run for the actual image results. Production has not been probed.
+[Main CI at aa6cf42](https://github.com/Mostafaali10/regency/actions/runs/52932626326/job/163878917169)
+reported R04 PASS on `/`, `/api/health` and `/api/health/ready`.
+`X-Regency-Revision` and each image's revision label matched the checkout.
+The checks ran against CI containers. Production was not probed.
 
-## R07 — sign-out confirmation (independent QA pending)
+## R07 — sign-out confirmation
+
+Owner-reported independent QA at `3405183` found 6 web and 1 server failures
+before the fix and 6 web and 2 server passes afterward. PR #27 merged as
+`aa6cf42`. [Main CI passed](https://github.com/Mostafaali10/regency/actions/runs/52932626326).
 
 Better Auth can return success even if its session delete has no effect.
 Before forwarding that response or clearing cookies, the server checks
@@ -443,7 +452,9 @@ executed).
   signed up (`test/invites-e07.test.ts`). Rows invited before the column existed show as
   "invited before addresses were stored" rather than being guessed at.
 - The server image carries the deploy layout, not the repository: the runtime stage is what `pnpm deploy --filter @regency/server --prod --legacy` produces (46.7 MB measured: dist, production node_modules, no apps, no tests). `pnpm deploy --filter @regency/server --prod` in
-  CI asserts that shape and prints the size, because the development machine has no Docker. The web image still copies the repository; trimming it means Next standalone output, a separate change.
+  CI asserts that shape and prints the size, because the development machine has no Docker.
+- The web build stage uses the repository. The runtime stage copies `apps/web/.next/standalone`,
+  `apps/web/.next/static` and `apps/web/public` from that stage and runs `node apps/web/server.js`.
 - Pair codes live in a store chosen by the deployment (`lib/pairing-store.ts`): memory when there is
   one process, Redis when `REDIS_URL` is set, and both are held to the same contract test. A restart
   still costs one sign-in in the memory case. CI runs a redis:7-alpine service and the Redis half of the contract test against it, because
