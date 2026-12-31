@@ -6,6 +6,16 @@ import test from 'node:test';
 
 const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
 
+test('R26a limits each service log and exercises Docker rotation', () => {
+  const compose = readFileSync('docker-compose.yml', 'utf8').replaceAll('\r\n', '\n');
+  for (const service of ['caddy', 'web', 'server', 'postgres']) {
+    const section = compose.split('\n  ' + service + ':\n')[1].split(/\n {2}\S/)[0];
+    assert.match(section, /^ {4}logging: \*log-limits$/m, service);
+  }
+  assert.match(compose, /driver: json-file\s+options:\s+max-size: "10m"\s+max-file: "3"/);
+  assert.ok(workflow.includes('bash infra/scripts/test-log-rotation.sh'));
+});
+
 test('CI cancels only superseded pull requests and isolates every main run', () => {
   const policy = workflow.split('concurrency:')[1].split('jobs:')[0];
   assert.ok(policy.includes("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"));

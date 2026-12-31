@@ -1,10 +1,18 @@
 # One VPS, one compose file. See infra/README.md for the operational rules.
 name: regency
 
+# Four services × three files × 10 MiB, roughly 120 MiB before rotation overhead.
+x-log-limits: &log-limits
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    logging: *log-limits
     depends_on:
       web:
         condition: service_healthy
@@ -32,6 +40,7 @@ services:
     # the VM drove it to swap and took the site down with it.
     image: ghcr.io/mostafaali10/regency-web:${REGENCY_RELEASE_SHA:?Set REGENCY_RELEASE_SHA to the full release commit}
     restart: unless-stopped
+    logging: *log-limits
     environment:
       NODE_ENV: production
       # Server-side calls from the Next.js route handlers go over the compose network.
@@ -49,6 +58,7 @@ services:
   server:
     image: ghcr.io/mostafaali10/regency-server:${REGENCY_RELEASE_SHA:?Set REGENCY_RELEASE_SHA to the full release commit}
     restart: unless-stopped
+    logging: *log-limits
     env_file:
       - .env
     environment:
@@ -77,6 +87,7 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *log-limits
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-regency}
       # No default: a stack that starts with a guessable password is a stack someone will

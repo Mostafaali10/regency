@@ -201,6 +201,7 @@ jobs:
           cp .env.example .env
           docker compose config --quiet
           docker compose config --services
+          bash infra/scripts/test-log-rotation.sh
 
       - name: The backup target preflight refuses to pass without a remote
         id: backup_remote
