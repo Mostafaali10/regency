@@ -64,8 +64,9 @@ describe('Audit history', () => {
     expect(response.body).not.toContain('other.private');
     const auth = authenticator();
     await auth.enrol(database.db, owner!.id);
+    const tied = new Date();
     await database.db.insert(auditEvents).values(Array.from({ length: 5001 }, (_, n) =>
-      ({ ...event, accountId: owner!.id, action: 'page.' + n })));
+      ({ ...event, createdAt: tied, accountId: owner!.id, action: 'page.' + n })));
     const page = async (cursor?: string) => {
       const proof = await auth.confirm(app, cookie, 'audit.export');
       const r = await app.inject({ method: 'POST', url: '/api/audit/export', payload: { cursor },
@@ -78,6 +79,8 @@ describe('Audit history', () => {
     expect(first.nextCursor).toBeTruthy();
     const last = await page(first.nextCursor);
     expect(last.complete).toBe(true);
+    expect(last.nextCursor).toBeNull();
+    expect(new Set([...first.events, ...last.events].map(row => row.id)).size).toBe(first.counts.events);
     const actions = [...first.events, ...last.events].map(e => e.action);
     expect(actions).not.toContain('other.private');
     expect(new Set(actions.filter(a => a.startsWith('page.'))).size).toBe(5001);

@@ -447,6 +447,14 @@ acknowledgements, staged append cancellation and process-tree exit. One
 Windows run measured 21 ms from revoke to acknowledgement with both processes
 gone. Timing depends on the machine. Prompt tests use a simulated approval UI.
 
+### R22 — download complete audit exports across pages
+
+The dashboard follows both cursors and requests fresh confirmation per page.
+Cancellation, repeated cursors or mismatched unique row counts stop the
+download. Both browser logic checks failed before and passed after. The
+PostgreSQL test covers 5,001 tied events with another account excluded.
+Local web 88/88, server 317 passed with 9 skipped, isolation 8/8.
+
 ## Audit batch 4 (local verification only)
 
 The owner approved D19 and the corresponding AGENTS.md revision for D06.

@@ -100,12 +100,42 @@ export function SafetyPanel() {
     setBusy(true);
     setError(null);
     try {
-      const response = await sendWithStepUp({ action: "audit.export" }, headers =>
-        fetch("/api/audit/export", { method: "POST", headers, cache: "no-store" }),
-      );
-      if (!response.ok) throw new Error("Export failed.");
+      type Row = { id: string };
+      type Page = {
+        complete: boolean; nextCursor: unknown;
+        counts: { calls: number; events: number }; calls: Row[]; events: Row[];
+      };
+      async function readPage(cursor?: unknown): Promise<Page> {
+        const response = await sendWithStepUp({ action: "audit.export" }, headers =>
+          fetch("/api/audit/export", {
+            method: "POST", cache: "no-store",
+            headers: { ...headers, "content-type": "application/json" },
+            body: JSON.stringify({ cursor }),
+          }),
+        );
+        if (!response.ok) throw new Error("Export failed.");
+        return response.json();
+      }
+      const data = await readPage();
+      const seen = new Set<string>();
+      while (!data.complete) {
+        const key = JSON.stringify(data.nextCursor);
+        if (!data.nextCursor || seen.has(key)) throw new Error("Invalid export cursor.");
+        seen.add(key);
+        const page = await readPage(data.nextCursor);
+        data.calls.push(...page.calls);
+        data.events.push(...page.events);
+        data.complete = page.complete;
+        data.nextCursor = page.nextCursor;
+      }
+      for (const group of ["calls", "events"] as const) {
+        const rows = data[group];
+        if (rows.length !== data.counts[group] || new Set(rows.map(row => row.id)).size !== rows.length) {
+          throw new Error("Incomplete export.");
+        }
+      }
       const link = document.createElement("a");
-      link.href = URL.createObjectURL(await response.blob());
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
       link.download = "regency-audit.json";
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
@@ -207,7 +237,7 @@ export function SafetyPanel() {
       <button type="button" className="button secondary" onClick={() => void download()} disabled={busy}>
         Export activity
       </button>
-      <p className="muted">Includes up to 5,000 recent tool calls and 5,000 account events.</p>
+      <p className="muted">Large exports require confirmation for each page. Cancelling stops the download.</p>
       {activity === null ? (
         <p className="muted">Loading…</p>
       ) : activity.length === 0 ? (
