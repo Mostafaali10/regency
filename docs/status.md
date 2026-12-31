@@ -315,6 +315,13 @@ the local journal. The server suite passed 196 tests with five Redis tests
 skipped locally. The separate isolation run passed 8/8. No production data
 was inspected or migrated.
 
+### MCP device error handling
+
+Both negative responses and channel exceptions use the protocol message for
+the code. Unrecognized exceptions map to E_INTERNAL. Three HTTP tests found
+the private marker before the change. All 15 MCP tests passed afterward.
+Local server 320 passed with 9 skipped, web 86/86, isolation 8/8.
+
 ## R11 — pairing code lifecycle (independent QA pending)
 
 Short codes have eight characters. The dash is for display. Identification

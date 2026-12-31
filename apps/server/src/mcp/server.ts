@@ -1,3 +1,4 @@
+import { ErrorCode, errorBody } from '@regency/protocol';
 import { sealIp } from '../lib/ip.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -487,7 +488,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             clientId: caller.clientId,
           });
 
-          const errorCode = answer.ok ? null : (answer.error?.code ?? null);
+          const errorCode = answer.ok ? null : (answer.error?.code ?? 'E_INTERNAL');
           const saved = await finishToolCall({
             claim,
             ...trail,
@@ -508,7 +509,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
               content: [
                 {
                   type: 'text',
-                  text: JSON.stringify(answer.ok ? answer.result : { error: answer.error }),
+                  text: JSON.stringify(answer.ok ? answer.result : { error: errorBody(errorCode ?? 'E_INTERNAL') }),
                 },
               ],
               isError: !answer.ok,
@@ -517,7 +518,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
         } catch (error) {
           // The device dropped, timed out, or refused the scope. That is a tool failure the
           // client can act on, not a broken server, so it comes back inside the result.
-          const code = (error as { code?: string }).code ?? 'E_INTERNAL';
+          const code = ErrorCode.safeParse((error as { code?: unknown } | null)?.code).data ?? 'E_INTERNAL';
           // A refusal the device stated is a failure the client can act on, so it comes back with
           // its reason. A dropped channel is not: nothing says whether the call ran, so the receipt
           // is the only honest answer, and the claim keeps a retry from running it a second time.
@@ -541,12 +542,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
               content: [
                 {
                   type: 'text',
-                  text: JSON.stringify({
-                    error: {
-                      code,
-                      message: (error as Error).message,
-                    },
-                  }),
+                  text: JSON.stringify({ error: errorBody(code) }),
                 },
               ],
               isError: true,
