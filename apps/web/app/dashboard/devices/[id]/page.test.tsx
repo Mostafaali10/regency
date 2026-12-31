@@ -83,6 +83,18 @@ describe("R13 device page", () => {
     await expect(render("pc-a")).rejects.toThrow("NEXT_REDIRECT:/signin");
   });
 
+  it("re-reads on reload instead of serving the previous render", async () => {
+    request.mockResolvedValueOnce(Response.json(devices));
+    expect(texts(await render("lt b/1"))).toContain("offline");
+    // The machine connects; a reload (and a bfcache restore, which triggers the same re-read
+    // through RefreshOnRestore) must show the new state, not the snapshot from before.
+    request.mockResolvedValueOnce(
+      Response.json(devices.map((d) => (d.id === "lt b/1" ? { ...d, connected: true } : d))),
+    );
+    expect(texts(await render("lt b/1"))).toContain("online");
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
   it("does not hide a real failure as a missing device", async () => {
     request.mockResolvedValueOnce(new Response(null, { status: 500 }));
     await expect(render("pc-a")).rejects.toThrow("500");

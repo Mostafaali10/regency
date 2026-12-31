@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import ReadFilePanel from "../../read-file-panel";
+import { RefreshOnRestore } from "../../refresh-on-restore";
 import { notFound, redirect } from "next/navigation";
 import { readDevices, resolveDevice } from "../../device-detail";
 import { deviceState, deviceStateLabel, lastSeenLabel } from "../../device-status";
@@ -27,6 +28,7 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
 
   return (
     <main>
+      <RefreshOnRestore />
       <h1>{device.name}</h1>
       <div className="panel">
         <p>

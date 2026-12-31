@@ -28,7 +28,9 @@ import { attachAgentChannel, type AgentChannel } from '../src/ws/channel.js';
 
 const EMAIL = 'audit@example.test';
 const TEST_TOKEN = 'audit-test-token-0123456789';
-const DEVICE_ID = '99999999-8888-4777-8666-555555555555';
+// Unique to this suite: the test database is shared, and mcp-client-compatibility uses its own
+// fixed device id. Sharing one row made this suite fail in full runs and pass alone.
+const DEVICE_ID = '88888888-7777-4666-8555-444444444444';
 
 const config = loadConfig({
   NODE_ENV: 'test',

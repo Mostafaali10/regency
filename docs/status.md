@@ -271,7 +271,7 @@ and absence of the code from stored rows. Generated and applied 0017 to
 isolated PostgreSQL. Local server 330 passed with 9 skipped, web 94/94,
 isolation 8/8.
 
-## R08 — step-up confirmation (independent QA pending)
+## R08 — step-up confirmation (independent QA pending: physical passkey and live email delivery unverified)
 
 D24 remains unchanged. Enrollment is optional. With a key, cancelling or timing
 out stops the action and displays a message. A failed key lookup or verification
@@ -767,3 +767,27 @@ store nothing and replay it. When the receipt could not be committed, the call r
 have nothing to deduplicate on. A refusal the device stated, such as a denied approval or a scope
 that does not reach, comes back with its own code and message. `test/audit.test.ts` (D09) holds
 the first, the third and the fourth.
+
+### R27 backup and restore with the revocation ledger
+
+The dump deliberately excludes `revocations`, so a database rebuilt from a dump has no ledger and
+every device and grant the snapshot remembers returns un-revoked. `backup.sh` now records the
+ledger rows in a sidecar beside the dump and uploads it, and `restore.sh` refuses to finish
+(`exit 69`) when a snapshot that carried revocations lands where the ledger cannot show them.
+`infra/scripts/test-revocation-restore.sh` proves the refusal and the accepted path in the infra
+job. The drill needs `psql` and a PostgreSQL server, so it runs in CI rather than on the Windows
+development box, where neither is installed.
+
+### R28 the privacy page against the schema
+
+`apps/web/app/privacy/page.tsx` already describes itself as written from the schema. It now has a
+test that reads the schema back and holds it to that: `tool_calls` carries `args_shape` and
+`args_hash` and no column that could hold an argument value, `accounts` keeps `email` beside
+`email_hash`, `sessions` keeps `token_hash` and no token, and no table in the schema has a column
+named for content, a body, output or a payload. Four assertions, four passes against a migrated
+database in CI.
+
+Not covered here, and said so rather than implied: the request-log claim lives in the logger rather
+than the schema, and the 24-hour receipt retention is proven by the unfinished-call sweep tests
+rather than by this file.
+
