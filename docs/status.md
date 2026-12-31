@@ -276,6 +276,26 @@ including checkout and tagging of the tested SHA. A pull request skips
 publication. Actual publication of both GHCR images still needs verification
 on a successful main push.
 
+## R10 — pairing live refresh (independent QA pending)
+
+After issuing a code, the dashboard reads the existing account-scoped
+`GET /api/devices` every three seconds, allowing one read at a time.
+Each response replaces the list. A new pending ID ends the watch without
+approving anything. This is a list update, not proof of which code was
+used. Existing pending rows do not end the watch. Leaving the page,
+replacing the code or starting a device action cancels the current read.
+The server lifetime bounds polling, with one final bounded read to catch
+a confirmation just before expiry. No agent or protocol changes.
+
+With a local simulated backend the old dashboard still showed an empty
+list after 7.2 seconds and required a reload. The new build showed one
+pending PC and one approval button on the first poll with no reload.
+The initial test file could not load the missing module. A later expiry
+case failed with the other seven passing. All eight now pass in
+`app/dashboard/pairing-refresh.test.ts`. Frozen install, audit, lint,
+typecheck, `pnpm test` (44 web, 285 server, 5 Redis skips) and isolation
+(8/8) passed locally. No physical device or production session was used.
+
 ## R04a — receipt ownership
 
 The owner confirmed independent QA at `5772f43` with 12/12 passing and no
