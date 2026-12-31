@@ -1,5 +1,5 @@
-﻿import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { eq, inArray } from 'drizzle-orm';
+﻿import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
 import { accounts, inviteRedemptions, invitedEmails, waitlistEntries } from '../src/db/schema.js';
@@ -377,6 +377,101 @@ describe('invite links and the waitlist', () => {
     // A stranger who is not an operator cannot see the line at all.
     const refused = await app.inject({ method: 'GET', url: '/api/operator/waitlist', headers: { cookie: personCookie } });
     expect(refused.statusCode).toBe(404);
+  });
+});
+
+describe('R06 atomic invite redemption', () => {
+  async function lastPlace(label: string) {
+    const cookie = await allowlisted(address('owner-' + label));
+    const me = await app.inject({ method: 'GET', url: '/api/me', headers: { cookie } });
+    expect(me.statusCode).toBe(200);
+    const { id, invite } = me.json();
+    await database.db.update(accounts).set({ inviteQuota: 1 }).where(eq(accounts.id, id));
+    return invite.code as string;
+  }
+
+  const spends = (code: string) => database.db.select().from(inviteRedemptions).where(eq(inviteRedemptions.code, code));
+
+  async function race(code: string, first: string, second: string) {
+    // Hold the inviter until both HTTP requests overlap in PostgreSQL, regardless of runner speed.
+    const { pending } = await database.db.transaction(async tx => {
+      await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.inviteCode, code)).for('update');
+      const pending = Promise.all([landing(first, code), landing(second, code)]);
+      await vi.waitFor(async () => {
+        const blocked = await database.db.execute(sql`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+        `);
+        expect(blocked.rows[0]!.n).toBeGreaterThanOrEqual(2);
+      }, { timeout: 3000 });
+      return { pending };
+    });
+    return pending;
+  }
+
+  it('gives the last place to one of two concurrent applicants', async () => {
+    const code = await lastPlace('quota');
+    const a = await signIn(address('race-a'));
+    const b = await signIn(address('race-b'));
+    const results = await race(code, a, b);
+    expect(results.map(r => r.body.state).sort()).toEqual(['admitted', 'waitlisted']);
+    const spent = await spends(code);
+    expect(spent).toHaveLength(1);
+    for (const [i, cookie] of [a, b].entries()) {
+      const me = await app.inject({ method: 'GET', url: '/api/me', headers: { cookie } });
+      if (results[i]!.body.state === 'admitted') expect(me.json().id).toBe(spent[0]!.inviteeAccountId);
+      else expect(me.statusCode).toBe(401);
+    }
+  });
+
+  it('serializes two first landings for one person and spends only once', async () => {
+    const code = await lastPlace('same');
+    const email = address('repeat');
+    const results = await race(code, await signIn(email), await signIn(email));
+    expect(results.map(r => r.body.reason).sort()).toEqual(['already', 'invite']);
+    expect(await spends(code)).toHaveLength(1);
+    expect(await database.db.select().from(waitlistEntries)).toHaveLength(0);
+  });
+
+  it.each(['accounts', 'waitlist_entries'])('rolls back a failed %s write and permits one retry', async table => {
+    const code = await lastPlace(table);
+    const email = address('fault-' + table);
+    const cookie = await signIn(email);
+    expect((await landing(cookie)).body.state).toBe('waitlisted');
+    const hash = hashEmail(email);
+    const column = table === 'accounts' ? 'admission' : 'status';
+    // Scope this temporary fault to one synthetic address on the isolated test database.
+    const target = sql.identifier(table);
+    const fault = sql.identifier('r06_' + hash.slice(0, 16));
+    await database.db.execute(sql`ALTER TABLE ${target} ADD CONSTRAINT ${fault}
+      CHECK (email_hash <> ${sql.raw("'" + hash + "'")} OR ${sql.identifier(column)} <> 'admitted') NOT VALID`);
+    try {
+      const failed = await landing(cookie, code);
+      expect(failed.status).toBe(500);
+      expect(failed.body.code).toBe('E_INTERNAL');
+    } finally {
+      await database.db.execute(sql`ALTER TABLE ${target} DROP CONSTRAINT ${fault}`);
+    }
+    expect(await spends(code)).toHaveLength(0);
+    const [member] = await database.db.select().from(accounts).where(eq(accounts.emailHash, hash));
+    expect(member).toMatchObject({ admission: 'waiting', admittedAt: null, invitedByAccountId: null });
+    const [entry] = await database.db.select().from(waitlistEntries).where(eq(waitlistEntries.emailHash, hash));
+    expect(entry).toMatchObject({ status: 'waiting', admittedAt: null });
+    expect((await landing(cookie, code)).body).toEqual({ state: 'admitted', reason: 'invite' });
+    expect(await spends(code)).toHaveLength(1);
+    const [closed] = await database.db.select().from(waitlistEntries).where(eq(waitlistEntries.emailHash, hash));
+    expect(closed).toMatchObject({ status: 'admitted', accountId: member!.id });
+  });
+
+  it('does not spend a place when the browser omits the expired cookie', async () => {
+    const code = await lastPlace('expiry');
+    const cookie = await signIn(address('expired'));
+    expect((await landing(cookie)).body.state).toBe('waitlisted');
+    expect(await spends(code)).toHaveLength(0);
+    const fresh = await landing(cookie, code);
+    expect(fresh.body.reason).toBe('invite');
+    expect(String(fresh.setCookie)).toContain('Max-Age=0');
+    expect(await spends(code)).toHaveLength(1);
   });
 });
 

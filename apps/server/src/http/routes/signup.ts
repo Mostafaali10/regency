@@ -1,4 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { eq } from 'drizzle-orm';
+import { authUser } from '../../db/auth-schema.js';
 import type { Database } from '../../db/client.js';
 import type { Config } from '../../lib/config.js';
 import type { Auth } from '../../lib/auth.js';
@@ -66,9 +68,13 @@ export const signupRoutes: FastifyPluginAsync<SignupOptions> = async (app, optio
     }
 
     const code = readInviteCookie(request.headers.cookie);
-    const outcome = await landSignup(database, config, {
-      user: { id: session.user.id, email: session.user.email, name: session.user.name },
-      code,
+    const outcome = await database.transaction(async tx => {
+      // Two first landings can precede the account row. Serialize on the identity
+      // that already exists, then commit the spend, admission and waitlist together.
+      const [user] = await tx.select({ id: authUser.id, email: authUser.email, name: authUser.name })
+        .from(authUser).where(eq(authUser.id, session.user.id)).for('no key update');
+      if (!user) return null;
+      return landSignup(tx, config, { user, code });
     });
 
     // Spent or not, the code does not stay in the browser: a landing is the only moment it could

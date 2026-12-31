@@ -1,8 +1,9 @@
-import { drizzle } from 'drizzle-orm/node-postgres';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema.js';
 
-export type Database = ReturnType<typeof createDb>['db'];
+// Domain operations can run on the pool or within a caller's PostgreSQL transaction.
+export type Database = NodePgDatabase<typeof schema>;
 
 /**
  * One pool per process. Call close() on shutdown so the process can exit.

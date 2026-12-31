@@ -1,5 +1,26 @@
-import { describe, expect, it } from 'vitest';
+import { NextRequest } from 'next/server';
+import { describe, expect, it, vi } from 'vitest';
 import { initials, inviteLink, inviteMenuLabel, isInviteCode } from './invite-code';
+import { GET } from './join/[code]/route';
+
+it('R06 expires the join cookie exactly fifteen minutes after opening the link', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    const code = 'abc12def34';
+    const response = await GET(new NextRequest('https://example.test/join/' + code), {
+      params: Promise.resolve({ code }),
+    });
+    expect(response.cookies.get('regency_invite')).toMatchObject({
+      value: code, httpOnly: true, sameSite: 'lax', path: '/', maxAge: 900,
+    });
+    const header = response.headers.get('set-cookie');
+    expect(header).toContain('Max-Age=900');
+    expect(header).toContain('Expires=Thu, 01 Jan 2026 00:15:00 GMT');
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 describe('inviteMenuLabel', () => {
   it('reads the way the owner wrote it', () => {
