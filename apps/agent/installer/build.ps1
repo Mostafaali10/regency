@@ -60,8 +60,12 @@ Compress-Archive -LiteralPath $items -DestinationPath $zip -Force
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 Write-Host "SHA-256 $hash"
 if (!$FrameworkDependent) {
-    $manifest = Join-Path $PSScriptRoot '../../web/agent-release.json'
-    [ordered]@{version = $Version; sha256 = $hash} | ConvertTo-Json | Set-Content -LiteralPath $manifest -Encoding ASCII
+        # This zip is not the file the download page links: the page links the installer Inno Setup
+    # builds afterwards, so its digest cannot be written here. Writing it here published a
+    # checksum for a different file. The zip keeps its own record, and the release workflow
+    # verifies the installer against apps/web/agent-release.json before anything is attached.
+    $zipRecord = Join-Path $PSScriptRoot '../../web/agent-zip.json'
+    [ordered]@{version = $Version; zip_sha256 = $hash} | ConvertTo-Json | Set-Content -LiteralPath $zipRecord -Encoding ASCII
     & (Join-Path $PSScriptRoot 'test-package.ps1') -Zip $zip
 }
 
