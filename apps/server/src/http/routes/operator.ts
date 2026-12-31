@@ -133,11 +133,13 @@ export const operatorRoutes: FastifyPluginAsync<OperatorOptions> = async (app, o
    */
   app.get('/api/operator/waitlist', async request => {
     await operator(request);
-    const entries = await listWaitlist(database, config);
-    return {
-      waiting: entries.filter(entry => entry.status === 'waiting').length,
-      entries,
-    };
+    const query = request.query as { limit?: string; offset?: string };
+    const limit = Number(query.limit ?? 25);
+    const offset = Number(query.offset ?? 0);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) {
+      refuse(400, 'E_BAD_ARGS', 'Invalid waitlist page.');
+    }
+    return listWaitlist(database, config, limit, offset);
   });
 
   /**

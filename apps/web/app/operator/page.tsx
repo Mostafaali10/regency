@@ -1,5 +1,6 @@
 "use client";
 
+import { Waitlist } from './waitlist';
 import { useEffect, useState } from "react";
 
 type OperatorAccount = {
@@ -100,6 +101,7 @@ export default function OperatorPage() {
           ))}
         </tbody>
       </table>
+      <Waitlist />
     </main>
   );
 }
