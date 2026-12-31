@@ -44,6 +44,27 @@ rows and journal on failure, fresh installs and repeat runs. The local
 server suite passed 243 tests with five Redis tests skipped. The separate
 isolation run passed 8/8. Production data was not accessed.
 
+## R06 — atomic invite redemption (independent QA pending)
+
+The landing handler locks the signed-in user inside a PostgreSQL transaction.
+The user exists before the first account lookup, so two sessions for the same
+person cannot make conflicting first-landing decisions. The existing inviter
+lock still protects the last quota slot across different people. The outer
+transaction covers the redemption, account admission and waitlist update.
+The Drizzle database type accepts a transaction without exposing a pool handle.
+
+On isolated PostgreSQL at `9f57439`, three of five R06 server cases failed.
+Overlapping first requests disagreed and each of two injected write failures
+left a spent invite. After the change, all five passed in three consecutive
+runs. Both faults now leave the person waiting with zero spends and a retry
+admits them once. The separate isolation gate passed 8/8.
+
+The web test checks the real join response under a fixed clock. D23 expires
+the browser cookie after 900 seconds. A request without that cookie spends
+nothing. Reopening the reusable link can still spend a remaining place.
+The raw invite code has no server-side timestamp. No live browser or
+production data was used.
+
 ## R04 — build identification (independent QA pending)
 
 Independent QA at `c31aede` saw two static failures on the base and two
@@ -74,6 +95,13 @@ pin, migration order and R1 regression scripts passed. Node CI audit passed
 6/6. No production deployment or live probe.
 
 ## R02 — release migrations
+
+Independent QA confirmed R02-03 on the authorized snapshot at `e5819d5`
+in 5.5 seconds with unchanged fixture hashes. The synchronized branch
+passed R02-03 locally in 4310 ms. [PR #21](https://github.com/Mostafaali10/regency/pull/21)
+merged at `9f57439` after all required checks passed on `cde5eb1`.
+[Main CI](https://github.com/Mostafaali10/regency/actions/runs/52865857022)
+passed after retrying the image jobs following a Docker Hub 502.
 
 Release notes R00–R04 follow R04b so the R04c update in PR #24 can
 change the opening section independently of PR #21.
