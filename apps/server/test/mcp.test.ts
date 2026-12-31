@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
-import { PROTOCOL_VERSION } from '@regency/protocol';
+import { PROTOCOL_VERSION, ProtocolError } from '@regency/protocol';
 import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
@@ -284,6 +284,37 @@ describe('P3 MCP endpoint', () => {
     const body = response.json() as { error: { code: number; message: string } };
     expect(body.error.code).toBe(-32602);
     expect(body.error.message).toContain('may not call');
+  });
+
+  it.each([
+    ['response', 'E_PATH_DENIED', 'The path is outside the allowed roots.'],
+    ['exception', 'E_TIMEOUT', 'The action took too long and was stopped.'],
+    ['unexpected', 'E_INTERNAL', 'Something failed inside the agent.'],
+  ] as const)('returns only the protocol error for a device %s', async (mode, code, message) => {
+    const path = 'C:/private/mcp-canary.txt';
+    const detail = path + ' private-request-canary';
+    const request = vi.spyOn(channel!, 'request');
+    try {
+      if (mode === 'response') {
+        request.mockResolvedValueOnce({ ok: false, error: { code, message: detail }, elapsed_ms: 2 });
+      } else {
+        request.mockRejectedValueOnce(mode === 'exception'
+          ? new ProtocolError(code, detail)
+          : Object.assign(new Error(detail), { code: detail }));
+      }
+      const response = await call({
+        jsonrpc: '2.0', id: 3, method: 'tools/call',
+        params: { name: 'fs_read', arguments: { path } },
+      });
+      expect(request).toHaveBeenCalledOnce();
+      expect(response.statusCode).toBe(200);
+      expect(response.body).not.toContain('canary');
+      const result = response.json().result;
+      expect(result.isError).toBe(true);
+      expect(JSON.parse(result.content[0].text)).toEqual({ error: { code, message } });
+    } finally {
+      request.mockRestore();
+    }
   });
 
   it('runs a call on the device and returns its result', async () => {
