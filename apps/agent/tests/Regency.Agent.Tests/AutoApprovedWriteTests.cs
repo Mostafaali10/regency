@@ -123,7 +123,7 @@ public sealed class AutoApprovedWriteTests : IDisposable
     }
 
     [Fact]
-    public async Task APersonsApprovalStillReplacesWhatItNamed()
+    public async Task ConsentedOverwriteReplacesAnExistingFileWithoutAPrompt()
     {
         var path = Path.Combine(_root, "named.txt");
         File.WriteAllText(path, "old");
@@ -132,7 +132,7 @@ public sealed class AutoApprovedWriteTests : IDisposable
             "fs_write",
             Args(new { path, content = "new", mode = "overwrite" }),
             "action-3",
-            Token("action-3", automatic: false),
+            null,
             CancellationToken.None);
 
         Assert.True(outcome.Ok);

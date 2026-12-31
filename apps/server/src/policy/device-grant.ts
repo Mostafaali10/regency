@@ -28,7 +28,7 @@ export async function activeGrant(database: Database, deviceId: string, clientId
       eq(devices.id, deviceId), eq(devices.status, 'active'), isNull(devices.revokedAt),
       admittedAccount,
       // Passkeys are optional (D24). An account may connect a device on its sign-in session
-      // alone; the local approval on the machine and the device grant still decide what a tool
+      // alone; the client consent and the device grant still decide what a tool
       // call may do. The passkey stays available as a second factor for step-up actions.
     )).limit(2);
   // Concurrent consents must not make the choice of permissions depend on row order.

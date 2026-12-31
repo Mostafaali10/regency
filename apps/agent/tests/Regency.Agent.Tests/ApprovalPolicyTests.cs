@@ -14,6 +14,13 @@ public sealed class ApprovalPolicyTests : IDisposable
             new Regency.Agent.Core.Tools.FsTools(new[] { _root }, _root));
 
     [Theory]
+    [InlineData("fs_write", false)]
+    [InlineData("run_command", false)]
+    [InlineData("fs_delete", true)]
+    public void OnlyDeleteRequiresALocalDecision(string tool, bool expected) =>
+        Assert.Equal(expected, ApprovalPolicy.NeedsApproval(tool));
+
+    [Theory]
     [InlineData("create")]
     [InlineData("overwrite")]
     [InlineData("append")]

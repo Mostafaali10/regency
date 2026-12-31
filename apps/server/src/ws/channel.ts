@@ -37,7 +37,7 @@ import { can, requiresApproval, type Scope } from '../policy/scopes.js';
  *
  * Approval: the server never creates, forwards or infers one. A `request` carries no approval
  * field. The device reports `approval_pending` and then `approval_result` for an action, and a
- * mutating `response` is relayed to the client only when a matching approved `approval_result`
+ * `response` for a tool requiring approval is relayed to the client only when a matching approved `approval_result`
  * for the same action_id has arrived.
  */
 
@@ -488,7 +488,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             'device is waiting for a local approval',
           );
           const waiting = pending.get(message.payload.request_id);
-          if (waiting?.socket === socket && waiting.actionId === message.payload.action_id && waiting.toolCallId) {
+          if (waiting?.socket === socket && waiting.actionId === message.payload.action_id && waiting.toolCallId && requiresApproval(waiting.tool)) {
             approvalWrites.set(
               approvalKey(waiting.deviceId, message.payload.action_id),
               recordPendingApproval({
@@ -519,9 +519,9 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
 
           const waiting = pending.get(requestId);
           if (waiting?.socket !== socket || waiting.actionId !== actionId) return;
-          // An automatic approval is the machine's policy, and it authorises a result exactly the
-          // way a click does; only the record of who decided differs.
-          if ((decision === 'approved' || decision === 'auto') && approvalId) {
+          if (!requiresApproval(waiting.tool)) return;
+          // An automatic decision cannot substitute for a required local click.
+          if (decision === 'approved' && approvalId) {
             approvals.set(approvalKey(deviceId, actionId), {
               approvalId,
               requestId,
@@ -587,7 +587,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             clearTimeout(waiter.timer);
             pending.delete(message.id);
 
-            // A mutating call is relayed only when the device reported an approval for this
+            // A gated result is relayed only when the device reported an approval for this
             // action_id and the result carries the same approval_id. Otherwise the result dies
             // here: the client learns the call did not complete, and nothing ran unapproved.
             if (requiresApproval(waiter.tool)) {

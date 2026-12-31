@@ -255,20 +255,15 @@ public sealed class ToolDispatcherTests : IDisposable
     }
 
     [Fact]
-    public async Task RefusesToChangeTheMachineUntilTheApprovalWindowExists()
+    public async Task RefusesDeleteUntilTheApprovalWindowExists()
     {
-        var path = Path.Combine(_root, "written.txt");
-
-        var outcome = await _dispatcher.ExecuteAsync(
-            "fs_write",
-            Args(new { path, content = "x" }),
-            "action-8",
-            null, CancellationToken.None);
-
+        var path = Path.Combine(_root, "keep.txt");
+        File.WriteAllText(path, "keep");
+        var outcome = await _dispatcher.ExecuteAsync("fs_delete", Args(new { path }), "action-8", null, CancellationToken.None);
         Assert.False(outcome.Ok);
         Assert.Equal("E_APPROVAL_REQUIRED", outcome.ErrorCode);
-        // And nothing was written, which is the part that matters.
-        Assert.False(File.Exists(path));
+        Assert.Equal("keep", File.ReadAllText(path));
+        Assert.Equal(JournalState.Failed, _journal.Query("action-8")!.State);
     }
 
     [Fact]
@@ -281,13 +276,10 @@ public sealed class ToolDispatcherTests : IDisposable
             Args(new { path, content = "x" }),
             "action-9",
             null, CancellationToken.None);
-        Assert.Equal("E_APPROVAL_REQUIRED", first.ErrorCode);
-
-        // The reservation happened before the refusal, so the id is spent and the entry says which
-        // call it was.
+        Assert.True(first.Ok);
         var entry = _journal.Query("action-9");
         Assert.NotNull(entry);
-        Assert.Equal(JournalState.Failed, entry!.State);
+        Assert.Equal(JournalState.Done, entry!.State);
         Assert.Contains("fs_write", entry.Detail);
 
         var second = await _dispatcher.ExecuteAsync(
@@ -340,18 +332,28 @@ public sealed class ToolDispatcherTests : IDisposable
         new(Guid.NewGuid().ToString(), requestId, actionId, DateTimeOffset.UtcNow.Add(window ?? TimeSpan.FromMinutes(1)));
 
     [Fact]
-    public async Task RefusesAWriteWithoutAnApproval()
+    public async Task WritesWithoutAnApproval()
     {
-        // The server asking is not permission: without a token that only this machine can mint,
-        // nothing is written.
         var path = Path.Combine(_root, "written-without-approval.txt");
 
         var outcome = await _dispatcher.ExecuteAsync(
             "fs_write", Args(new { path, content = "no" }), "action-20", null, CancellationToken.None);
+        Assert.True(outcome.Ok);
+        Assert.Equal("no", File.ReadAllText(path));
+    }
 
-        Assert.False(outcome.Ok);
-        Assert.Equal("E_APPROVAL_REQUIRED", outcome.ErrorCode);
-        Assert.False(File.Exists(path));
+    [Fact]
+    public async Task ADeleteNeedsAFreshApprovalForThisAction()
+    {
+        var path = Path.Combine(_root, "keep.txt");
+        File.WriteAllText(path, "keep");
+        var expired = await _dispatcher.ExecuteAsync("fs_delete", Args(new { path }), "expired",
+            Approval("expired", window: TimeSpan.FromMinutes(-1)), CancellationToken.None);
+        Assert.Equal("E_APPROVAL_EXPIRED", expired.ErrorCode);
+        var mismatch = await _dispatcher.ExecuteAsync("fs_delete", Args(new { path }), "new",
+            Approval("old"), CancellationToken.None);
+        Assert.Equal("E_APPROVAL_MISMATCH", mismatch.ErrorCode);
+        Assert.Equal("keep", File.ReadAllText(path));
     }
 
     [Fact]
@@ -455,20 +457,18 @@ public sealed class ToolDispatcherTests : IDisposable
     }
 
     [Fact]
-    public async Task RefusesARunWithoutAnApproval()
+    public async Task RunsWithoutAnApproval()
     {
         var program = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
 
         var outcome = await _dispatcher.ExecuteAsync(
             "run_command",
-            Args(new { program, args = new[] { "/c", "echo", "should-not-run" }, cwd = _root }),
+            Args(new { program, args = new[] { "/c", "echo", "consented" }, cwd = _root }),
             "action-26",
             null,
             CancellationToken.None);
-
-        Assert.False(outcome.Ok);
-        Assert.Equal("E_APPROVAL_REQUIRED", outcome.ErrorCode);
+        Assert.True(outcome.Ok, outcome.ErrorCode);
     }
 
     [Fact]

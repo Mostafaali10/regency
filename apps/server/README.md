@@ -79,13 +79,12 @@ The server never picks another machine automatically.
 - A dropped socket fails closed; results are never replayed.
 
 ## Where approval lives
-Approval is produced **on the device**, by the person sitting at it. The server never creates, forwards, infers or stores one. Its part is narrower and must stay that way:
 
-1. Before a request goes out, the server checks the scope (`read`, `write`, `execute`, `privileged`). No scope, no request.
-2. After the device answers, the server refuses to relay a mutating result to the AI client unless the device reported an `approval_result` for that `action_id`.
-3. The server records the approval as metadata only: who, which device, which tool, when. Never the payload.
-
-A fully compromised server still cannot approve a write, a delete or a command. That is the whole point of D8, and any code here that looks like it approves something is a bug.
+The server checks client consent and the device grant before dispatch. Writes and
+commands run without a local window. The tool_calls row records the client,
+device and time. A delete also needs a local click on the PC and produces an
+approval record. The relay checks the matching device decision for every tool
+that declares requiresApproval. See D25 for the limits of this protection.
 
 ## Policy
 - Scopes: `read`, `write`, `execute`, `privileged`. Nothing executes without the scope that permits it.

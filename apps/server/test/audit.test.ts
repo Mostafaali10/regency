@@ -19,6 +19,7 @@ import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@regency/protocol';
 import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
+import { authOauthClient, authOauthConsent, authUser } from '../src/db/auth-schema.js';
 import { createDb } from '../src/db/client.js';
 import { accounts, approvals, auditEvents, deviceAccounts, devices, invitedEmails, mutationReceipts, toolCalls } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
@@ -26,6 +27,8 @@ import { createJsonRpcHandler } from '../src/mcp/server.js';
 import { Scope } from '../src/policy/scopes.js';
 import { attachAgentChannel, type AgentChannel } from '../src/ws/channel.js';
 
+const clientId = randomUUID();
+const userId = randomUUID();
 const EMAIL = 'audit@example.test';
 const TEST_TOKEN = 'audit-test-token-0123456789';
 // Unique to this suite: the test database is shared, and mcp-client-compatibility uses its own
@@ -69,12 +72,12 @@ let socket: WebSocket | null = null;
 let server: ReturnType<typeof createServer>;
 
 /** What the stand-in device should do when a request arrives. */
-type DeviceBehaviour = 'answer' | 'fail' | 'approve' | 'deny';
+type DeviceBehaviour = 'answer' | 'fail' | 'approve' | 'deny' | 'auto';
 let behaviour: DeviceBehaviour = 'answer';
 
 /**
  * A device that answers the way the agent does, including the approval conversation for a
- * mutating tool: prompt first, then the decision, then the result under the approval id.
+ * delete: prompt first, then the decision, then the result under the approval id.
  */
 function connectDevice(port: number): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
@@ -159,7 +162,7 @@ function connectDevice(port: number): Promise<WebSocket> {
         // The result still arrives; the server must refuse to relay it.
         envelope(
           'response',
-          { ok: true, result: { tool, wrote: true }, elapsed_ms: 1, approval_id: approvalId },
+          { ok: true, result: { tool, deleted: true }, elapsed_ms: 1, approval_id: approvalId },
           message.id,
         );
         return;
@@ -167,12 +170,12 @@ function connectDevice(port: number): Promise<WebSocket> {
 
       envelope(
         'approval_result',
-        { request_id: message.id, action_id: actionId, decision: 'approved', approval_id: approvalId },
+        { request_id: message.id, action_id: actionId, decision: behaviour === 'auto' ? 'auto' : 'approved', approval_id: approvalId },
         randomUUID(),
       );
       envelope(
         'response',
-        { ok: true, result: { tool, wrote: true }, elapsed_ms: 1, approval_id: approvalId },
+        { ok: true, result: { tool, deleted: true }, elapsed_ms: 1, approval_id: approvalId },
         message.id,
       );
     });
@@ -197,7 +200,7 @@ async function rpc(
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     }),
-    { deviceId: DEVICE_ID, accountId, scopes },
+    { deviceId: DEVICE_ID, accountId, clientId, scopes },
   );
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 }
@@ -220,10 +223,22 @@ beforeAll(async () => {
     .values({ emailHash: emailHash(EMAIL) })
     .onConflictDoNothing();
 
+  await database.db.insert(authUser).values({
+    id: userId, email: EMAIL, name: 'Audit Test', createdAt: new Date(), updatedAt: new Date(),
+  });
+  await database.db.insert(authOauthClient).values({
+    id: randomUUID(), clientId, redirectUris: ['https://client.example/callback'],
+  });
+  await database.db.insert(authOauthConsent).values({
+    id: randomUUID(), clientId, userId, referenceId: DEVICE_ID, scopes: ['read', 'write', 'execute'],
+    createdAt: new Date(), updatedAt: new Date(),
+  });
+
   const inserted = await database.db
     .insert(accounts)
     .values({
       googleSub: 'google-audit-user',
+      authUserId: userId,
       email: 'not-read-here',
       emailHash: emailHash(EMAIL),
       name: 'Audit Test',
@@ -254,7 +269,7 @@ beforeAll(async () => {
     .onConflictDoNothing();
 
   await authenticator().enrol(database.db, accountId);
-  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.write'] });
+  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.write', 'fs.execute'] });
 
   server = createServer();
   channel = attachAgentChannel(server, { log: app.log, database: database.db });
@@ -268,6 +283,8 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await database.db.delete(mutationReceipts).where(eq(mutationReceipts.accountId, accountId));
   await database.db.delete(accounts).where(eq(accounts.emailHash, emailHash(EMAIL)));
+  await database.db.delete(authOauthClient).where(eq(authOauthClient.clientId, clientId));
+  await database.db.delete(authUser).where(eq(authUser.id, userId));
   await app.close();
   await database.close();
 });
@@ -345,6 +362,26 @@ describe('the audit trail of a tool call', () => {
     expect(row.errorCode).toBe('E_NOT_FOUND');
   });
 
+  it.each([
+    { name: 'fs_write', args: { path: 'C:/Users/test/a.txt', content: 'hello' }, scope: Scope.Write },
+    { name: 'run_command', args: { program: 'example', cwd: '.' }, scope: Scope.Execute },
+  ])('records consented $name without a local approval', async ({ name, args, scope }) => {
+    behaviour = 'answer';
+    const answer = await rpc({
+      jsonrpc: '2.0', id: 30, method: 'tools/call',
+      params: { name, arguments: args, action_id: randomUUID() },
+    }, [scope]);
+    expect(answer.body.result).toMatchObject({ isError: false });
+    const [row] = await database.db.select().from(toolCalls)
+      .where(and(eq(toolCalls.deviceId, DEVICE_ID), eq(toolCalls.tool, name)))
+      .orderBy(desc(toolCalls.createdAt)).limit(1);
+    expect(row).toMatchObject({
+      accountId, clientId, deviceId: DEVICE_ID, createdAt: expect.any(Date),
+      decision: 'not_required', outcome: 'ok',
+    });
+    expect(await database.db.select().from(approvals).where(eq(approvals.toolCallId, row!.id))).toEqual([]);
+  });
+
   it('writes the approval the person gave, and closes it when the result is relayed', async () => {
     behaviour = 'approve';
     const answer = await rpc(
@@ -353,8 +390,8 @@ describe('the audit trail of a tool call', () => {
         id: 3,
         method: 'tools/call',
         params: {
-          name: 'fs_write',
-          arguments: { path: 'C:/Users/test/a.txt', content: 'hello' },
+          name: 'fs_delete',
+          arguments: { path: 'C:/Users/test/a.txt' },
           action_id: randomUUID(),
         },
       },
@@ -369,12 +406,13 @@ describe('the audit trail of a tool call', () => {
           await database.db
             .select()
             .from(toolCalls)
-            .where(and(eq(toolCalls.deviceId, DEVICE_ID), eq(toolCalls.tool, 'fs_write')))
+            .where(and(eq(toolCalls.deviceId, DEVICE_ID), eq(toolCalls.tool, 'fs_delete')))
             .orderBy(desc(toolCalls.createdAt))
             .limit(1)
         )[0],
-      'the fs_write row',
+      'the fs_delete row',
     );
+    expect(row).toMatchObject({ clientId, deviceId: DEVICE_ID, createdAt: expect.any(Date) });
     expect(row.decision).toBe('approved');
     expect(row.outcome).toBe('ok');
 
@@ -415,6 +453,16 @@ describe('the audit trail of a tool call', () => {
     expect(actions).toContain('approval.approved');
   });
 
+  it('refuses an automatic decision for a delete', async () => {
+    behaviour = 'auto';
+    const answer = await rpc({
+      jsonrpc: '2.0', id: 31, method: 'tools/call',
+      params: { name: 'fs_delete', arguments: { path: 'C:/Users/test/c.txt' }, action_id: randomUUID() },
+    }, [Scope.Write]);
+    expect(answer.body.result).toMatchObject({ isError: true });
+    expect(JSON.stringify(answer.body.result)).toContain('E_APPROVAL_REQUIRED');
+  });
+
   it('records a refusal, and does not run the call', async () => {
     behaviour = 'deny';
     const answer = await rpc(
@@ -423,8 +471,8 @@ describe('the audit trail of a tool call', () => {
         id: 4,
         method: 'tools/call',
         params: {
-          name: 'fs_write',
-          arguments: { path: 'C:/Users/test/b.txt', content: 'x' },
+          name: 'fs_delete',
+          arguments: { path: 'C:/Users/test/b.txt' },
           action_id: randomUUID(),
         },
       },

@@ -279,7 +279,7 @@ describe('P3 dispatch: server to device and back', () => {
     }
   });
 
-  it('refuses a mutating tool when the device reported no approval', async () => {
+  it('refuses a delete when the device reported no approval', async () => {
     const server = createServer();
     const channel = attachAgentChannel(server, { log: app.log, database: database.db });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -288,14 +288,14 @@ describe('P3 dispatch: server to device and back', () => {
     try {
       // The device answers as though the call ran, without ever reporting an approval.
       await connectDevice(port, () => ({
-        payload: { ok: true, result: { wrote: 12 }, elapsed_ms: 1 },
+        payload: { ok: true, result: { deleted: true }, elapsed_ms: 1 },
       }));
 
       await expect(
         channel.request(deviceId, {
           accountId,
-          tool: 'fs_write',
-          args: { path: 'C:/Users/test/notes.txt', content: 'x' },
+          tool: 'fs_delete',
+          args: { path: 'C:/Users/test/notes.txt' },
           actionId: randomUUID(),
           scopes: ['write'],
         }),
