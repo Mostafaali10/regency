@@ -136,7 +136,16 @@ function ask() {
   });
 }
 
-const settle = (ms = 200) => new Promise((resolve) => setTimeout(resolve, ms));
+// Wait for the event itself, not for a guessed duration: poll until the request envelope has
+// actually arrived, and fail with a clear timeout if it never does.
+async function waitForRequests(connection: Connection, count: number) {
+  await expect
+    .poll(() => connection.received.filter((message) => message.type === 'request').length, {
+      timeout: 5000,
+      interval: 5,
+    })
+    .toBe(count);
+}
 
 beforeEach(async () => {
   resetAllRateLimiters();
@@ -145,6 +154,13 @@ beforeEach(async () => {
     .update(devices)
     .set({ status: 'active', revokedAt: null })
     .where(eq(devices.id, DEVICE_ID));
+  // The grant row too: one test deletes it under an open channel.
+  if (accountId) {
+    await database.db
+      .insert(deviceAccounts)
+      .values({ accountId, deviceId: DEVICE_ID, scope: ['fs.read'] })
+      .onConflictDoNothing();
+  }
 });
 
 beforeAll(async () => {
@@ -204,8 +220,7 @@ describe('R14 the channel across a drop and a reconnect', () => {
   it('fails the call it was carrying when the network goes, and asks no socket afterwards', async () => {
     const first = await connect();
     const pending = ask();
-    await settle();
-    expect(first.received.filter((message) => message.type === 'request')).toHaveLength(1);
+    await waitForRequests(first, 1);
 
     // A network loss, not a goodbye: the socket dies without the protocol being spoken.
     first.ws.terminate();
@@ -221,8 +236,7 @@ describe('R14 the channel across a drop and a reconnect', () => {
     await expect(first.closed).resolves.toMatchObject({ code: 4409 });
 
     const pending = ask();
-    await settle();
-    expect(second.received.filter((message) => message.type === 'request')).toHaveLength(1);
+    await waitForRequests(second, 1);
     expect(first.received.filter((message) => message.type === 'request')).toHaveLength(0);
 
     second.ws.terminate();
@@ -232,7 +246,7 @@ describe('R14 the channel across a drop and a reconnect', () => {
   it('works again after a reconnect, and does not replay the call that failed', async () => {
     const first = await connect();
     const failed = ask();
-    await settle();
+    await waitForRequests(first, 1);
     const failedId = first.received.find((message) => message.type === 'request')!.id;
 
     first.ws.terminate();
@@ -240,7 +254,7 @@ describe('R14 the channel across a drop and a reconnect', () => {
 
     const second = await connect();
     const again = ask();
-    await settle();
+    await waitForRequests(second, 1);
 
     const replayed = second.received.filter((message) => message.type === 'request');
     expect(replayed).toHaveLength(1);
@@ -255,7 +269,7 @@ describe('R14 the channel across a drop and a reconnect', () => {
   it('refuses the reconnect when the grant was revoked while the machine was away', async () => {
     const first = await connect();
     const pending = ask();
-    await settle();
+    await waitForRequests(first, 1);
     first.ws.terminate();
     await expect(pending).rejects.toMatchObject({ code: 'E_DEVICE_OFFLINE' });
 
@@ -270,5 +284,33 @@ describe('R14 the channel across a drop and a reconnect', () => {
     // Nothing of the call made before the revoke is waiting for the machine, and the machine
     // itself is not a channel any more.
     await expect(ask()).rejects.toMatchObject({ code: 'E_DEVICE_OFFLINE' });
+  });
+
+  it('reports live presence across a late connect, a drop and a reconnect', async () => {
+    // Late connect: approved in the database, but no socket yet, so not online.
+    await expect.poll(() => channel.isConnected(DEVICE_ID), { timeout: 5000 }).toBe(false);
+    const first = await connect();
+    expect(channel.isConnected(DEVICE_ID)).toBe(true);
+
+    first.ws.terminate();
+    await expect.poll(() => channel.isConnected(DEVICE_ID), { timeout: 5000 }).toBe(false);
+
+    const second = await connect();
+    expect(channel.isConnected(DEVICE_ID)).toBe(true);
+    second.ws.terminate();
+    await expect.poll(() => channel.isConnected(DEVICE_ID), { timeout: 5000 }).toBe(false);
+  });
+
+  it('refuses a call on an already-open channel when the grant row is revoked', async () => {
+    const connection = await connect();
+    expect(channel.isConnected(DEVICE_ID)).toBe(true);
+
+    // Revoke the grant itself, not the device status: the socket stays open, so only the
+    // per-request grant recheck can stop the next call from reaching the machine.
+    await database.db.delete(deviceAccounts).where(eq(deviceAccounts.deviceId, DEVICE_ID));
+
+    await expect(ask()).rejects.toMatchObject({ code: 'E_DEVICE_OFFLINE' });
+    expect(connection.received.filter((message) => message.type === 'request')).toHaveLength(0);
+    connection.ws.terminate();
   });
 });

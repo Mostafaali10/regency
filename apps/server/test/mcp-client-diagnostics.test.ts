@@ -17,7 +17,7 @@ import { resetAllRateLimiters } from '../src/lib/rate-limit.js';
 
 const TEST_TOKEN = 'mcp-diag-token-0123456789';
 const DEVICE_ID = '77777777-6666-4555-8444-333333333333';
-const ASKED_FOR = 'C:\\Users\\mostafa\\private\\taxes-2026.txt';
+const ASKED_FOR = 'C:\\Users\\owner\\private\\taxes-2026.txt';
 
 const config = loadConfig({
   NODE_ENV: 'test',

@@ -8,7 +8,7 @@
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { createDb } from '../src/db/client.js';
 import { accounts, devices, mutationReceipts, toolCalls } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
@@ -85,15 +85,18 @@ function claim(overrides: Partial<MutationClaim> = {}): MutationClaim {
   };
 }
 
-beforeEach(async () => {
-  // Each test starts from a clean journal: the point is the rule, not the leftovers.
-  await database.db.execute(sql`delete from mutation_receipts`);
-  await database.db.execute(sql`delete from tool_calls`);
-});
+// Clean only this suite's own journal rows. The database is shared with other suites running
+// in parallel; a full-table delete here would erase their receipts and calls mid-test.
+async function cleanOwnJournal() {
+  if (createdAccounts.length === 0) return;
+  await database.db.delete(mutationReceipts).where(inArray(mutationReceipts.accountId, createdAccounts));
+  await database.db.delete(toolCalls).where(inArray(toolCalls.accountId, createdAccounts));
+}
+
+beforeEach(cleanOwnJournal);
 
 afterAll(async () => {
-  await database.db.execute(sql`delete from mutation_receipts`);
-  await database.db.execute(sql`delete from tool_calls`);
+  await cleanOwnJournal();
   for (const id of createdDevices) {
     await database.db.delete(devices).where(eq(devices.id, id));
   }
@@ -112,7 +115,7 @@ describe('R16 one action id, one effect', () => {
       reserveMutation(database.db, same, { path: 'string' }),
       reserveMutation(database.db, same, { path: 'string' }),
     ]);
-    const calls = await database.db.select({ id: toolCalls.id }).from(toolCalls);
+    const calls = await database.db.select({ id: toolCalls.id }).from(toolCalls).where(eq(toolCalls.accountId, accountId));
     expect(calls).toHaveLength(1);
     expect(results.filter(r => r.kind === 'new')).toEqual([{ kind: 'new', toolCallId: calls[0]!.id }]);
     expect(results.filter(r => r.kind === 'repeat' || r.kind === 'unknown')).toHaveLength(1);
@@ -130,7 +133,7 @@ describe('R16 one action id, one effect', () => {
     const retry = await reserveMutation(database.db, first, { path: 'string' });
     expect(retry.kind).toBe('repeat');
 
-    const rows = await database.db.select({ id: toolCalls.id }).from(toolCalls);
+    const rows = await database.db.select({ id: toolCalls.id }).from(toolCalls).where(eq(toolCalls.accountId, accountId));
     expect(rows).toHaveLength(1);
   });
 

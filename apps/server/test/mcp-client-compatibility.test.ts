@@ -266,11 +266,11 @@ describe('R15 what a client discovers', () => {
     const tools = body.result.tools;
     const names = tools.map((tool) => tool.name);
 
-    // A read token: the read tools, and never a write tool it is guaranteed to be refused on.
-    expect(names).toEqual(expect.arrayContaining(['fs_read', 'fs_list', 'search_files', 'get_system_info']));
-    expect(names).not.toContain('fs_write');
-    expect(names).not.toContain('run_command');
-    expect(names).not.toContain('ui_click');
+    // A read token: exactly the read tools, no more. An exact set, so a new write or execute
+    // tool leaking into a read token's catalogue fails here instead of passing unnoticed.
+    expect([...names].sort()).toEqual(
+      ['fs_list', 'fs_read', 'get_system_info', 'search_files'].sort(),
+    );
 
     for (const tool of tools) {
       expect(tool.description.length).toBeGreaterThan(0);
@@ -366,6 +366,77 @@ describe('R15 the action_id contract, before the device', () => {
 
     expect(requests).toHaveLength(1);
     expect(requests[0]).toEqual({ deviceId, tool: 'fs_write', actionId });
+  });
+
+  it.each([16, 64])('accepts an action_id at the %i-character boundary', async (length) => {
+    const { accessToken, deviceId } = await issue('write');
+    // Unique per run, padded to exactly the boundary length.
+    const actionId = randomUUID().replace(/-/g, '').slice(0, length).padEnd(length, 'x');
+    expect(actionId).toHaveLength(length);
+    await post(accessToken, {
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: {
+        name: 'fs_write',
+        action_id: actionId,
+        arguments: { path: 'C:\\notes.txt', content: 'hello' },
+      },
+    });
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toEqual({ deviceId, tool: 'fs_write', actionId });
+  });
+
+  it('dispatches to the machine once when identical mutating calls arrive concurrently', async () => {
+    const { accessToken, deviceId } = await issue('write');
+    const actionId = randomUUID();
+    const call = () =>
+      post(accessToken, {
+        jsonrpc: '2.0',
+        id: 8,
+        method: 'tools/call',
+        params: {
+          name: 'fs_write',
+          action_id: actionId,
+          arguments: { path: 'C:\\notes.txt', content: 'hello' },
+        },
+      });
+    await Promise.all([call(), call()]);
+
+    // Not just one reservation in the database: the channel was asked to send exactly once.
+    expect(requests).toEqual([{ deviceId, tool: 'fs_write', actionId }]);
+  });
+
+  it('answers a mutating call whose machine vanished with an unknown receipt, once', async () => {
+    const { accessToken } = await issue('write');
+    const actionId = randomUUID();
+    const call = () =>
+      post(accessToken, {
+        jsonrpc: '2.0',
+        id: 9,
+        method: 'tools/call',
+        params: {
+          name: 'fs_write',
+          action_id: actionId,
+          arguments: { path: 'C:\\private\\notes.txt', content: 'hello' },
+        },
+      });
+    // The stand-in channel throws E_DEVICE_OFFLINE: the write may or may not have happened,
+    // so the honest answer is an unknown receipt, never a success and never the arguments.
+    const first = await call();
+    expect(first.statusCode).toBe(409);
+    expect(first.body).not.toContain('notes.txt');
+    const result = first.json().result as { content: { text: string }[] };
+    expect(JSON.parse(result.content[0]!.text)).toMatchObject({
+      action_id: actionId,
+      outcome: 'failed',
+      error: { code: 'E_ACTION_UNKNOWN' },
+    });
+    const retry = await call();
+    expect(retry.statusCode).toBe(409);
+    // The retry is answered from the receipt; the machine is not asked a second time.
+    expect(requests).toHaveLength(1);
   });
 
   it('does not make a read carry an action_id', async () => {

@@ -7,6 +7,7 @@ const digest = (code: string) => createHash('sha256').update(code).digest('hex')
 const active = () => and(isNull(invites.redeemedAt), isNull(invites.revokedAt), gt(invites.expiresAt, sql`now()`));
 
 export async function issueOperatorInvite(db: Database, accountId: string) {
+  // 128 bits from the operating system CSPRNG (node:crypto randomBytes); only its hash is stored.
   const code = randomBytes(16).toString('hex');
   return db.transaction(async tx => {
     const [row] = await tx.insert(invites).values({

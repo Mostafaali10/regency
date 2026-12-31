@@ -271,7 +271,7 @@ and absence of the code from stored rows. Generated and applied 0017 to
 isolated PostgreSQL. Local server 330 passed with 9 skipped, web 94/94,
 isolation 8/8.
 
-## R08 — step-up confirmation (independent QA pending)
+## R08 — step-up confirmation
 
 D24 remains unchanged. Enrollment is optional. With a key, cancelling or timing
 out stops the action and displays a message. A failed key lookup or verification
@@ -312,7 +312,7 @@ pairing, approval and live connection. A revoked device contributes nothing.
 Passkeys are optional. All five new cases failed before implementation.
 Device checks 18/18, web 91/91, server 317 passed with 9 skipped, isolation 8/8.
 
-## R09 — waitlist experience (independent QA pending)
+## R09 — waitlist experience
 
 The public form accepts any address, so its response must not identify a
 waiting or admitted person. Valid requests receive the same `{ ok: true }`.
@@ -346,7 +346,7 @@ closes it and returns focus. No account deletion. Three component checks
 failed before the change. Menu and sign-out 9/9, web 89/89, server 317 passed
 with 9 skipped, isolation 8/8. Focus was checked with simulated key events.
 
-## R10 — pairing live refresh (independent QA pending)
+## R10 — pairing live refresh
 
 After issuing a code, the dashboard reads the existing account-scoped
 `GET /api/devices` every three seconds, allowing one read at a time.
@@ -402,7 +402,7 @@ the code. Unrecognized exceptions map to E_INTERNAL. Three HTTP tests found
 the private marker before the change. All 15 MCP tests passed afterward.
 Local server 320 passed with 9 skipped, web 86/86, isolation 8/8.
 
-## R11 — pairing code lifecycle (independent QA pending)
+## R11 — pairing code lifecycle
 
 Short codes have eight characters. The dash is for display. Identification
 does not spend the code or write a device, grant or pairing record. The

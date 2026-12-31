@@ -71,6 +71,22 @@ describe('requests that used to break the server', () => {
     });
   });
 
+  it.each([
+    '/api/sessions/00000000-0000-4000-8000-000000000000/end',
+    '/api/pause',
+    '/api/operator/invitations',
+    '/api/audit/export',
+  ])('refuses a cross-origin cookie POST to %s before any route logic', async (url) => {
+    const response = await app.inject({
+      method: 'POST',
+      url,
+      headers: { origin: 'https://evil.example', cookie: 'better-auth.session_token=forged' },
+      payload: {},
+    });
+    expect(response.statusCode, response.body).toBe(403);
+    expect(response.json()).toMatchObject({ code: 'E_BAD_ORIGIN' });
+  });
+
   it('lets a write through from its own origin, and one with no origin at all', async () => {
     const sameOrigin = await app.inject({
       method: 'POST',

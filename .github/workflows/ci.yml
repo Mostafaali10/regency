@@ -77,6 +77,13 @@ jobs:
         id: audit
         run: node --test tests/ci/audit.test.mjs
 
+      # Alert rules are only evidence if promtool runs them: firing at 15m, cleared at 16m.
+      - name: Alert rules
+        id: alerts
+        run: >-
+          docker run --rm -v "$PWD/infra/alerts:/alerts:ro" --entrypoint promtool
+          prom/prometheus:v3.5.0 test rules /alerts/regency.test.yml
+
       - name: Lint
         id: lint
         run: pnpm lint
