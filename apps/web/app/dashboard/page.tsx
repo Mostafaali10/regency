@@ -12,10 +12,10 @@ export default function DashboardPage() {
         <a className="button secondary" href="#safety">Stop switch ↓</a>
       </div>
       <nav className="setup" aria-label="Setup">
-        <a href="#passkeys">Add a passkey</a>
         <a href="/download">Download Windows agent</a>
-        <a href="#devices">Approve your PC</a>
+        <a href="#devices">Link and approve your PC</a>
         <a href="/dashboard/connect">Connect an AI client</a>
+        <a href="#passkeys">Passkeys (optional)</a>
       </nav>
       <div className="columns">
         <div>

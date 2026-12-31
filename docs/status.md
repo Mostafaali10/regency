@@ -265,6 +265,13 @@ passed 4/4. The infra job runs `bash infra/scripts/test-deploy-pin-sha.sh --dock
 for R01-08 through 12 with local CI images, real Compose and simulated health
 failure. Check its result on the PR. No production deployment was performed.
 
+### R20 — show live PC setup progress
+
+Use the furthest single device in the existing panel response to report
+pairing, approval and live connection. A revoked device contributes nothing.
+Passkeys are optional. All five new cases failed before implementation.
+Device checks 18/18, web 91/91, server 317 passed with 9 skipped, isolation 8/8.
+
 ## R09 — waitlist experience (independent QA pending)
 
 The public form accepts any address, so its response must not identify a

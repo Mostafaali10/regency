@@ -233,10 +233,18 @@ export function DevicesPanel() {
   if (devices === null) {
     return <p className="skeleton" role="status">Loading devices…</p>;
   }
+  const progress = devices.reduce((best, device) => {
+    const step = device.status === "active" ? (device.connected ? 3 : 2) : device.status === "pending" ? 1 : 0;
+    return Math.max(best, step);
+  }, 0);
+  const next = ["Link your PC", "Approve your PC", "Start the agent", "PC ready"][progress];
   const addDevice = (
-    <AddDevicePanel pairing={pairing} onIssued={(code, expiresIn) => setPairing({
+    <>
+      <p role="status">{`PC setup · ${progress} of 3 · ${next}`}</p>
+      <AddDevicePanel pairing={pairing} onIssued={(code, expiresIn) => setPairing({
       code, expiresIn, expiresAt: Date.now() + expiresIn * 1000, known: devices.map(device => device.id),
-    })} />
+      })} />
+    </>
   );
   if (devices.length === 0) {
     return (
