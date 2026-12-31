@@ -1,9 +1,9 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { SignOutButton } from './sign-out-button';
+import { AccountMenu, type InviteProps } from './account-menu';
 import { SealMark } from '../mark';
 
-type Account = { id: string; name: string; status: string };
+type Account = { id: string; name: string; status: string; image: string | null; invite: InviteProps | null };
 
 function serverBase(): string {
   return process.env.SERVER_INTERNAL_URL ?? 'http://localhost:3001';
@@ -50,7 +50,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             <span className="muted">({account.status})</span>
           </span>
         </div>
-        <SignOutButton />
+        <AccountMenu name={account.name} image={account.image} invite={account.invite} />
       </header>
       {children}
     </>

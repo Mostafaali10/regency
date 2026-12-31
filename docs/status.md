@@ -282,6 +282,14 @@ including checkout and tagging of the tested SHA. A pull request skips
 publication. Actual publication of both GHCR images still needs verification
 on a successful main push.
 
+### R18 — connect the dashboard account menu
+
+The layout now passes the provider picture and optional invite to a native
+disclosure with account links and the existing sign-out control. Escape
+closes it and returns focus. No account deletion. Three component checks
+failed before the change. Menu and sign-out 9/9, web 89/89, server 317 passed
+with 9 skipped, isolation 8/8. Focus was checked with simulated key events.
+
 ## R10 — pairing live refresh (independent QA pending)
 
 After issuing a code, the dashboard reads the existing account-scoped
