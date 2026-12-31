@@ -27,7 +27,11 @@ const DEVICE_ID = '99999999-8888-4777-8666-555555555555';
 const config = loadConfig({
   NODE_ENV: 'test',
   DATABASE_URL: process.env.DATABASE_URL,
-  SESSION_SECRET: 'mcp-compat-secret-000000000000000000',
+  // The same secret oauth-round-trip.test.ts uses, on purpose: the OAuth provider keeps its signing
+  // key in the shared test database, and an app instance built with a different secret cannot use
+  // it. Two suites minting tokens against one database with two secrets is what made the token
+  // endpoint answer 500 here and in CI.
+  SESSION_SECRET: 'oauth-round-trip-secret-0000000000',
   EMAIL_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
   GOOGLE_CLIENT_ID: 'test-client-id',
   GOOGLE_CLIENT_SECRET: 'test-client-secret',
