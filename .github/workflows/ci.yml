@@ -75,7 +75,7 @@ jobs:
 
       - name: CI acceptance tests
         id: audit
-        run: node --test tests/ci/audit.test.mjs tests/ci/dependency-audit.test.mjs
+        run: node --test tests/ci/audit.test.mjs tests/ci/dependency-audit.test.mjs tests/ci/release-integrity.test.mjs
 
       # Alert rules are only evidence if promtool runs them: firing at 15m, cleared at 16m.
       - name: Alert rules
@@ -92,6 +92,9 @@ jobs:
           status=$?
           set -e
           node infra/scripts/dependency-audit.mjs --audit dependency-audit.json --allowlist infra/dependency-allowlist.json --exit-code "$status"
+      - name: Release integrity
+        id: release
+        run: node infra/scripts/verify-release.mjs --release apps/web/agent-release.json
       - name: Lint
         id: lint
         run: pnpm lint

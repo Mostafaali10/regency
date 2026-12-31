@@ -47,6 +47,12 @@ jobs:
           & $iscc "/DAppVersion=$env:VERSION" 'apps/agent/installer/regency.iss'
           Get-ChildItem apps/agent/installer/dist
 
+      - name: Verify the published checksum
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem apps/agent/installer/dist/*.exe | Select-Object -First 1
+          if (-not $exe) { throw "No installer was built, so nothing can be verified" }
+          node infra/scripts/verify-release.mjs --release apps/web/agent-release.json --asset $exe.FullName
       - uses: actions/upload-artifact@v4
         with:
           name: RegencyAgent-setup
