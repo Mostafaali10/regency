@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import {
   MemoryPairingStore,
+  PairCodeCollision,
   type IssueInput,
   type PairEntry,
   type PairingStore,
@@ -95,24 +96,15 @@ export async function issueShortPairCode(input: {
   email: string;
   now?: number;
 }): Promise<string> {
-  // Two codes for the same eight characters would let one replace the other. With 32^8
-  // possibilities and at most a few live codes this never happens, but "never" is not a guarantee
-  // and the check costs one lookup.
-  let code = randomShortCode();
+  // Only the store can reserve a code atomically across concurrent issuers.
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const existing = await active.peek(code, null, input.now);
-    if (!existing) {
-      break;
+    try {
+      return await active.issue({ ...input, codeChallenge: null, code: randomShortCode() });
+    } catch (error) {
+      if (!(error instanceof PairCodeCollision)) throw error;
     }
-    code = randomShortCode();
   }
-  return active.issue({
-    accountId: input.accountId,
-    email: input.email,
-    codeChallenge: null,
-    code,
-    now: input.now,
-  });
+  throw new Error('Could not reserve a pairing code');
 }
 
 /** Tests only: forget every code. */

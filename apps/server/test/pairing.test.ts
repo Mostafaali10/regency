@@ -1,7 +1,7 @@
 import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
 import { MessageSchema, PROTOCOL_VERSION } from '@regency/protocol';
@@ -14,6 +14,7 @@ import { loadConfig } from '../src/lib/config.js';
 import { resetAllRateLimiters } from '../src/lib/rate-limit.js';
 import { attachAgentChannel } from '../src/ws/channel.js';
 import {
+  activePairingStore,
   formatPairCode,
   issueShortPairCode,
   normalizePairCode,
@@ -833,6 +834,73 @@ describe('P2 agent channel authentication', () => {
 });
 
 describe('P4 a code the dashboard hands out', () => {
+  it('R11 identification creates nothing and two confirmations produce exactly one pending device', async () => {
+    await revokeAllDevices();
+    const counts = () => Promise.all([
+      database.db.$count(devices, eq(devices.accountId, accountId)),
+      database.db.$count(deviceAccounts, eq(deviceAccounts.accountId, accountId)),
+      database.db.$count(pairingRequests, eq(pairingRequests.accountId, accountId)),
+    ]);
+    const before = await counts();
+    const issued = await app.inject({
+      method: 'POST', url: '/api/pair/codes', headers: { cookie: sessionCookie }, payload: {},
+    });
+    expect(issued.statusCode).toBe(201);
+    const { code, expires_in } = issued.json();
+    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+    expect(expires_in).toBe(600);
+    const pair_code = code.toLowerCase();
+    const stored = await peekPairCode(normalizePairCode(code), null);
+    expect(stored?.email).toMatch(/^v[12]:/);
+    expect(stored?.email).not.toContain(ACCOUNT_EMAIL);
+    const identify = () => app.inject({ method: 'POST', url: '/api/pair/identify', payload: { pair_code } });
+    expect(await counts()).toEqual(before);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const identified = await identify();
+      expect(identified.statusCode).toBe(200);
+      expect.soft(identified.json()).toEqual({ email: ACCOUNT_EMAIL });
+    }
+    expect(await counts()).toEqual(before);
+
+    const confirm = (key: DeviceKey) => app.inject({
+      method: 'POST', url: '/api/pair/confirm', payload: { pair_code, public_key: key.publicKeyBase64 },
+    });
+    const keys = [newDeviceKey(), newDeviceKey()];
+    const results = await Promise.all(keys.map(confirm));
+    expect(results.map(r => r.statusCode).sort()).toEqual([201, 400]);
+    const winner = results.findIndex(r => r.statusCode === 201);
+    const { device_id, status } = results[winner]!.json();
+    expect(status).toBe('pending');
+    expect.soft(results[winner]!.json().account_email).toBe(ACCOUNT_EMAIL);
+    expect(results[1 - winner]!.json().code).toBe('E_PAIR_CODE_INVALID');
+    expect((await identify()).json().code).toBe('E_PAIR_CODE_INVALID');
+    expect((await confirm(keys[winner]!)).json().code).toBe('E_PAIR_CODE_INVALID');
+    expect(await counts()).toEqual(before.map(count => count + 1));
+    const [row] = await database.db.select().from(devices).where(eq(devices.id, device_id));
+    expect(row?.status).toBe('pending');
+    expect(row?.publicKey.toString('base64')).toBe(keys[winner]!.publicKeyBase64);
+    expect(await database.db.$count(deviceAccounts, eq(deviceAccounts.deviceId, device_id))).toBe(1);
+    expect(await database.db.$count(pairingRequests, eq(pairingRequests.deviceId, device_id))).toBe(1);
+  });
+
+  it('R11 retries a short code reserved by another issuer before the write', async () => {
+    const store = activePairingStore();
+    const issue = store.issue.bind(store);
+    let occupied = '';
+    const first = vi.spyOn(store, 'issue').mockImplementationOnce(async input => {
+      occupied = await issue({ ...input, accountId: 'other', email: 'other@example.test' });
+      return issue(input);
+    });
+    try {
+      const code = await issueShortPairCode({ accountId, email: ACCOUNT_EMAIL });
+      expect(code).not.toBe(occupied);
+      expect(await store.take(occupied, null)).toMatchObject({ accountId: 'other' });
+      expect(await store.take(code, null)).toMatchObject({ accountId });
+    } finally {
+      first.mockRestore();
+    }
+  });
+
   it('opens one device and cannot be used twice', async () => {
     const issued = await issueShortPairCode({
       accountId: randomUUID(),

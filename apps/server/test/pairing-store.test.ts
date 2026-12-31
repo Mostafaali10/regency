@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MemoryPairingStore, createPairingStore, type PairingStore } from '../src/lib/pairing-store.js';
 
 const verifier = 'a-verifier-that-is-long-enough-for-pkce-43-chars';
@@ -47,6 +47,58 @@ function contract(label: string, make: () => Promise<PairingStore>, skip: boolea
       expect(await store.peek(code, verifier, later)).toBeNull();
       expect(await store.take(code, verifier, later)).toBeNull();
     });
+
+    it('R11 accepts a short code through 599999 ms and refuses it exactly at 600000 ms', async () => {
+      const now = Date.now();
+      const input = { accountId: 'owner', email: 'owner@example.test', codeChallenge: null, now };
+      const first = await store.issue({ ...input, code: 'ABCD2345' });
+      const second = await store.issue({ ...input, code: 'ABCD2346' });
+      expect(await store.take(first, null, now + 599999)).toMatchObject({ accountId: 'owner' });
+      expect(await store.peek(second, null, now + 599999)).toMatchObject({ expiresAt: now + 600000 });
+      expect(await store.peek(second, null, now + 600000)).toBeNull();
+      expect(await store.take(second, null, now + 600000)).toBeNull();
+    });
+
+    it('R11 gives concurrent consumers one winner', async () => {
+      const code = await store.issue({
+        accountId: 'winner', email: 'winner@example.test', codeChallenge: null, code: 'CDEF4567',
+      });
+      const results = await Promise.all([store.take(code, null), store.take(code, null)]);
+      expect(results.filter(Boolean)).toEqual([expect.objectContaining({ accountId: 'winner' })]);
+      expect(await store.peek(code, null)).toBeNull();
+    });
+
+    it('R11 only one issuer can reserve the same live short code', async () => {
+      const code = 'BCDE3456';
+      const issue = (accountId: string) => store.issue({
+        accountId, email: accountId + '@example.test', codeChallenge: null, code,
+      });
+      const results = await Promise.allSettled([issue('first'), issue('second')]);
+      expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+      const owner = results[0]!.status === 'fulfilled' ? 'first' : 'second';
+      expect(await store.take(code, null)).toMatchObject({ accountId: owner, email: owner + '@example.test' });
+    });
+
+    it('R11 a competing take and reissue cannot be undone by a delayed reader', async () => {
+      const code = 'DEFG5678';
+      const issue = (accountId: string) => store.issue({
+        accountId, email: accountId + '@example.test', codeChallenge: null, code,
+      });
+      await issue('original');
+      const peek = store.peek.bind(store);
+      const delayed = vi.spyOn(store, 'peek').mockImplementationOnce(async (...args) => {
+        const snapshot = await peek(...args);
+        expect(await store.take(code, null)).toMatchObject({ accountId: 'original' });
+        await issue('replacement');
+        return snapshot;
+      });
+      try {
+        expect(await store.take(code, null)).toBeNull();
+        expect(await store.take(code, null)).toMatchObject({ accountId: 'replacement' });
+      } finally {
+        delayed.mockRestore();
+      }
+    });
   });
 }
 
@@ -56,6 +108,16 @@ const redisUrl = process.env.REDIS_URL;
 contract('redis', async () => createPairingStore(redisUrl), !redisUrl);
 
 describe('pairing store: no Redis configured', () => {
+  it('R11 a late take cannot delete a new reservation after the original expires', async () => {
+    const store = new MemoryPairingStore();
+    const code = 'WXYZ6789';
+    await store.issue({ accountId: 'first', email: 'one@example.test', codeChallenge: null, code, now: 0 });
+    const take = store.take(code, null, 599999);
+    await store.issue({ accountId: 'second', email: 'two@example.test', codeChallenge: null, code, now: 600000 });
+    await take;
+    expect(await store.take(code, null, 600001)).toMatchObject({ accountId: 'second' });
+  });
+
   it('falls back to memory rather than failing', async () => {
     const store = await createPairingStore(undefined);
     expect(store).toBeInstanceOf(MemoryPairingStore);

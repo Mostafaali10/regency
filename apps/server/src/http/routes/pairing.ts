@@ -6,6 +6,7 @@ import { accounts, deviceAccounts, devices, pairingRequests } from '../../db/sch
 import { admittedAccount, resolveAccount } from '../../lib/accounts.js';
 import type { Config } from '../../lib/config.js';
 import { isEd25519PublicKey } from '../../lib/ed25519.js';
+import { decryptField } from '../../lib/field-crypto.js';
 import type { GoogleOAuth } from '../../lib/google-oauth.js';
 import { formatPairCode, issuePairCode, issueShortPairCode, normalizePairCode, peekPairCode, takePairCode } from '../../lib/pairing-codes.js';
 import { createRateLimiter } from '../../lib/rate-limit.js';
@@ -13,16 +14,10 @@ import { accountForRequest } from '../../lib/session-account.js';
 import type { Auth } from '../../lib/auth.js';
 
 /**
- * Pairing: the agent's in-app sign-in, and the device it creates.
- *
- * The plan (4.8) fixes the shape and forbids the obvious shortcuts: no code the site shows for
- * the user to type on the machine, no invitation link, no secret in a file name or a picture.
- * The device generates its own key, the person signs in on the device and confirms on the
- * device, and only then does the server learn the public key. Nothing in this flow is worth
- * stealing, which is why nothing in it needs protecting by secrecy.
- *
- * What this route set is NOT: a second way to sign in to the website. The only thing a pair
- * code can produce is a device row. It never becomes a session cookie.
+ * The dashboard issues a short code. The native sign-in flow issues a longer code bound to
+ * a verifier. Both let the agent show the account before the person confirms on the PC.
+ * Only confirmation consumes the code. A new device still needs dashboard approval.
+ * Neither code creates a website session.
  */
 
 const PAIR_STATE_COOKIE = 'pair_state';
@@ -214,12 +209,12 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
     if (!entry) {
       return reply.code(400).send({ code: 'E_PAIR_CODE_INVALID', message: 'This pairing code is not valid.' });
     }
-    const [owner] = await database.select({ id: accounts.id }).from(accounts)
+    const [owner] = await database.select({ email: accounts.email }).from(accounts)
       .where(and(eq(accounts.id, entry.accountId), admittedAccount));
     if (!owner) {
       return reply.code(403).send({ code: 'E_ACCOUNT_INACTIVE', message: 'This account is not active.' });
     }
-    return { email: entry.email };
+    return { email: decryptField(owner.email, config.keyRing) };
   });
 
   app.post('/api/pair/confirm', async (request, reply) => {
@@ -276,7 +271,7 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
     const outcome = await database.transaction(async (tx) => {
       // Admission can change after the code was issued or the account was identified.
       const [owner] = await tx
-        .select({ id: accounts.id })
+        .select({ email: accounts.email })
         .from(accounts)
         .where(and(eq(accounts.id, entry.accountId), admittedAccount))
         .for('update');
@@ -284,6 +279,7 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
       if (!owner) {
         return { kind: 'inactive' as const };
       }
+      const email = decryptField(owner.email, config.keyRing);
 
       const existing = await tx
         .select({
@@ -302,6 +298,7 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
       if (sameMachine) {
         return {
           kind: 'existing' as const,
+          email,
           device: { id: sameMachine.id, status: sameMachine.status, name: sameMachine.name },
         };
       }
@@ -347,7 +344,7 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
         confirmedAt: new Date(),
       });
 
-      return { kind: 'created' as const, device };
+      return { kind: 'created' as const, device, email };
     });
 
     if (outcome.kind === 'inactive') {
@@ -368,7 +365,7 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
       device_id: outcome.device.id,
       status: outcome.device.status,
       name: outcome.device.name,
-      account_email: entry.email,
+      account_email: outcome.email,
     });
   });
   /**
