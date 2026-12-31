@@ -22,7 +22,7 @@ test('E01 frozen installs review the two unused database adapters without relaxi
 });
 
 test('E04 a skipped job or step fails the release gate even when the other jobs pass', () => {
-  const jobs = ['node', 'dotnet', 'infra'];
+  const jobs = ['node', 'dotnet', 'infra', 'e2e'];
   const needs = {};
   for (const job of jobs) {
     const body = workflow.split(`\n  ${job}:\n`)[1].split(/\n {2}\w+:/)[0];
@@ -31,7 +31,7 @@ test('E04 a skipped job or step fails the release gate even when the other jobs 
     assert.ok(body.includes('toJSON(steps.*.outcome)'));
     needs[job] = { result: 'success', outputs: { outcomes: JSON.stringify(ids.map(() => 'success')) } };
   }
-  assert.match(workflow, /needs: \[node, dotnet, infra\]\s+if: always\(\)/);
+  assert.match(workflow, /needs: \[node, dotnet, infra, e2e\]\s+if: always\(\)/);
   assert.ok(workflow.includes('toJSON(needs)'));
   const check = () => spawnSync('node', ['infra/scripts/check-ci.mjs'], {
     env: { ...process.env, CI_NEEDS: JSON.stringify(needs) }, encoding: 'utf8',

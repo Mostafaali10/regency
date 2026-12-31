@@ -328,21 +328,28 @@ jobs:
       outcomes: ${{ toJSON(steps.*.outcome) }}
     steps:
       - uses: actions/checkout@v4
+        id: checkout
       - uses: pnpm/action-setup@v4
+        id: pnpm
       - uses: actions/setup-node@v4
+        id: runtime
         with:
           node-version: 24
           cache: pnpm
       - name: Install
+        id: install
         run: pnpm install --frozen-lockfile
       - name: Build
+        id: build
         run: pnpm -r build
       - name: Install Chromium
+        id: browsers
         run: pnpm --filter @regency/web exec e2e-web install chromium --with-deps
       # The page tells a person to compare a checksum with the file they downloaded. Reading the
       # same manifest the page reads would only prove the page renders it, so this hashes the
       # published installer itself.
       - name: Verify the published installer
+        id: verify
         run: |
           version=$(node -p "require('./apps/web/agent-release.json').version")
           expected=$(node -p "require('./apps/web/agent-release.json').sha256")
@@ -355,6 +362,7 @@ jobs:
           fi
           echo "the published installer matches the checksum on the page"
       - name: Start the app
+        id: serve
         run: |
           pnpm --filter @regency/web exec next start -p 3100 &
           for attempt in $(seq 1 60); do
@@ -364,6 +372,7 @@ jobs:
           echo "the app never answered on 3100" >&2
           exit 1
       - name: Run the browser journey
+        id: journey
         env:
           APP_URL: http://localhost:3100
           E2E_TELEMETRY_DISABLED: "1"
