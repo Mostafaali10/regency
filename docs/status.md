@@ -127,20 +127,18 @@ nothing. Reopening the reusable link can still spend a remaining place.
 The raw invite code has no server-side timestamp. No live browser or
 production data was used.
 
-## R04 — build identification (independent QA pending)
+## R04 — build identification
 
-Independent QA at `c31aede` saw two static failures on the base and two
-passes on the branch. [CI](https://github.com/Mostafaali10/regency/actions/runs/52724667872)
-verified all three HTTP paths. The isolated health runs collected no tests
-because the builds of `@regency/protocol` and `@regency/mcp-tools` were missing.
-Build the workspace in each isolated checkout and repeat the health comparison.
+PR #21 included `731060b`. After building `@regency/protocol` and
+`@regency/mcp-tools`, the same `test/health.test.ts` ran against isolated
+server sources. On `15f2df6` two cases failed and three passed. On
+`731060b` all five passed, including the unstamped revision fallback and
+the 503 readiness response. This closes the earlier test collection gap.
 
-Local `node --test tests/ci/audit.test.mjs` passed 8/8, including the
-landing header and CI build arguments. Server `test/health.test.ts` passed
-5/5, including the unstamped fallback and existing 200/503 JSON contracts.
-The hosted Web and Server smoke tests compare the HTTP revision with the
-checkout and image label while passing a different runtime value. See the
-PR run for the actual image results. Production has not been probed.
+[Main CI at aa6cf42](https://github.com/Mostafaali10/regency/actions/runs/52932626326/job/163878917169)
+reported R04 PASS on `/`, `/api/health` and `/api/health/ready`.
+`X-Regency-Revision` and each image's revision label matched the checkout.
+The checks ran against CI containers. Production was not probed.
 
 ## R07 — sign-out confirmation
 
@@ -506,7 +504,9 @@ executed).
   signed up (`test/invites-e07.test.ts`). Rows invited before the column existed show as
   "invited before addresses were stored" rather than being guessed at.
 - The server image carries the deploy layout, not the repository: the runtime stage is what `pnpm deploy --filter @regency/server --prod --legacy` produces (46.7 MB measured: dist, production node_modules, no apps, no tests). `pnpm deploy --filter @regency/server --prod` in
-  CI asserts that shape and prints the size, because the development machine has no Docker. The web image still copies the repository; trimming it means Next standalone output, a separate change.
+  CI asserts that shape and prints the size, because the development machine has no Docker.
+- The web build stage uses the repository. The runtime stage copies `apps/web/.next/standalone`,
+  `apps/web/.next/static` and `apps/web/public` from that stage and runs `node apps/web/server.js`.
 - Pair codes live in a store chosen by the deployment (`lib/pairing-store.ts`): memory when there is
   one process, Redis when `REDIS_URL` is set, and both are held to the same contract test. A restart
   still costs one sign-in in the memory case. CI runs a redis:7-alpine service and the Redis half of the contract test against it, because
