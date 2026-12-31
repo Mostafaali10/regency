@@ -11,10 +11,11 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
+import { oauthTestSecret } from './oauth-test-config.js';
 import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { accounts, deviceAccounts, devices, invitedEmails } from '../src/db/schema.js';
+import { accounts, deviceAccounts, devices, invitedEmails, mutationReceipts } from '../src/db/schema.js';
 import { accountForUser } from '../src/lib/session-account.js';
 import { hashEmail } from '../src/lib/accounts.js';
 import { loadConfig } from '../src/lib/config.js';
@@ -27,11 +28,7 @@ const DEVICE_ID = '99999999-8888-4777-8666-555555555555';
 const config = loadConfig({
   NODE_ENV: 'test',
   DATABASE_URL: process.env.DATABASE_URL,
-  // The same secret oauth-round-trip.test.ts uses, on purpose: the OAuth provider keeps its signing
-  // key in the shared test database, and an app instance built with a different secret cannot use
-  // it. Two suites minting tokens against one database with two secrets is what made the token
-  // endpoint answer 500 here and in CI.
-  SESSION_SECRET: 'oauth-round-trip-secret-0000000000',
+  SESSION_SECRET: oauthTestSecret,
   EMAIL_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
   GOOGLE_CLIENT_ID: 'test-client-id',
   GOOGLE_CLIENT_SECRET: 'test-client-secret',
@@ -252,11 +249,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const id of createdDevices) {
+    // Only this suite's synthetic devices. A later auth suite clears its test accounts.
+    await database.db.delete(mutationReceipts).where(eq(mutationReceipts.deviceId, id));
     await database.db.delete(deviceAccounts).where(eq(deviceAccounts.deviceId, id));
     await database.db.delete(devices).where(eq(devices.id, id));
   }
-  // The accounts stay: a mutation receipt references them, and this database is scratch, dropped
-  // by the runner. Deleting them here would fail on that reference and hide a real teardown error.
   await app.close();
   await database.close();
 });
