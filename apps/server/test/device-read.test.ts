@@ -89,10 +89,7 @@ async function signedIn(): Promise<{ cookie: string; accountId: string }> {
     .join('; ');
 
   // The account row devices hang from is the one the session maps to, not the better-auth user.
-  const account = await accountForUser(database.db, config, {
-    id: randomUUID(),
-    email,
-  });
+  const account = await accountForUser(database.db, config, response.json().user);
 
   await authenticator().enrol(database.db, account.id);
   return { cookie: cookies, accountId: account.id };

@@ -1,8 +1,8 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { accounts, inviteRedemptions, invitedEmails, waitlistEntries } from '../db/schema.js';
-import { accountForUser, type SessionUser } from './session-account.js';
-import { hashEmail, isInvitedEmail, normalizeEmail } from './accounts.js';
+import { resolveSessionUser, type SessionUser } from './session-account.js';
+import { admitAccount, admittedAccount, hashEmail, normalizeEmail } from './accounts.js';
 import { encryptField, decryptField } from './field-crypto.js';
 import type { Config } from './config.js';
 
@@ -30,7 +30,7 @@ export function looksLikeEmail(value: string): boolean {
 
 export type SignupOutcome =
   | { state: 'admitted'; reason: 'already' | 'allowlist' | 'invite' }
-  | { state: 'waitlisted'; position: number; total: number; email: string };
+  | { state: 'waitlisted'; position: number; total: number };
 
 export type RedemptionResult =
   | { ok: true; inviterAccountId: string }
@@ -53,7 +53,7 @@ export async function redeemInvite(
     const [inviter] = await tx
       .select({ id: accounts.id, quota: accounts.inviteQuota, code: accounts.inviteCode })
       .from(accounts)
-      .where(eq(accounts.inviteCode, code))
+      .where(and(eq(accounts.inviteCode, code), admittedAccount))
       .limit(1)
       .for('update');
 
@@ -87,43 +87,6 @@ export async function redeemInvite(
 
     return { ok: true, inviterAccountId: inviter.id } as const;
   });
-}
-
-/**
- * Let an account in, and close its waitlist row if it had one.
- *
- * Admission is a column on the account rather than the absence of a row, so this is the only
- * write that flips it. It never demotes: a second call for an admitted account is a no-op.
- */
-export async function admitAccount(
-  database: Database,
-  accountId: string,
-  options: { inviterAccountId?: string | null } = {},
-): Promise<void> {
-  const [account] = await database
-    .select({ emailHash: accounts.emailHash, admission: accounts.admission })
-    .from(accounts)
-    .where(eq(accounts.id, accountId))
-    .limit(1);
-  if (!account) {
-    return;
-  }
-
-  if (account.admission !== 'admitted') {
-    await database
-      .update(accounts)
-      .set({
-        admission: 'admitted',
-        admittedAt: new Date(),
-        invitedByAccountId: options.inviterAccountId ?? null,
-      })
-      .where(and(eq(accounts.id, accountId), eq(accounts.admission, 'waiting')));
-  }
-
-  await database
-    .update(waitlistEntries)
-    .set({ status: 'admitted', admittedAt: new Date(), accountId })
-    .where(and(eq(waitlistEntries.emailHash, account.emailHash), eq(waitlistEntries.status, 'waiting')));
 }
 
 export type WaitlistStanding = { position: number; total: number; already: boolean; status: string };
@@ -229,24 +192,22 @@ export async function landSignup(
   database: Database,
   config: Config,
   input: { user: SessionUser; code?: string | null },
-): Promise<SignupOutcome> {
-  const account = await accountForUser(database, config, input.user, { admission: 'waiting' });
+): Promise<SignupOutcome | null> {
+  const resolved = await resolveSessionUser(database, config, input.user);
+  if (!resolved) return null;
+  const { account, viaAllowlist } = resolved;
 
+  if (viaAllowlist) return { state: 'admitted', reason: 'allowlist' };
   if (account.admission === 'admitted') {
-    await admitAccount(database, account.id);
+    if (!await admitAccount(database, account.id)) return null;
     return { state: 'admitted', reason: 'already' };
-  }
-
-  if (await isInvitedEmail(database, input.user.email)) {
-    await admitAccount(database, account.id);
-    return { state: 'admitted', reason: 'allowlist' };
   }
 
   const code = input.code?.trim();
   if (code) {
     const redeemed = await redeemInvite(database, { code, inviteeAccountId: account.id });
     if (redeemed.ok) {
-      await admitAccount(database, account.id, { inviterAccountId: redeemed.inviterAccountId });
+      if (!await admitAccount(database, account.id, { inviterAccountId: redeemed.inviterAccountId })) return null;
       return { state: 'admitted', reason: 'invite' };
     }
   }
@@ -260,13 +221,11 @@ export async function landSignup(
 
   // An operator may have admitted this address by hand while the person was still signing in.
   if (standing.already && standing.status === 'admitted') {
-    await admitAccount(database, account.id);
+    if (!await admitAccount(database, account.id)) return null;
     return { state: 'admitted', reason: 'already' };
   }
 
-  // The address travels back with the answer so the sign-in screen can put it in the field
-  // instead of asking the person to type what Google already told us.
-  return { state: 'waitlisted', position: standing.position, total: standing.total, email: input.user.email };
+  return { state: 'waitlisted', position: standing.position, total: standing.total };
 }
 
 export type WaitlistRow = {

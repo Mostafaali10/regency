@@ -103,6 +103,91 @@ afterAll(async () => {
   await database.close();
 });
 
+describe('R05 admission across sign-in and dashboard requests', () => {
+  const get = (cookie: string, url: string) => app.inject({ method: 'GET', url, headers: { cookie } });
+
+  it.each(['link', 'no link'])('returns only the waitlist standing after sign-in (%s)', async source => {
+    const email = address('private-' + (source === 'link' ? 'link' : 'direct'));
+    const cookie = await signIn(email);
+    const result = await landing(cookie, source === 'link' ? 'abc12def34' : undefined);
+    expect(result.status).toBe(200);
+    expect(result.body.state).toBe('waitlisted');
+    expect(JSON.stringify(result).includes(email)).toBe(false);
+    expect(result.body).toEqual({ state: 'waitlisted', position: 1, total: 1 });
+    expect((await get(cookie, '/api/signup/waitlist')).json()).toEqual({ admitted: false, position: 1, total: 1 });
+    expect((await get(cookie, '/api/me')).statusCode).toBe(401);
+  });
+
+  it.each(['/api/me', '/api/devices', '/api/signup/waitlist'])('keeps a new session waiting when %s arrives first', async url => {
+    const email = address(url.split('/').pop()!);
+    const cookie = await signIn(email);
+    const first = await get(cookie, url);
+    if (url === '/api/signup/waitlist') {
+      expect(first.json()).toMatchObject({ admitted: false });
+    } else {
+      expect(first.statusCode).toBe(401);
+    }
+    const [row] = await database.db.select().from(accounts).where(eq(accounts.emailHash, hashEmail(email)));
+    expect(row).toMatchObject({ admission: 'waiting', inviteCode: null });
+    expect((await landing(cookie)).body.state).toBe('waitlisted');
+    expect((await get(cookie, '/api/me')).statusCode).toBe(401);
+  });
+
+  it('only spends a personal invite at landing and keeps admission on the next sign-in', async () => {
+    const owner = await allowlisted(address('r05-owner'));
+    const code = (await get(owner, '/api/me')).json().invite.code;
+    const email = address('r05-member');
+    const cookie = await signIn(email);
+    expect((await get(cookie + '; regency_invite=' + code, '/api/me')).statusCode).toBe(401);
+    expect(await database.db.select().from(inviteRedemptions)).toHaveLength(0);
+    expect((await landing(cookie, code)).body).toEqual({ state: 'admitted', reason: 'invite' });
+    const me = await get(cookie, '/api/me');
+    expect(me.statusCode).toBe(200);
+    const next = await signIn(email);
+    expect((await landing(next)).body).toEqual({ state: 'admitted', reason: 'already' });
+    expect((await get(next, '/api/me')).json().id).toBe(me.json().id);
+    expect(await database.db.select().from(inviteRedemptions)).toHaveLength(1);
+  });
+
+  it('honors an admin invitation added after joining the line without spending a code', async () => {
+    const email = address('r05-override');
+    const cookie = await signIn(email);
+    expect((await landing(cookie)).body.state).toBe('waitlisted');
+    await database.db.insert(invitedEmails).values({ emailHash: hashEmail(email) });
+    expect((await get(cookie, '/api/me')).statusCode).toBe(200);
+    expect((await get(cookie, '/api/signup/waitlist')).json().admitted).toBe(true);
+    const [entry] = await database.db.select().from(waitlistEntries).where(eq(waitlistEntries.emailHash, hashEmail(email)));
+    expect(entry!.status).toBe('admitted');
+    expect(await database.db.select().from(inviteRedemptions)).toHaveLength(0);
+  });
+
+  it.each(['suspended', 'deleted', 'different-owner'])('refuses a %s account before spending an invite', async kind => {
+    const owner = await allowlisted(address('owner-' + kind));
+    const code = (await get(owner, '/api/me')).json().invite.code;
+    const email = address('blocked-' + kind);
+    const cookie = await signIn(email);
+    expect((await landing(cookie)).body.state).toBe('waitlisted');
+    const patch = kind === 'deleted' ? { deletedAt: new Date() }
+      : kind === 'suspended' ? { status: 'suspended' } : { authUserId: 'other-' + STAMP };
+    await database.db.update(accounts).set(patch).where(eq(accounts.emailHash, hashEmail(email)));
+    expect((await landing(cookie, code)).status).toBe(401);
+    expect((await get(cookie, '/api/me')).statusCode).toBe(401);
+    expect((await get(cookie, '/api/signup/waitlist')).statusCode).toBe(401);
+    const [account] = await database.db.select().from(accounts).where(eq(accounts.emailHash, hashEmail(email)));
+    expect(account).toMatchObject({ ...patch, admission: 'waiting' });
+    expect(await database.db.select().from(inviteRedemptions)).toHaveLength(0);
+  });
+
+  it('never admits through a waiting account’s code', async () => {
+    const email = address('r05-waiting-owner');
+    await landing(await signIn(email));
+    await database.db.update(accounts).set({ inviteCode: 'abcdef4862' }).where(eq(accounts.emailHash, hashEmail(email)));
+    const result = await landing(await signIn(address('r05-invitee')), 'abcdef4862');
+    expect(result.body.state).toBe('waitlisted');
+    expect(await database.db.select().from(inviteRedemptions)).toHaveLength(0);
+  });
+});
+
 describe('invite links and the waitlist', () => {
   it('gives every admitted account a personal code and counts what it spends', async () => {
     const inviter = address('owner');

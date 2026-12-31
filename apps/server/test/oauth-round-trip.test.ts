@@ -84,7 +84,7 @@ async function addDevice(accountId: string) {
   return device!.id;
 }
 
-async function issue(toolScopes: string, address = primaryEmail) {
+async function beginAuthorization(toolScopes: string, address: string) {
   const email = address;
   const scope = ('openid profile email offline_access ' + toolScopes).trim();
   await database.db.insert(invitedEmails).values({ emailHash: hashEmail(email) }).onConflictDoNothing();
@@ -152,6 +152,12 @@ async function issue(toolScopes: string, address = primaryEmail) {
   // consent call has to arrive with the same query or it has no request to consent to.
   const consentPath = String(authorize.headers.location ?? '');
   const consentQuery = consentPath.includes('?') ? consentPath.slice(consentPath.indexOf('?')) : '';
+  return { account, clientId, consentQuery, cookies, redirectUri, scope, selected, verifier };
+}
+
+async function issue(toolScopes: string, address = primaryEmail) {
+  const { clientId, consentQuery, cookies, redirectUri, scope, selected, verifier } =
+    await beginAuthorization(toolScopes, address);
   if (address !== primaryEmail) {
     const foreign = await app.inject({
       method: 'POST', url: '/api/auth/oauth2/consent',
@@ -209,6 +215,34 @@ beforeAll(async () => {
 });
 
 describe('a client walks the whole OAuth flow and gets a token', () => {
+  it('R05 refuses consent when admission is pending despite a valid session and device grant', async () => {
+    const { account, clientId, cookies, scope, selected, consentQuery } =
+      await beginAuthorization('read', 'waiting-' + primaryEmail);
+    expect(consentQuery.length).toBeGreaterThan(1);
+    await database.db.update(accounts).set({ admission: 'waiting' }).where(eq(accounts.id, account.id));
+    const response = await app.inject({
+      method: 'POST', url: '/api/auth/oauth2/consent',
+      headers: { cookie: cookies.header(), 'content-type': 'application/json' },
+      payload: { accept: true, device_id: selected, scope, oauth_query: consentQuery.slice(1) },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).not.toHaveProperty('url');
+    expect(await database.db.select().from(authOauthConsent).where(eq(authOauthConsent.clientId, clientId))).toHaveLength(0);
+  });
+
+  it('R05 rechecks admission when using a previously issued token', async () => {
+    const [device] = await database.db.select().from(devices).where(eq(devices.id, deviceId));
+    const owner = eq(accounts.id, device!.accountId);
+    expect((await list(accessToken)).statusCode).toBe(200);
+    await database.db.update(accounts).set({ admission: 'waiting' }).where(owner);
+    try {
+      expect((await list(accessToken)).statusCode).toBe(409);
+    } finally {
+      await database.db.update(accounts).set({ admission: 'admitted' }).where(owner);
+    }
+    expect((await list(accessToken)).statusCode).toBe(200);
+  });
+
   it('A01 refuses an identity-only token even on a writable device', async () => {
     const anonymous = await app.inject({
       method: 'POST',

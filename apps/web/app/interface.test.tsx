@@ -84,6 +84,20 @@ it('separates installation from linking in the five setup steps', () => {
   expect(setup).toContain('google-color.svg');
 });
 
+it('R05 shows the waitlisted visitor their next step without an email field', () => {
+  const modal = renderToStaticMarkup(<WaitlistModal open invitationOnly onClose={() => {}} />);
+  expect(modal).not.toContain('type="email"');
+  expect(modal).toContain('href="/waitlist"');
+  expect(modal).toContain('href="/join"');
+});
+
+it('R05 does not pass the signed-in address between pages through browser storage', () => {
+  for (const path of ['./welcome/page.tsx', './signin/page.tsx']) {
+    const page = readFileSync(new URL(path, import.meta.url), 'utf8');
+    expect(page).not.toMatch(/(?:sessionStorage|localStorage)\.(?:setItem|getItem)\(['"]regency\.waitlist\.email/);
+  }
+});
+
 it('connects both account screens and the waitlist without losing Google sign-in', () => {
   const sign = renderToStaticMarkup(<SignIn />);
   const join = renderToStaticMarkup(<Join />);

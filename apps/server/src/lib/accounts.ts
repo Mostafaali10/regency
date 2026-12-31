@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, or } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { accounts, invitedEmails } from '../db/schema.js';
+import { accounts, invitedEmails, waitlistEntries } from '../db/schema.js';
 import type { Config } from './config.js';
 import { encryptField } from './field-crypto.js';
 
@@ -9,6 +9,11 @@ import { encryptField } from './field-crypto.js';
 export type Identity = { sub: string; email: string; name: string; emailVerified: boolean };
 
 export type AccountRow = typeof accounts.$inferSelect;
+
+/** Recheck stored admission whenever a grant or an existing session is used. */
+export const admittedAccount = and(
+  eq(accounts.status, 'active'), isNull(accounts.deletedAt), eq(accounts.admission, 'admitted'),
+);
 
 export type ResolveResult =
   | { ok: true; account: AccountRow }
@@ -36,13 +41,7 @@ export function isUniqueViolation(error: unknown, constraint: string): boolean {
   return false;
 }
 
-/**
- * Is this address on the invitation list (D13)?
- *
- * Exported because two systems now ask the same question: this product's own sign-in, and
- * better-auth's user creation hook. Two copies of the rule is how one path admits someone the
- * other refuses.
- */
+/** The operator override in D23, also used by the invite CLI. */
 export async function isInvitedEmail(database: Database, email: string): Promise<boolean> {
   const rows = await database
     .select({ emailHash: invitedEmails.emailHash })
@@ -69,15 +68,6 @@ export async function resolveAccount(
     return { ok: false, code: 'E_EMAIL_UNVERIFIED' };
   }
 
-  const invited = await database
-    .select({ emailHash: invitedEmails.emailHash })
-    .from(invitedEmails)
-    .where(eq(invitedEmails.emailHash, hashEmail(identity.email)))
-    .limit(1);
-  if (!invited.length) {
-    return { ok: false, code: 'E_NOT_INVITED' };
-  }
-
   const normalizedEmail = normalizeEmail(identity.email);
   const emailHash = hashEmail(normalizedEmail);
 
@@ -91,7 +81,14 @@ export async function resolveAccount(
     const byEmail = await database.select().from(accounts).where(eq(accounts.emailHash, emailHash)).limit(1);
     const existing = byEmail[0];
 
+    if (existing?.admission !== 'admitted' && !(await isInvitedEmail(database, normalizedEmail))) {
+      return { ok: false, code: 'E_NOT_INVITED' };
+    }
+
     if (existing) {
+      if (existing.status !== 'active' || existing.deletedAt) {
+        return { ok: false, code: 'E_ACCOUNT_INACTIVE' };
+      }
       // A row written by better-auth has no subject yet, so this sign-in claims it. A row that
       // already belongs to a *different* Google subject is the case the P1 rule refuses: two
       // Google identities on one address is either a mistake or an attempt, and neither is a
@@ -109,7 +106,7 @@ export async function resolveAccount(
           email: encryptField(normalizedEmail, config.keyRing),
           name: identity.name,
         })
-        .where(eq(accounts.id, existing.id))
+        .where(and(eq(accounts.id, existing.id), or(isNull(accounts.googleSub), eq(accounts.googleSub, identity.sub))))
         .returning();
     } else {
       rows = await database
@@ -120,6 +117,7 @@ export async function resolveAccount(
           emailHash,
           name: identity.name,
           status: 'active',
+          admission: 'admitted',
         })
         .returning();
     }
@@ -132,10 +130,35 @@ export async function resolveAccount(
 
   const account = rows[0];
   if (!account) {
-    throw new Error('account upsert returned no row');
+    return { ok: false, code: 'E_EMAIL_IN_USE' };
   }
   if (account.status !== 'active' || account.deletedAt) {
     return { ok: false, code: 'E_ACCOUNT_INACTIVE' };
   }
-  return { ok: true, account };
+  if (account.admission === 'admitted') return { ok: true, account };
+  if (!(await isInvitedEmail(database, normalizedEmail))) return { ok: false, code: 'E_NOT_INVITED' };
+  const admitted = await admitAccount(database, account.id);
+  return admitted ? { ok: true, account: admitted } : { ok: false, code: 'E_ACCOUNT_INACTIVE' };
+}
+
+/** Grant admission once and close any outstanding waitlist entry for the same address. */
+export async function admitAccount(
+  database: Database,
+  accountId: string,
+  options: { inviterAccountId?: string | null } = {},
+): Promise<AccountRow | null> {
+  const [updated] = await database.update(accounts)
+    .set({ admission: 'admitted', admittedAt: new Date(), invitedByAccountId: options.inviterAccountId ?? null })
+    .where(and(eq(accounts.id, accountId), eq(accounts.admission, 'waiting'),
+      eq(accounts.status, 'active'), isNull(accounts.deletedAt)))
+    .returning();
+
+  // A concurrent request may already have admitted this account. Never overwrite its inviter.
+  const account = updated ?? (await database.select().from(accounts)
+    .where(and(eq(accounts.id, accountId), admittedAccount)))[0];
+  if (!account) return null;
+  await database.update(waitlistEntries)
+    .set({ status: 'admitted', admittedAt: new Date(), accountId })
+    .where(and(eq(waitlistEntries.emailHash, account.emailHash), eq(waitlistEntries.status, 'waiting')));
+  return account;
 }

@@ -1,8 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { accounts } from '../db/schema.js';
 import type { Auth } from './auth.js';
-import { hashEmail, isUniqueViolation, normalizeEmail } from './accounts.js';
+import { admitAccount, hashEmail, isInvitedEmail, isUniqueViolation, normalizeEmail } from './accounts.js';
 import type { Config } from './config.js';
 import { encryptField } from './field-crypto.js';
 
@@ -23,11 +23,10 @@ export type SessionUser = { id: string; email: string; name?: string | null };
  * A pre-D18 account is matched by its address hash and adopted, so the accounts that already own
  * devices do not lose them when the same person signs in through better-auth.
  */
-export async function accountForUser(
+async function findOrCreateAccount(
   database: Database,
   config: Config,
   user: SessionUser,
-  options: { admission?: 'admitted' | 'waiting' } = {},
 ): Promise<AccountRow> {
   const byAuthId = await database
     .select()
@@ -45,15 +44,19 @@ export async function accountForUser(
   const existing = byEmail[0];
 
   if (existing) {
+    if (existing.authUserId !== null || existing.status !== 'active' || existing.deletedAt) return existing;
     // Adopt the row this person already owned before better-auth existed. The address is the
     // proof: the hash is what the invite list and the sign-in both keyed on.
     const adopted = await database
       .update(accounts)
       .set({ authUserId: user.id })
-      .where(eq(accounts.id, existing.id))
+      .where(and(eq(accounts.id, existing.id), isNull(accounts.authUserId)))
       .returning();
 
-    return adopted[0] ?? existing;
+    if (adopted[0]) return adopted[0];
+    // Another first request may have just adopted the same legacy account.
+    const [winner] = await database.select().from(accounts).where(eq(accounts.id, existing.id));
+    return winner ?? existing;
   }
 
   try {
@@ -66,9 +69,8 @@ export async function accountForUser(
         emailHash,
         name: user.name?.trim() || normalizeEmail(user.email),
         status: 'active',
-        // Only the public sign-up path passes 'waiting'. Every other caller leaves the default,
-        // so an account created by an operator action or a test is admitted from the start.
-        ...(options.admission === undefined ? {} : { admission: options.admission }),
+        // Any authenticated request may arrive before the browser reaches /welcome.
+        admission: 'waiting',
       })
       .returning();
 
@@ -95,6 +97,24 @@ export async function accountForUser(
 
     throw error;
   }
+}
+
+/** D23 allows an operator invitation on first use or after the person joined the line. */
+export async function resolveSessionUser(database: Database, config: Config, user: SessionUser) {
+  const account = await findOrCreateAccount(database, config, user);
+  if (account.status !== 'active' || account.deletedAt || account.authUserId !== user.id ||
+      account.emailHash !== hashEmail(user.email)) return null;
+  if (account.admission === 'waiting' && await isInvitedEmail(database, user.email)) {
+    const admitted = await admitAccount(database, account.id);
+    return admitted ? { account: admitted, viaAllowlist: true } : null;
+  }
+  return { account, viaAllowlist: false };
+}
+
+export async function accountForUser(database: Database, config: Config, user: SessionUser): Promise<AccountRow> {
+  const resolved = await resolveSessionUser(database, config, user);
+  if (!resolved) throw new Error('Account unavailable');
+  return resolved.account;
 }
 
 /** Turn Fastify's header bag into the Headers better-auth reads. */
@@ -149,14 +169,10 @@ export async function signedInAccount(
     return null;
   }
 
-  const account = await accountForUser(database, config, {
-    id: session.user.id,
-    email: session.user.email,
-    name: session.user.name,
-  });
-  return account.status === 'active' && !account.deletedAt && account.authUserId === session.user.id
+  const resolved = await resolveSessionUser(database, config, session.user);
+  return resolved
     ? {
-        ...account,
+        ...resolved.account,
         sessionId: session.session.id,
         signedInAt: session.session.createdAt,
         verifiedEmail: session.user.emailVerified,

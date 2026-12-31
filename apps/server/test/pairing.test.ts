@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { accounts, devices, invitedEmails } from '../src/db/schema.js';
+import { accounts, deviceAccounts, devices, invitedEmails, pairingRequests } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
 import { resetAllRateLimiters } from '../src/lib/rate-limit.js';
 import { attachAgentChannel } from '../src/ws/channel.js';
@@ -407,6 +407,62 @@ describe('P2 pairing', () => {
 });
 
 describe('P2 approval and suspension rules', () => {
+  it.each(['dashboard', 'native'])('R05 refuses a %s code issued before admission changed to waiting', async source => {
+    await revokeAllDevices();
+    let code: { pair_code: string; code_verifier?: string };
+    if (source === 'dashboard') {
+      const issued = await app.inject({
+        method: 'POST', url: '/api/pair/codes', headers: { cookie: sessionCookie },
+      });
+      expect(issued.statusCode).toBe(201);
+      code = { pair_code: issued.json().code };
+    } else {
+      const attempt = await startPairing();
+      code = { pair_code: attempt.pairCode, code_verifier: attempt.verifier };
+    }
+    const key = newDeviceKey();
+    const confirm = () => app.inject({
+      method: 'POST', url: '/api/pair/confirm',
+      payload: { ...code, public_key: key.publicKeyBase64, key_alg: 'ed25519' },
+    });
+    const counts = () => Promise.all([
+      database.db.$count(devices, eq(devices.accountId, accountId)),
+      database.db.$count(deviceAccounts, eq(deviceAccounts.accountId, accountId)),
+      database.db.$count(pairingRequests, eq(pairingRequests.accountId, accountId)),
+    ]);
+    const before = await counts();
+    const account = eq(accounts.id, accountId);
+    expect(await database.db.select({ admission: accounts.admission }).from(accounts).where(account))
+      .toEqual([{ admission: 'admitted' }]);
+    await database.db.update(accounts).set({ admission: 'waiting' }).where(account);
+    try {
+      const denied = await confirm();
+      expect(denied.statusCode, denied.body).toBe(403);
+      expect(denied.json()).toMatchObject({ code: 'E_ACCOUNT_INACTIVE' });
+      expect(await counts()).toEqual(before);
+    } finally {
+      await database.db.update(accounts).set({ admission: 'admitted' }).where(account);
+    }
+    // A refused confirmation still consumes the code.
+    expect((await confirm()).json().code).toBe('E_PAIR_CODE_INVALID');
+  });
+
+  it('R05 withholds the pairing email when the account is now waiting', async () => {
+    const attempt = await startPairing();
+    const account = eq(accounts.id, accountId);
+    await database.db.update(accounts).set({ admission: 'waiting' }).where(account);
+    try {
+      const identified = await app.inject({
+        method: 'POST', url: '/api/pair/identify',
+        payload: { pair_code: attempt.pairCode, code_verifier: attempt.verifier },
+      });
+      expect(identified.statusCode).toBe(403);
+      expect(identified.json()).not.toHaveProperty('email');
+    } finally {
+      await database.db.update(accounts).set({ admission: 'admitted' }).where(account);
+    }
+  });
+
   it('keeps the next device waiting even when the only device left is not active', async () => {
     await revokeAllDevices();
     const first = await activate('Desk PC');
