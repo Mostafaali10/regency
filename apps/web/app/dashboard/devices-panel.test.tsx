@@ -87,6 +87,27 @@ describe("R10 device panel", () => {
     vi.useRealTimers();
   });
 
+  it.each([
+    ["new", false, "0 of 3", "Link your PC"],
+    ["revoked", true, "0 of 3", "Link your PC"],
+    ["pending", true, "1 of 3", "Approve your PC"],
+    ["active", false, "2 of 3", "Start the agent"],
+    ["active", true, "3 of 3", "PC ready"],
+  ] as const)("R20 shows real setup progress without a passkey for %s connected=%s",
+    async (status, connected, progress, next) => {
+      const rows = status === "new" ? [] : [{
+        id: "pc", name: "Study PC", status, connected, last_seen: null, agent_version: null, scopes: ["fs.read"],
+      }];
+      request.mockResolvedValueOnce(Response.json(rows));
+      render();
+      await vi.advanceTimersByTimeAsync(0);
+      const html = render();
+      expect(html).toContain(progress);
+      expect(html).toContain(next);
+      expect(request).toHaveBeenCalledOnce();
+    });
+
+
   it("shows one pending row after Add a device without reload or automatic approval", async () => {
     await issueCode();
     request.mockResolvedValueOnce(Response.json([
