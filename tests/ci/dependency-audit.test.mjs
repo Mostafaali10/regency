@@ -99,10 +99,61 @@ test('an exception that cannot say why is refused', () => {
 test('an exception with an expiry that is not a date is refused', () => {
   const result = gate({
     audit: auditOf(advisory()),
-    allowlist: { exceptions: [{ id: 1001, module: 'left-pad', reason: 'x', expires: 'soon' }] },
+    allowlist: { exceptions: [{ id: 1001, module: 'left-pad', reason: 'known and accepted', expires: 'soon' }] },
   });
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /not a YYYY-MM-DD date/);
+  assert.match(result.stderr, /not a real YYYY-MM-DD date/);
+});
+
+test('an audit that returned an error instead of a result fails the gate', () => {
+  const result = gate({ audit: { error: { code: 'ERR_PNPM_AUDIT' }, advisories: {} }, exitCode: 1 });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /reported an error instead of a result/);
+});
+
+test('a result with no metadata fails the gate', () => {
+  const result = gate({ audit: { advisories: {} } });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /no metadata\.vulnerabilities/);
+});
+
+test('a summary that claims more than the result lists fails the gate', () => {
+  const result = gate({ audit: { advisories: {}, metadata: { vulnerabilities: { high: 3, critical: 2 } } } });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /contradicts itself/);
+});
+
+test('an advisory that cannot show where it lands is treated as production', () => {
+  const result = gate({ audit: auditOf(advisory({ severity: 'critical', findings: [] })) });
+  assert.equal(result.status, 1, 'no finding is not evidence of a dev-only advisory');
+  assert.match(result.stderr, /blocking: critical left-pad/);
+});
+
+test('an expiry that is not a real date fails the gate', () => {
+  const result = gate({
+    audit: auditOf(advisory()),
+    allowlist: { exceptions: [{ id: 1001, module: 'left-pad', reason: 'known and accepted', expires: '2027-13-40' }] },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /not a real YYYY-MM-DD date/);
+});
+
+test('an exception longer than the cap fails the gate', () => {
+  const result = gate({
+    audit: auditOf(advisory()),
+    allowlist: { exceptions: [{ id: 1001, module: 'left-pad', reason: 'known and accepted', expires: '9999-12-31' }] },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /past the 120-day cap/);
+});
+
+test('an exception whose reason is blank fails the gate', () => {
+  const result = gate({
+    audit: auditOf(advisory()),
+    allowlist: { exceptions: [{ id: 1001, module: 'left-pad', reason: '   ', expires: '2027-01-31' }] },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /needs a written reason/);
 });
 
 test('a check that could not run fails the gate', () => {

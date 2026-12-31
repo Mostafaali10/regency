@@ -16,6 +16,9 @@
  */
 import { readFileSync } from 'node:fs';
 
+// An exception is a decision to live with a known advisory for a while, not forever.
+const MAX_EXCEPTION_DAYS = 120;
+
 function parseArgs(argv) {
   const args = new Map();
   for (let i = 2; i < argv.length; i += 2) args.set(argv[i].replace(/^--/, ''), argv[i + 1]);
@@ -56,6 +59,20 @@ function main(args) {
     return 2;
   }
 
+  if (audit && typeof audit === 'object' && audit.error) {
+    console.error(`dependency-audit: the audit reported an error instead of a result: ${JSON.stringify(audit.error).slice(0, 200)}`);
+    return 2;
+  }
+  if (!audit || typeof audit.advisories !== 'object' || audit.advisories === null || Array.isArray(audit.advisories)) {
+    console.error('dependency-audit: the audit result has no advisories object, so the gate cannot judge it');
+    return 2;
+  }
+  const declared = audit.metadata?.vulnerabilities;
+  if (!declared || typeof declared !== 'object') {
+    console.error('dependency-audit: the audit result has no metadata.vulnerabilities, so the gate cannot judge it');
+    return 2;
+  }
+
   let allowlist;
   try {
     allowlist = JSON.parse(readFileSync(allowlistPath, 'utf8'));
@@ -77,10 +94,16 @@ function main(args) {
       problems.push(`exception ${label} must carry id, module, reason and expires`);
       continue;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(entry.expires))) {
-      problems.push(`exception ${label} has an expiry that is not a YYYY-MM-DD date: ${entry.expires}`);
+    if (typeof entry.reason !== 'string' || entry.reason.trim().length < 8) {
+      problems.push(`exception ${label} needs a written reason, not a blank one`);
+    }
+    const expiry = /^\d{4}-\d{2}-\d{2}$/.test(String(entry.expires)) ? new Date(`${entry.expires}T00:00:00Z`) : null;
+    if (!expiry || Number.isNaN(expiry.getTime()) || expiry.toISOString().slice(0, 10) !== entry.expires) {
+      problems.push(`exception ${label} has an expiry that is not a real YYYY-MM-DD date: ${entry.expires}`);
     } else if (String(entry.expires) < today) {
       problems.push(`exception ${label} expired on ${entry.expires} and must be re-decided`);
+    } else if (Date.parse(`${entry.expires}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`) > MAX_EXCEPTION_DAYS * 86400000) {
+      problems.push(`exception ${label} runs to ${entry.expires}, past the ${MAX_EXCEPTION_DAYS}-day cap; shorten it and re-decide`);
     }
   }
   if (problems.length > 0) {
@@ -88,7 +111,13 @@ function main(args) {
     return 1;
   }
 
-  const advisories = Object.values(audit.advisories ?? {});
+  const advisories = Object.values(audit.advisories);
+  const foundBlocking = advisories.filter((advisory) => advisory.severity === 'high' || advisory.severity === 'critical').length;
+  const declaredBlocking = Number(declared.high ?? 0) + Number(declared.critical ?? 0);
+  if (!Number.isFinite(declaredBlocking) || declaredBlocking > foundBlocking) {
+    console.error(`dependency-audit: the summary claims ${declared.high ?? '?'} high and ${declared.critical ?? '?'} critical advisories but the result lists ${foundBlocking}; the gate cannot judge a payload that contradicts itself`);
+    return 2;
+  }
   const blocking = [];
   const devOnly = [];
   const used = new Set();
@@ -96,7 +125,9 @@ function main(args) {
   for (const advisory of advisories) {
     if (advisory.severity !== 'high' && advisory.severity !== 'critical') continue;
     const findings = Array.isArray(advisory.findings) ? advisory.findings : [];
-    const inProduction = findings.some((finding) => !finding.dev);
+    // No finding is not evidence of a dev-only advisory: an advisory that cannot show where it
+    // lands is treated as reaching production, so it blocks instead of passing quietly.
+    const inProduction = findings.length === 0 || findings.some((finding) => !finding.dev);
     const line = `${advisory.severity} ${advisory.module_name} ${advisory.vulnerable_versions} (${advisory.id}): ${advisory.title}`;
     const exception = exceptions.find(
       (entry) => String(entry.id) === String(advisory.id) && entry.module === advisory.module_name,
