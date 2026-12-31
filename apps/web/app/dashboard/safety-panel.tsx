@@ -244,8 +244,8 @@ export function SafetyPanel() {
         <p className="muted">Nothing has happened on this account yet.</p>
       ) : (
         <ul className="activity">
-          {activity.map((item) => (
-            <li key={item.kind + item.at}>
+          {activity.map((item, index) => (
+            <li key={item.kind + item.at + index}>
               <span className="muted">{when(item.at)}</span>
               {item.kind === "event" ? (
                 <span>
@@ -255,7 +255,8 @@ export function SafetyPanel() {
               ) : (
                 <span>
                   <code>{item.tool}</code>{" "}
-                  {item.outcome === "ok" ? "ran" : "failed"}
+                  {item.outcome === "ok" ? "ran" : item.outcome === "failed" ? "failed" :
+                    item.outcome === "running" ? "in progress" : "outcome unknown"}
                   {item.errorCode ? ` with ${item.errorCode}` : ""}
                   {typeof item.durationMs === "number" ? ` in ${item.durationMs} ms` : ""}
                 </span>

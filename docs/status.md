@@ -437,6 +437,14 @@ Local tests use a software authenticator and the server's WebAuthn verifier.
 Physical authenticator and browser interaction remain unverified. Notifications
 are in the dashboard only. Recovery without a replacement key is unavailable.
 
+### R21 — distinguish running and unknown activity
+
+Only an explicit ok renders as ran. Running, failed and unknown results have
+distinct labels. Unrecognized values stay unknown. Three cases failed on
+the original panel. All seven now pass, including empty and loading states.
+The PostgreSQL account history test passed. Web 93/93, server 317 passed
+with 9 skipped, isolation 8/8.
+
 ## Audit batch 3 (local verification only)
 
 D05 and D10 serialize dispatch, response acceptance and stops per account in
