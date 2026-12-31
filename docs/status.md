@@ -725,6 +725,16 @@ Still deferred, with the reason each one is deferred:
   to buy, and until it exists every other machine shows an unknown publisher.
 - **The privileged broker and the install half of auto-update.** Both are P7.
 
+### R26 — verify idle metrics and alert recovery
+
+The original scrape omitted idle connection and refusal series. Before
+traffic or refusals, the server now exposes zeros for both. The smoke check
+accepts actual unlabeled samples. Removing each rule series failed the
+fixture independently. The metrics suite went from one failure to 5/5.
+Promtool 3.17.0 confirmed the connection alert was inactive at 14 minutes,
+firing at 15 and cleared at 16. Run promtool test rules infra/alerts/regency.test.yml.
+Web 94/94, server 330 passed with 9 skipped and isolation 8/8.
+
 ## Monitoring and alerts (2026-12-26)
 
 - `GET /metrics` serves the Prometheus text format: requests by route and status, a latency

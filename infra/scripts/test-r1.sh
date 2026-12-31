@@ -19,7 +19,12 @@ rclone() {
 curl() {
   if [[ $* == *ready ]]; then echo '{"database":"connected"}'; return; fi
   for name in build_info http_requests_total http_request_duration_ms_count http_request_duration_ms_sum rate_limit_refusals_total agent_connections_open; do
-    if [[ $fail != "$name" ]]; then echo "regency_$name{} 1"; fi
+    if [[ $fail == "$name" ]]; then continue; fi
+    if [[ $name == agent_connections_open || $name == rate_limit_refusals_total ]]; then
+      echo "regency_$name 0"
+    else
+      echo "regency_$name{} 1"
+    fi
   done
 }
 export -f docker pg_restore node psql rclone curl

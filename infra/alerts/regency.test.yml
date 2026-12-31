@@ -1,0 +1,23 @@
+rule_files:
+  - regency.rules.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: regency_agent_connections_open
+        values: '0+0x15 1 1'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: RegencyNoAgentsConnected
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: RegencyNoAgentsConnected
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+            exp_annotations:
+              summary: No paired machine has been connected for fifteen minutes.
+              runbook: Either every machine is asleep, or the agent channel is refusing them. Check the channel log for auth failures before assuming the first.
+      - eval_time: 16m
+        alertname: RegencyNoAgentsConnected
+        exp_alerts: []
