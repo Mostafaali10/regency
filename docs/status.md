@@ -315,6 +315,27 @@ the local journal. The server suite passed 196 tests with five Redis tests
 skipped locally. The separate isolation run passed 8/8. No production data
 was inspected or migrated.
 
+## R11 — pairing code lifecycle (independent QA pending)
+
+Short codes have eight characters. The dash is for display. Identification
+does not spend the code or write a device, grant or pairing record. The
+agent must confirm before a new device appears as pending. The account
+email shown to the agent comes from the admitted account after validation.
+The dashboard code store retains the sealed address.
+
+Issue reserves an unused code atomically, with at most five attempts on
+collision. A delayed confirmation can only consume its original reservation.
+Memory compares the entry reference. Redis uses SET NX with a ten-minute
+expiry and compares the stored value before deleting it in one script.
+
+On isolated `aa6cf42`, the R11 cases in `pairing.test.ts` and
+`pairing-store.test.ts` had five failures and two passes. All seven passed
+locally after the fix. They cover 599999 and 600000 ms, concurrent issue
+and consumption, replacement and an HTTP race with one pending device,
+one grant and one pairing row. Frozen install, CI audit, lint, typecheck,
+`pnpm test` (36 web, 292 server, 9 Redis skips) and isolation 8/8 passed.
+Redis contracts run in CI. Physical pairing was not exercised.
+
 ## Audit batch 0 (local verification only)
 
 - **E01** passed a clean offline frozen install on Windows with pnpm 12.30.1.
@@ -429,7 +450,7 @@ executed).
 | P1 session management | implemented | Both paths renew on authenticated use and expire after 24 idle hours without a fixed lifetime. Better Auth rolls expiry forward 24 hours. The legacy row and cookie renew for 30 days with a separate 24-hour idle check. See D14, D15 and [session tests](../apps/server/test/session-d15.test.ts). |
 | Account email at rest | implemented | New accounts.email writes use AES-256-GCM with `v2:keyId:iv:tag:data`. The reader also accepts legacy `v1:iv:tag:data`. Lookups use email_hash. Better Auth keeps auth_user.email in plain text (D18). |
 | Invite allowlist CLI | implemented | `pnpm --filter @regency/server invite someone@example.com` inserts the SHA-256 of the normalised address and reports whether it was new. It cannot list who is invited, by design: only hashes are stored |
-| P2 device pairing | implemented | The agent in-app Google sign-in, then a loopback redirect carrying a one-time pair code, then the device public key. No code is ever shown by the site for typing on the machine, and no invitation link exists: the device generates its key and its owner confirms on the device (plan 4.8). The device row, its device_accounts row and its pairing_requests row are written in one transaction that locks the account, so the two-device cap cannot be beaten by two confirmations arriving together. 13 cases in test/pairing.test.ts |
+| P2 device pairing | tested locally | The Windows agent asks for a dashboard code and shows the account before confirmation. The server also supports native sign-in with a verifier. Confirmation locks the account and creates the device, grant and pairing record in one transaction, enforcing the two-device cap. See R11. |
 | P2 device approval and revoke | implemented | Each new device stays `pending` until the owner approves it with a passkey. The account is capped at two. Revoke persists the block, cancels calls and waits for a bounded acknowledgement |
 | Sign-in rate limit | implemented | 20 sign-in starts per IP per five minutes on the unauthenticated endpoint that makes Google do work. In memory, so it is per process: a shared store is a P6 decision |
 | `TRUST_PROXY` | implemented | Config flag, default false. Behind the compose Caddy it must be true, otherwise every request carries the proxy's address and the rate limit treats the whole internet as one caller |

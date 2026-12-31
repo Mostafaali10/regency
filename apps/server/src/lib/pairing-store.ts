@@ -49,6 +49,8 @@ export interface PairingStore {
   close(): Promise<void>;
 }
 
+export class PairCodeCollision extends Error {}
+
 const TTL_MS = 10 * 60 * 1000;
 /** Bounded so a script cannot grow the store without limit. */
 const MAX_ENTRIES = 1000;
@@ -86,6 +88,7 @@ export class MemoryPairingStore implements PairingStore {
       throw new Error('pairing code store is full');
     }
     const code = input.code ?? randomBytes(32).toString('base64url');
+    if (this.codes.has(code)) throw new PairCodeCollision();
     this.codes.set(code, {
       accountId: input.accountId,
       email: input.email,
@@ -111,7 +114,8 @@ export class MemoryPairingStore implements PairingStore {
     if (!entry) {
       return null;
     }
-    // Whoever deletes it wins: a second confirmation finds nothing.
+    // The code may have expired and been reserved again while peek was pending.
+    if (this.codes.get(code) !== entry) return null;
     return this.codes.delete(code) ? entry : null;
   }
 
@@ -131,7 +135,8 @@ export class MemoryPairingStore implements PairingStore {
  * pinning it here would tie the store to whichever client version happened to be installed.
  */
 export type RedisCommands = {
-  set(key: string, value: string, options: { PX: number }): Promise<unknown>;
+  set(key: string, value: string, options: { condition: 'NX'; expiration: { type: 'PX'; value: number } }): Promise<string | null>;
+  eval(script: string, options: { keys: string[]; arguments: string[] }): Promise<number>;
   get(key: string): Promise<string | null>;
   del(keys: string | string[]): Promise<number>;
   incr(key: string): Promise<number>;
@@ -157,7 +162,10 @@ export class RedisPairingStore implements PairingStore {
       expiresAt: now + TTL_MS,
     };
     // The expiry lives in Redis as well as in the value: a code that is never looked up still goes.
-    await this.client.set(RedisPairingStore.key(code), JSON.stringify(entry), { PX: TTL_MS });
+    const reserved = await this.client.set(RedisPairingStore.key(code), JSON.stringify(entry), {
+      condition: 'NX', expiration: { type: 'PX', value: TTL_MS },
+    });
+    if (reserved === null) throw new PairCodeCollision();
     return code;
   }
 
@@ -181,9 +189,11 @@ export class RedisPairingStore implements PairingStore {
     if (!entry) {
       return null;
     }
-    // DEL returns how many keys it removed. Two confirmations racing means one of them gets 0 and
-    // loses, which is the same single-use rule the memory store enforces.
-    const removed = await this.client.del(RedisPairingStore.key(code));
+    // Redis 7: consume only the exact reservation that passed the verifier check.
+    const removed = await this.client.eval(
+      "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0",
+      { keys: [RedisPairingStore.key(code)], arguments: [JSON.stringify(entry)] },
+    );
     return removed === 1 ? entry : null;
   }
 
