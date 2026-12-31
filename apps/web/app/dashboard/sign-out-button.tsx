@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
+import { signOutCurrentSession } from '../sign-out';
 
 /**
  * Sign out, then leave the page with a full navigation.
@@ -10,21 +11,23 @@ import { useCallback, useState } from 'react';
  * entry means Back has nowhere authenticated to return to.
  */
 export function SignOutButton() {
-  const [busy, setBusy] = useState(false);
+  const [state, setState] = useState<'ready' | 'pending' | 'failed'>('ready');
 
-  const signOut = useCallback(async () => {
-    setBusy(true);
-    try {
-      // better-auth's own sign-out endpoint: it clears the cookie and deletes the session row.
-      await fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    } finally {
-      window.location.replace('/signin');
+  async function signOut() {
+    setState('pending');
+    if (!(await signOutCurrentSession())) {
+      setState('failed');
+      return;
     }
-  }, []);
+    window.location.replace('/signin');
+  }
 
   return (
-    <button className="button secondary" onClick={signOut} disabled={busy} type="button">
-      {busy ? 'Signing out...' : 'Sign out'}
-    </button>
+    <div className="sign-out">
+      <button className="button secondary" onClick={signOut} disabled={state === 'pending'} type="button">
+        {state === 'pending' ? 'Signing out...' : state === 'failed' ? 'Retry sign out' : 'Sign out'}
+      </button>
+      {state === 'failed' && <p role="alert">Sign-out unconfirmed. You may still be signed in.</p>}
+    </div>
   );
 }

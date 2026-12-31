@@ -226,6 +226,8 @@ details[open] summary::after { content: '−'; }
 .topbar,.overview,.setup { justify-content: space-between; }
 .topbar { padding: 16px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .topbar-left { gap: 24px; }
+.sign-out { text-align: right; }
+.sign-out [role=alert] { margin: 8px 0 0; max-width: 28ch; }
 .overview { margin: 48px 0 24px; }
 .overview h1 { margin: 8px 0 0; }
 .setup { display: grid; grid-template-columns: repeat(4,1fr); padding: 8px; counter-reset: step; }
