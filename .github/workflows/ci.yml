@@ -319,8 +319,42 @@ jobs:
   # service and the same install, and a second job would only duplicate both. See
   # tests/isolation/README.md for what it proves and where the suite is.
 
+  # The browser journey: a real Chromium against the real Next.js build. Locator tests only, so
+  # there is no model and no key, and a commit gives the same result on every run.
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.30.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm -r build
+      - name: Install Chromium
+        run: pnpm exec e2e-web install chromium --with-deps
+      - name: Start the app
+        run: |
+          pnpm --filter @regency/web exec next start -p 3100 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:3100/download > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          echo "the app never answered on 3100" >&2
+          exit 1
+      - name: Run the browser journey
+        env:
+          APP_URL: http://localhost:3100
+          E2E_TELEMETRY_DISABLED: "1"
+        run: pnpm --filter @regency/web exec e2e run
   required:
-    needs: [node, dotnet, infra]
+    needs: [node, dotnet, infra, e2e]
     if: always()
     runs-on: ubuntu-24.04
     steps:
