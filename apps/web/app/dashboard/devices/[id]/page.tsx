@@ -1,14 +1,8 @@
 import { cookies } from "next/headers";
 import ReadFilePanel from "../../read-file-panel";
 import { notFound, redirect } from "next/navigation";
-
-type Device = {
-  id: string;
-  name: string;
-  status: string;
-  last_seen: string | null;
-  agent_version: string | null;
-};
+import { readDevices, resolveDevice } from "../../device-detail";
+import { deviceState, deviceStateLabel, lastSeenLabel } from "../../device-status";
 
 function serverBase(): string {
   return process.env.SERVER_INTERNAL_URL ?? "http://localhost:3001";
@@ -18,34 +12,29 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const cookie = (await cookies()).toString();
 
-  const response = await fetch(`${serverBase()}/api/devices`, {
-    headers: { cookie },
-    cache: "no-store",
-  });
-  if (response.status === 401) {
+  // The account's own list decides whether this id exists at all, so a device that belongs to
+  // someone else cannot answer differently here than it does in the list.
+  const devices = await readDevices(serverBase(), cookie);
+  if (devices === null) {
     redirect("/signin");
   }
-  if (!response.ok) {
-    throw new Error(`the device list failed with ${response.status}`);
-  }
 
-  const devices = (await response.json()) as Device[];
-  // A device belonging to another account is not in this list, so it is a 404 here: the page
-  // must not confirm that an id exists for someone else.
-  const device = devices.find((entry) => entry.id === id);
-  if (!device) {
+  const lookup = resolveDevice(devices, id);
+  if (lookup.kind === "missing") {
     notFound();
   }
+  const device = lookup.device;
 
   return (
     <main>
       <h1>{device.name}</h1>
       <div className="panel">
         <p>
-          Status: <strong>{device.status}</strong>
+          Status:{" "}
+          <strong>{deviceStateLabel(deviceState(device.status, device.connected ?? false))}</strong>
         </p>
         <p className="muted">
-          Last seen: {device.last_seen ? new Date(device.last_seen).toLocaleString() : "never"}
+          Last seen: {lastSeenLabel(device.last_seen)}
           {device.agent_version ? ` · agent v${device.agent_version}` : ""}
         </p>
         <p className="muted">

@@ -40,6 +40,7 @@ const SCOPE_LABELS: { scope: string; label: string; hint: string }[] = [
 ];
 
 import { deviceState, deviceStateLabel, lastSeenLabel } from "./device-status";
+import { deviceDetailHref } from "./device-detail";
 import { sendWithStepUp, stepUpMessage } from "./passkey-client";
 
 type Pairing = { code: string; expiresIn: number; expiresAt: number; known: string[] };
@@ -265,7 +266,7 @@ export function DevicesPanel() {
                 <path d="M3 4h18v13H3z M8 21h8 M12 17v4" />
               </svg>
               <div>
-                <strong>{device.name}</strong>
+                <strong><a href={deviceDetailHref(device.id)}>{device.name}</a></strong>
                 <div className="muted">
                   {lastSeenLabel(device.last_seen)}
                   {device.agent_version ? ` · v${device.agent_version}` : ""}
