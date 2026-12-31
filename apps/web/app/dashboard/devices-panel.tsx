@@ -37,7 +37,7 @@ const SCOPE_LABELS: { scope: string; label: string; hint: string }[] = [
 ];
 
 import { lastSeenLabel, statusLabel } from "./device-status";
-import { sendWithStepUp } from "./passkey-client";
+import { sendWithStepUp, stepUpMessage } from "./passkey-client";
 
 /**
  * The device list, fetched from the browser rather than rendered on the server.
@@ -184,13 +184,7 @@ export function DevicesPanel() {
         const list = await load();
         if (list) setDevices(list);
       } catch (failure) {
-        if (failure instanceof Error && failure.message === "Add a passkey first.") {
-          setError("Add a passkey under Passkeys, then try again.");
-        } else if (failure instanceof Error && failure.name === "NotAllowedError") {
-          setError("Passkey confirmation was cancelled or timed out. Try again.");
-        } else {
-          setError("Could not confirm the device status. Refresh this page before retrying.");
-        }
+        setError(stepUpMessage(failure, "Could not confirm the device status. Refresh this page before retrying."));
       } finally {
         setBusy(null);
       }
@@ -216,8 +210,8 @@ export function DevicesPanel() {
         }
         const list = await load();
         if (list) setDevices(list);
-      } catch {
-        setError("Could not change what this machine allows. Reload the page and try again.");
+      } catch (failure) {
+        setError(stepUpMessage(failure, "Could not confirm permissions. Reload the page before retrying."));
       } finally {
         setBusy(null);
       }

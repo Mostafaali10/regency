@@ -108,6 +108,21 @@ This describes the supplied snapshot, not a live query or a production deploymen
 checks. See the infra job on PR #21 for the runtime image and prior-server
 check. Missing revocation history remains a separate R27 recovery risk.
 
+## R08 — step-up confirmation (independent QA pending)
+
+D24 remains unchanged. Enrollment is optional. With a key, cancelling or timing
+out stops the action and displays a message. A failed key lookup or verification
+cannot start sign-in. A lost action response has an unknown outcome and the
+dashboard does not resend it. Recent sign-in remains available to accounts
+without keys. The server checks enrollment at issue and use so a proof issued
+just before enrollment cannot replace a passkey afterward.
+
+Before the fix, 10 web cases and the server regression failed. Afterward,
+`passkey-client.test.ts` passed 13/13 and the R08 case in `step-up.test.ts`
+passed against local PostgreSQL. Frozen install, CI audit, lint, typecheck and
+`pnpm test` passed (40 web, 262 server, 5 server skips), plus isolation 8/8.
+These used simulated authenticators. Physical passkey testing remains pending.
+
 ## R01 — release pin and first transition
 
 Local Windows checks passed with Git Bash and stubbed Docker commands.

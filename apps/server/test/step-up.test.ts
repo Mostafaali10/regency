@@ -155,6 +155,37 @@ describe('passkey lifecycle', () => {
     expect((await call('/api/devices/' + pending + '/revoke', 'POST', undefined, revoke)).statusCode).toBe(200);
   });
 
+  it('R08 refuses sign-in proofs after enrollment, including a proof minted just before it', async () => {
+    const address = randomUUID() + '@example.test';
+    await db.insert(invitedEmails).values({ emailHash: hashEmail(address) });
+    const signup = await call('/api/auth/sign-up/email', 'POST', { email: address, password, name: 'R08' });
+    expect(signup.statusCode).toBe(200);
+    const session = signup.cookies.map(c => c.name + '=' + c.value).join('; ');
+    const owner = (await call('/api/me', 'GET', undefined, undefined, session)).json().id;
+    const [target] = await db.insert(devices).values({
+      accountId: owner, status: 'pending', name: 'PC', publicKey: randomBytes(32),
+    }).returning();
+    const id = target!.id;
+    await db.insert(deviceAccounts).values({ accountId: owner, deviceId: id, scope: ['fs.read'] });
+    const mint = (action: string) => call('/api/step-up/sign-in', 'POST', { action, resourceId: id }, undefined, session);
+    try {
+      const before = await mint('device.add');
+      expect(before.statusCode).toBe(200);
+      await authenticator().enrol(db, owner);
+      for (const action of ['device.add', 'audit.export', 'passkey.add', 'account.resume', 'client.revoke']) {
+        const denied = await mint(action);
+        expect.soft(denied.statusCode, action).toBe(403);
+        expect.soft(denied.json()).not.toHaveProperty('proof');
+      }
+      const approve = await call('/api/devices/' + id + '/approve', 'POST', undefined, before.json().proof, session);
+      expect.soft(approve.statusCode).toBe(428);
+      expect(await db.select({ status: devices.status }).from(devices).where(eq(devices.id, id)))
+        .toEqual([{ status: 'pending' }]);
+    } finally {
+      await db.delete(accounts).where(eq(accounts.id, owner));
+    }
+  });
+
   it('D05 confirms a fresh sign-in without a passkey, and refuses an old one', async () => {
     // Its own account: the passkey limiter allows thirty confirmations per five minutes, and this
     // file spends most of them before it reaches here.

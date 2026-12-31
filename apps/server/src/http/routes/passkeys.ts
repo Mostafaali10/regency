@@ -14,7 +14,7 @@ import type { Auth } from '../../lib/auth.js';
 import { createRateLimiter } from '../../lib/rate-limit.js';
 import { accountForRequest, type SessionAccount } from '../../lib/session-account.js';
 import {
-  actions, authorized, bindingFor, checkProof, digest, keyName, lockAccount,
+  actions, authorized, bindingFor, checkProof, digest, enrolledPasskey, keyName, lockAccount,
   refuse, sessionTag, SIGN_IN_PROOF_PREFIX, signedInRecently, type Intent, type Transaction,
 } from './step-up.js';
 
@@ -33,8 +33,7 @@ const rejected = () => refuse(400, 'E_PASSKEY_REJECTED', 'That passkey could not
 
 async function registrationBinding(tx: Transaction, account: SessionAccount, request: FastifyRequest,
   name: string, spend: boolean) {
-  const [existing] = await tx.select({ id: passkeys.id }).from(passkeys)
-    .where(eq(passkeys.accountId, account.id)).limit(1);
+  const [existing] = await enrolledPasskey(tx, account);
   const binding = await bindingFor(tx, account, { action: 'passkey.add', name });
   let authorization = 'bootstrap';
   if (existing) {
@@ -217,21 +216,17 @@ export const passkeyRoutes: FastifyPluginAsync<{
     return { ok: true, action: body.action, proof: row.id };
   });
 
-  /**
-   * A confirmation without a passkey.
-   *
-   * Passkeys are optional. A sign-in from the last five minutes is the same assurance: Google
-   * verified the person, and the session it made is newer than the window. It mints a proof the
-   * dashboard spends exactly once, so the action it authorizes is bound to the same session, the
-   * same target and the same payload a passkey proof would be.
-   */
+  // Only accounts without keys can use recent sign-in. First enrollment has its own check.
   app.post('/api/step-up/sign-in', async request => {
     const account = await whoami(request);
     const intent = request.body as Intent;
     if (!actions.safeParse(intent?.action).success) refuse(400, 'E_BAD_ARGS', 'Unknown action.');
-    if (!signedInRecently(account)) refuse(428, 'E_STEP_UP_REQUIRED', 'Sign in again to confirm this.');
     return database.transaction(async tx => {
       await lockAccount(tx, account);
+      if (intent.action === 'passkey.add' || intent.action === 'passkey.remove' || (await enrolledPasskey(tx, account)).length) {
+        refuse(403, 'E_PASSKEY_REQUIRED', 'Confirm with your passkey.');
+      }
+      if (!signedInRecently(account)) refuse(428, 'E_STEP_UP_REQUIRED', 'Sign in again to confirm this.');
       const binding = await bindingFor(tx, account, intent);
       const [row] = await tx.insert(stepUps).values({
         accountId: account.id, action: intent.action,

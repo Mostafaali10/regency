@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, eq, gt, isNotNull, isNull, like, or } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, like, notExists, or } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
@@ -15,12 +15,12 @@ export function refuse(statusCode: number, code: string, message: string): never
   throw Object.assign(new Error(message), { statusCode, code });
 }
 
-/**
- * Passkeys are optional, so a confirmation has two forms: a passkey's assertion, or a sign-in from
- * the last few minutes. Google verified the person in the second case, and the session it created
- * is newer than the window, so it carries the same assurance for a dashboard action.
- */
+// D24 permits a recent sign-in proof only while the account has no passkey.
 export const SIGN_IN_PROOF_PREFIX = 'sign-in:';
+
+export function enrolledPasskey(tx: Transaction, account: SessionAccount) {
+  return tx.select({ id: passkeys.id }).from(passkeys).where(eq(passkeys.accountId, account.id)).limit(1);
+}
 
 const FRESH_SIGN_IN_MS = 5 * 60_000;
 
@@ -94,13 +94,13 @@ export async function bindingFor(tx: Transaction, account: SessionAccount, inten
 export async function checkProof(tx: Transaction, account: SessionAccount, request: FastifyRequest,
   action: Action, binding: string, spend: boolean) {
   const proof = request.headers['x-regency-step-up'];
-  const denied = () => refuse(428, 'E_STEP_UP_REQUIRED', 'Confirm with your passkey, or sign in again.');
+  const denied = () => refuse(428, 'E_STEP_UP_REQUIRED', 'Confirm this action.');
   if (typeof proof !== 'string' || !z.uuid().safeParse(proof).success) return denied();
-  // A passkey proof names the key that signed it. A sign-in proof names no key, and is marked as
-  // one by its challenge, so a row from either path is spent exactly the same way.
+  // Enrollment may have happened after a sign-in proof was issued.
   const match = and(eq(stepUps.id, proof), eq(stepUps.accountId, account.id),
     eq(stepUps.action, action), eq(stepUps.binding, binding),
-    or(isNotNull(stepUps.signerId), like(stepUps.challenge, SIGN_IN_PROOF_PREFIX + '%')),
+    or(isNotNull(stepUps.signerId),
+      and(like(stepUps.challenge, SIGN_IN_PROOF_PREFIX + '%'), notExists(enrolledPasskey(tx, account)))),
     isNull(stepUps.usedForAt), gt(stepUps.consumedAt, new Date(Date.now() - 120_000)));
   const rows = spend
     ? await tx.update(stepUps).set({ usedForAt: new Date() }).where(match).returning({ id: stepUps.id })
