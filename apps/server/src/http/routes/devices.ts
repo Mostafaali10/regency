@@ -253,10 +253,14 @@ export const deviceRoutes: FastifyPluginAsync<{
       .where(and(eq(devices.accountId, account.id), isNull(devices.revokedAt)))
       .orderBy(desc(devices.lastSeen));
 
+    const channel = options.getChannel?.() ?? null;
+
     return rows.map((row) => ({
       id: row.id,
       name: row.name,
       status: row.status,
+      // Live presence, not a guess from last_seen: only an open socket proves the machine is up.
+      connected: row.status === 'active' && (channel?.isConnected(row.id) ?? false),
       last_seen: row.lastSeen?.toISOString() ?? null,
       agent_version: row.agentVersion,
       scopes: row.scopes ?? [],

@@ -1,18 +1,43 @@
 import { describe, expect, it } from "vitest";
-import { lastSeenLabel, statusLabel } from "./device-status";
+import { deviceState, deviceStateLabel, lastSeenLabel } from "./device-status";
 
-describe("statusLabel", () => {
-  it("never calls an approved machine connected", () => {
-    expect(statusLabel("active", "2026-12-25T10:00:00.000Z")).toBe("approved");
-    expect(statusLabel("active", null)).toBe("approved, never connected");
+describe("deviceState", () => {
+  it("keeps an unapproved machine waiting, whatever its socket says", () => {
+    expect(deviceState("pending", false)).toBe("pending");
+    expect(deviceState("pending", true)).toBe("pending");
   });
 
-  it("says a device is waiting until the owner approves it", () => {
-    expect(statusLabel("pending", null)).toBe("waiting for your approval");
+  it("calls an approved machine online only while a socket is open", () => {
+    expect(deviceState("active", true)).toBe("online");
   });
 
-  it("passes an unknown state through instead of inventing a friendlier one", () => {
-    expect(statusLabel("revoked", null)).toBe("revoked");
+  it("calls an approved machine offline when it disconnects or has never connected", () => {
+    expect(deviceState("active", false)).toBe("offline");
+  });
+
+  it("never revives a revoked machine, even if it reconnects", () => {
+    expect(deviceState("revoked", false)).toBe("revoked");
+    expect(deviceState("revoked", true)).toBe("revoked");
+  });
+
+  it("treats an unknown status as not-online instead of inventing a friendlier state", () => {
+    expect(deviceState("something-new", true)).toBe("offline");
+  });
+
+  it("moves a single machine between states without carrying the old one over", () => {
+    const late = deviceState("active", false);
+    const connected = deviceState("active", true);
+    const dropped = deviceState("active", false);
+    expect([late, connected, dropped]).toEqual(["offline", "online", "offline"]);
+  });
+});
+
+describe("deviceStateLabel", () => {
+  it("says each state in the person's words", () => {
+    expect(deviceStateLabel("pending")).toBe("waiting for your approval");
+    expect(deviceStateLabel("online")).toBe("online");
+    expect(deviceStateLabel("offline")).toBe("offline");
+    expect(deviceStateLabel("revoked")).toBe("revoked");
   });
 });
 
