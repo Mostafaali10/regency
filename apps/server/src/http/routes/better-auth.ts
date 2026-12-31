@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+﻿import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Database } from '../../db/client.js';
 import { consentDevice, type Auth } from '../../lib/auth.js';
 import type { Config } from '../../lib/config.js';
@@ -75,10 +75,23 @@ export async function betterAuthRoutes(
     }
 
     reply.code(response.status);
+    // The consent screen is a page of the web app. In a deployment one origin serves both, so the
+    // provider's own /consent redirect lands on the page; when the dashboard runs on its own port
+    // during development it lands on the API and answers 404. WEB_BASE_URL names that other origin.
+    const webBase = config.WEB_BASE_URL?.replace(/\/$/, '');
+    const consentPrefix = config.PUBLIC_BASE_URL.replace(/\/$/, '') + '/consent';
     response.headers.forEach((value, name) => {
-      if (name.toLowerCase() !== 'set-cookie') {
-        reply.header(name, value);
+      if (name.toLowerCase() === 'set-cookie') {
+        return;
       }
+      const consentPath = '/consent';
+      const relative = value.startsWith(consentPrefix)
+        ? value.slice(consentPrefix.length)
+        : value.startsWith(consentPath) ? value.slice(consentPath.length) : null;
+      const target = name.toLowerCase() === 'location' && webBase && relative !== null
+        ? webBase + consentPath + relative
+        : value;
+      reply.header(name, target);
     });
 
     const cookies = response.headers.getSetCookie();

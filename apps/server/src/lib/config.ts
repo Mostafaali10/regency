@@ -1,4 +1,4 @@
-import { z } from 'zod';
+﻿import { z } from 'zod';
 import type { FieldKey, KeyRing } from './field-crypto.js';
 
 /** Version reported by /api/health. Bumped with the package. */
@@ -13,6 +13,8 @@ const EnvSchema = z.object({
   REDIS_URL: z.string().url().optional(),
   /** Comma-separated addresses that may read the operator overview. Unset means the route is absent. */
   OPERATOR_EMAILS: z.string().optional(),
+  /** Where the dashboard is served, when it is not the same origin as the API. */
+  WEB_BASE_URL: z.string().url().optional(),
   /**
    * What a scraper presents to read /metrics. Unset keeps the numbers on the machine that serves
    * them; set it as soon as anything scrapes from another host.
