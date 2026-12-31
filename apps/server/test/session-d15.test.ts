@@ -74,6 +74,43 @@ describe('D15: a sign-in does not end the account sessions that already exist', 
     expect((await me()).statusCode).toBe(401);
   });
 
+  it('R19 lists only owned sessions and ends exactly the selected other session', async () => {
+    const password = 'session-panel-123456';
+    async function login(email: string, register: boolean) {
+      if (register) await database.db.insert(invitedEmails).values({ emailHash: hashEmail(email) });
+      const answer = await app.inject({
+        method: 'POST', url: register ? '/api/auth/sign-up/email' : '/api/auth/sign-in/email',
+        payload: { email, password, name: 'Session member' },
+      });
+      expect(answer.statusCode).toBe(200);
+      return cookieHeader(answer.headers['set-cookie'], 'better-auth.session_token');
+    }
+    const email = 'sessions-' + Date.now() + '@example.test';
+    const current = await login(email, true);
+    const other = await login(email, false);
+    const foreign = await login('foreign-' + email, true);
+    const list = (cookie: string) => app.inject({ method: 'GET', url: '/api/sessions', headers: { cookie } });
+    const end = (id: string) => app.inject({
+      method: 'POST', url: '/api/sessions/' + id + '/end', headers: { cookie: current }, payload: {},
+    });
+    const response = await list(current);
+    expect(response.statusCode).toBe(200);
+    expect(response.body).not.toMatch(/token|userId|ipAddress/i);
+    const rows = response.json<{ id: string; current: boolean }[]>();
+    expect(rows).toHaveLength(2);
+    expect(rows.filter(row => row.current)).toHaveLength(1);
+    const target = rows.find(row => !row.current)!.id;
+    expect((await list(other)).json()).toContainEqual(expect.objectContaining({ id: target, current: true }));
+    const outside = (await list(foreign)).json()[0].id;
+    expect((await end(outside)).statusCode).toBe(404);
+    expect((await end(rows.find(row => row.current)!.id)).statusCode).toBe(409);
+    expect((await end(target)).statusCode).toBe(204);
+    expect((await list(other)).statusCode).toBe(401);
+    expect((await list(current)).json()).toHaveLength(1);
+    expect((await list(foreign)).statusCode).toBe(200);
+    expect((await end(target)).statusCode).toBe(404);
+  });
+
   it('keeps the first session usable after a second sign-in, and sign-out ends only its own', async () => {
     const email = 'd15-' + Date.now() + '@example.test';
     const password = 'd15-password-123456';

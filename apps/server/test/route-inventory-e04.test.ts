@@ -19,6 +19,8 @@ const OWNERS: Record<string, string> = {
   'GET /api/auth/me': 'auth.test.ts',
   'POST /api/auth/signout': 'auth.test.ts',
   'POST /api/auth/revoke-all': 'revoke-all-b02.test.ts',
+  'GET /api/sessions': 'session-d15.test.ts',
+  'POST /api/sessions/:id/end': 'session-d15.test.ts',
   'GET /api/me': 'step-up.test.ts',
   'GET /api/devices': 'two-accounts-e04.test.ts',
   'POST /api/devices/:id/read': 'two-accounts-e04.test.ts',

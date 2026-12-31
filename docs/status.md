@@ -160,6 +160,15 @@ reported R04 PASS on `/`, `/api/health` and `/api/health/ready`.
 `X-Regency-Revision` and each image's revision label matched the checkout.
 The checks ran against CI containers. Production was not probed.
 
+### R19 — manage other dashboard sessions by ID
+
+The session panel receives only IDs, creation times and a current flag.
+The server looks up the selected ID in the provider's list for the signed-in
+account before asking the provider to revoke it. Current sign-out stays
+separate. Before implementation the list returned 404. HTTP and inventory
+checks passed 4/4 including the other-account and current-session refusals.
+Local server 318 passed with 9 skipped, web 86/86, isolation 8/8.
+
 ## R07 — sign-out confirmation
 
 Owner-reported independent QA at `3405183` found 6 web and 1 server failures
