@@ -1,14 +1,44 @@
 /**
  * What a device's state says, in the person's words.
  *
- * `active` means the person approved this machine. It does not mean the machine is running: only a
- * live WebSocket does, and last_seen is the only evidence of that. Labelling active as "connected"
- * told people a PC was online when it had been shut down for a week.
+ * Three different facts get confused here, so they are kept apart:
+ *   - `pending` and `revoked` are decisions the person made about the machine.
+ *   - `online` and `offline` are facts about right now, and only a live WebSocket proves one.
+ *   - `last_seen` is evidence of the past, never of the present.
+ *
+ * Labelling an approved machine "connected" told people a PC was online when it had been shut
+ * down for a week. So an approved machine with no socket is `offline`, whatever it did last week.
  */
-export function statusLabel(status: string, lastSeen: string | null): string {
-  if (status === "pending") return "waiting for your approval";
-  if (status !== "active") return status;
-  return lastSeen ? "approved" : "approved, never connected";
+
+export type DeviceState = "pending" | "online" | "offline" | "revoked";
+
+/**
+ * The one state a row is in, from the two facts that decide it.
+ *
+ * `connected` is the server's answer about a live socket right now. It is ignored for a device
+ * that is not approved: a revoked machine that still holds a socket, or reconnects, must never be
+ * shown as online, because the next thing it does is get closed by the server.
+ */
+export function deviceState(status: string, connected: boolean): DeviceState {
+  if (status === "pending") return "pending";
+  if (status === "revoked") return "revoked";
+  if (status === "active") return connected ? "online" : "offline";
+  // An unknown status is not evidence of a working machine.
+  return "offline";
+}
+
+/** The label for that state. Short: it sits next to the device name in a list. */
+export function deviceStateLabel(state: DeviceState): string {
+  switch (state) {
+    case "pending":
+      return "waiting for your approval";
+    case "online":
+      return "online";
+    case "offline":
+      return "offline";
+    case "revoked":
+      return "revoked";
+  }
 }
 
 /**

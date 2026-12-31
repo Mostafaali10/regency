@@ -8,6 +8,8 @@ type Device = {
   id: string;
   name: string;
   status: string;
+  /** Live socket right now, from the server. Not the same fact as last_seen. */
+  connected: boolean;
   last_seen: string | null;
   agent_version: string | null;
   scopes: string[];
@@ -37,7 +39,7 @@ const SCOPE_LABELS: { scope: string; label: string; hint: string }[] = [
   },
 ];
 
-import { lastSeenLabel, statusLabel } from "./device-status";
+import { deviceState, deviceStateLabel, lastSeenLabel } from "./device-status";
 import { sendWithStepUp, stepUpMessage } from "./passkey-client";
 
 type Pairing = { code: string; expiresIn: number; expiresAt: number; known: string[] };
@@ -269,7 +271,7 @@ export function DevicesPanel() {
                   {device.agent_version ? ` · v${device.agent_version}` : ""}
                 </div>
               </div>
-              <span className="status">{statusLabel(device.status, device.last_seen)}</span>
+              <span className="status">{deviceStateLabel(deviceState(device.status, device.connected))}</span>
             </div>
             <p>
               {SCOPE_LABELS.map(({ scope, label, hint }) => {
