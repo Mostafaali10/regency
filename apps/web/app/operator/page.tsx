@@ -2,7 +2,8 @@
 
 import { Waitlist } from './waitlist';
 import { Invitations } from './invitations';
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRefresh } from './refresh';
 
 type OperatorAccount = {
   id: string;
@@ -25,16 +26,18 @@ type Overview = {
  *
  * It asks the server and shows what it is given. The server decides whether this person is an
  * operator at all and answers 404 when they are not, so this page cannot widen its own access.
+ *
+ * The numbers are read again every ten seconds: people sign in and join the line while this page
+ * sits open, and a count that only moves when the operator reloads is a count they cannot trust.
  */
 export default function OperatorPage() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const loaded = useRef(false);
 
-  useEffect(() => {
-    let cancelled = false;
+  const load = useCallback(() => {
     fetch("/api/operator/overview", { cache: "no-store" })
       .then(async response => {
-        if (cancelled) return;
         if (response.status === 404) {
           setError("Not found.");
           return;
@@ -44,18 +47,23 @@ export default function OperatorPage() {
           return;
         }
         if (!response.ok) {
-          setError("Could not load the overview.");
+          if (!loaded.current) setError("Could not load the overview.");
           return;
         }
         setOverview((await response.json()) as Overview);
+        setError(null);
+        loaded.current = true;
       })
       .catch(() => {
-        if (!cancelled) setError("Could not load the overview.");
+        if (!loaded.current) setError("Could not load the overview.");
       });
-    return () => {
-      cancelled = true;
-    };
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useRefresh(load);
 
   if (error) {
     return (
