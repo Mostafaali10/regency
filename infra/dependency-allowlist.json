@@ -1,0 +1,4 @@
+{
+  "policy": "One entry silences one advisory, until its expiry, only with a written reason. Expired entries fail the build; entries that match nothing are reported so they get removed. Production high/critical advisories block by default.",
+  "exceptions": []
+}
