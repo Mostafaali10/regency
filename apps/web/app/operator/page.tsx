@@ -1,6 +1,7 @@
 "use client";
 
 import { Waitlist } from './waitlist';
+import { Invitations } from './invitations';
 import { useEffect, useState } from "react";
 
 type OperatorAccount = {
@@ -83,6 +84,7 @@ export default function OperatorPage() {
       <p>
         Last 24 hours · {overview.invitationsIssued24h} operator invitations issued · {overview.failedCalls24h} failed tool calls
       </p>
+      <Invitations />
       <table>
         <thead>
           <tr>

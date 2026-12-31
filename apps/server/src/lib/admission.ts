@@ -1,3 +1,4 @@
+import { finishOperatorInvite } from './operator-invitations.js';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { accounts, inviteRedemptions, invitedEmails, waitlistEntries } from '../db/schema.js';
@@ -204,6 +205,11 @@ export async function landSignup(
   }
 
   const code = input.code?.trim();
+  if (code && /^[a-f0-9]{32}$/i.test(code) &&
+      await finishOperatorInvite(database, account.id, { redeem: code.toLowerCase() })) {
+    if (!await admitAccount(database, account.id)) throw new Error('Admission unavailable');
+    return { state: 'admitted', reason: 'invite' };
+  }
   if (code) {
     const redeemed = await redeemInvite(database, { code, inviteeAccountId: account.id });
     if (redeemed.ok) {

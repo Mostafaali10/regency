@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { activeOperatorInvites, finishOperatorInvite, issueOperatorInvite } from '../../lib/operator-invitations.js';
 import { desc, eq, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { Database } from '../../db/client.js';
@@ -75,6 +77,26 @@ export const operatorRoutes: FastifyPluginAsync<OperatorOptions> = async (app, o
     }
     return { accountId: account.id };
   }
+
+  app.get('/api/operator/invitations', async (request, reply) => {
+    await operator(request);
+    return reply.header('Cache-Control', 'no-store').send(await activeOperatorInvites(database));
+  });
+
+  app.post('/api/operator/invitations', async (request, reply) => {
+    const caller = await operator(request);
+    return reply.header('Cache-Control', 'no-store').code(201)
+      .send(await issueOperatorInvite(database, caller.accountId));
+  });
+
+  app.post('/api/operator/invitations/:id/revoke', async (request, reply) => {
+    const caller = await operator(request);
+    const id = z.uuid().safeParse((request.params as { id: string }).id);
+    if (!id.success) refuse(400, 'E_BAD_ARGS', 'Invalid invitation.');
+    const changed = await database.transaction(tx =>
+      finishOperatorInvite(tx, caller.accountId, { revoke: id.data }));
+    return reply.code(changed ? 204 : 409).send();
+  });
 
   app.get('/api/operator/overview', async request => {
     await operator(request);

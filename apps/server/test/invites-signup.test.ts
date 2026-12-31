@@ -373,6 +373,46 @@ describe('invite links and the waitlist', () => {
     expect(refused.statusCode).toBe(404);
     expect(refused.body).not.toContain(address('first'));
   });
+  it('R24 restricts issue and revocation, rejects expired codes, and spends each operator code once', async () => {
+    const admin = await allowlisted('invite-signup-operator@example.test');
+    const ordinary = await allowlisted(address('ordinary'));
+    const issue = (cookie: string) => app.inject({
+      method: 'POST', url: '/api/operator/invitations', headers: { cookie }, payload: {},
+    });
+    const revoke = (cookie: string, id: string) => app.inject({
+      method: 'POST', url: '/api/operator/invitations/' + id + '/revoke', headers: { cookie }, payload: {},
+    });
+    expect((await issue(ordinary)).statusCode).toBe(404);
+    const issued = await issue(admin);
+    expect(issued.statusCode).toBe(201);
+    const { id, code } = issued.json();
+    const active = await app.inject({ method: 'GET', url: '/api/operator/invitations', headers: { cookie: admin } });
+    expect(active.json()).toContainEqual({ id, expiresAt: expect.any(String) });
+    expect(active.body).not.toContain(code);
+    expect((await app.inject({ method: 'GET', url: '/api/operator/invitations', headers: { cookie: ordinary } })).statusCode).toBe(404);
+    expect(code).toMatch(/^[a-z0-9]{32}$/);
+    expect((await revoke(ordinary, id)).statusCode).toBe(404);
+    const a = await signIn(address('candidate-a'));
+    const b = await signIn(address('candidate-b'));
+    const results = await Promise.all([landing(a, code), landing(b, code)]);
+    expect(results.map(r => r.body.state).sort()).toEqual(['admitted', 'waitlisted']);
+    expect((await revoke(admin, id)).statusCode).toBe(409);
+    const cancelled = (await issue(admin)).json();
+    expect((await revoke(admin, cancelled.id)).statusCode).toBe(204);
+    const candidate = await signIn(address('candidate-c'));
+    expect((await landing(candidate, cancelled.code)).body.state).toBe('waitlisted');
+    const expired = (await issue(admin)).json();
+    await database.db.execute(sql`update operator_invitations set expires_at = now() - interval '1 second' where id = ${expired.id}`);
+    expect((await landing(candidate, expired.code)).body.state).toBe('waitlisted');
+    const audit = await database.db.execute(sql`select * from audit_events where subject_id in (${id}, ${cancelled.id}, ${expired.id})`);
+    expect(audit.rows.map(row => row.action).sort()).toEqual([
+      'invitation.issued', 'invitation.issued', 'invitation.issued', 'invitation.redeemed', 'invitation.revoked',
+    ]);
+    const saved = await database.db.execute(sql`select * from operator_invitations`);
+    for (const secret of [code, cancelled.code, expired.code]) {
+      expect(JSON.stringify([saved.rows, audit.rows])).not.toContain(secret);
+    }
+  });
 
   it('lets an operator read the line and admit somebody by hand', async () => {
     const person = address('hand');
