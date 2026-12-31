@@ -119,6 +119,23 @@ passed 4/4. The infra job runs `bash infra/scripts/test-deploy-pin-sha.sh --dock
 for R01-08 through 12 with local CI images, real Compose and simulated health
 failure. Check its result on the PR. No production deployment was performed.
 
+## R09 — waitlist experience (independent QA pending)
+
+The public form accepts any address, so its response must not identify a
+waiting or admitted person. Valid requests receive the same `{ ok: true }`.
+Only the authenticated status page shows a visitor their place. The form
+uses local error messages and retries only on request. Reopening it starts
+with an empty field. The invitation path stays available after success.
+
+Before the fix, public responses exposed positions 1 and 0 in two failing
+server cases. Six web tests needed the new request handler. Afterward,
+`invites-signup.test.ts` passed 8/8 against local PostgreSQL and
+`waitlist-modal.test.tsx` passed 7/7. Frozen install, CI audit, lint,
+typecheck, `pnpm test` (34 web, 262 server, 5 server skips) and isolation
+(8/8) passed. A local browser with simulated responses verified invalid
+input, a dropped reply, manual retry, success, reopening and navigation
+to the invitation form. No Google sign-in or email delivery was exercised.
+
 ## R00 — image publication gate
 
 `node --test tests/ci/audit.test.mjs` passed locally (3/3). E04 exercises
@@ -281,7 +298,7 @@ executed).
 | Invitation rule | implemented for the rule, unverified for the path | `isInvitedEmail` is still the one invitation check and the admin override: an address on the allowlist is always admitted. It is no longer a `user.create.before` hook that refuses the address, because a person without an invite now gets a session and a place in the line instead of an error. The rule is enforced by `accountForRequest` (`lib/session-account.ts`), which refuses an account whose `admission` is not `admitted`, so no route can be reached around it. The hook firing during a real Google sign-up was never exercised and still is not: that needs a browser round trip |
 | Personal invite links | written, never executed | Every account has one code (`accounts.invite_code`, minted on first read, backfilled by migration 0014). `GET /api/me` answers with the code, how many people it has admitted and the cap, and the dashboard header shows "Invite friends (n of 5)" in the account menu with the link and a copy button. The link is `https://<dashboard host>/join/<code>`, built from the browser's own origin because the join page is on the site and the API is a different host. `test/invites-signup.test.ts` covers the code, the count and the copy source; nothing has been rendered in a browser |
 | Invite redemption | written, never executed | A join link sets an httpOnly, SameSite=Lax cookie (`regency_invite`, 15 minutes) before the Google round trip, and `POST /api/signup/landing` reads it after. Redemption runs in one transaction that locks the inviter's row, so two people cannot both take the last place; `uq_invite_redemptions_invitee` means one person cannot spend two invites. Quota defaults to 5 (`accounts.invite_quota`). The landing clears the cookie either way. Covered by `test/invites-signup.test.ts`; the cookie is set by the web app's `/join/[code]` route handler, which no test drives |
-| Waitlist | written, never executed | An address reaches the line two ways: the landing page's public form (`POST /api/waitlist`, ten an hour per caller, sealed address + hash only) and a Google sign-in that carried no invite. Both write one row, so asking early keeps the place. `GET /api/signup/waitlist` shows the position to a signed-in person who is not admitted yet; every other route answers them 401. Positions are computed from the waiting rows at or before them, so they move up as people are admitted |
+| Waitlist | locally verified in R09 | The public form (`POST /api/waitlist`, ten an hour per caller) confirms receipt without returning a position or total. Repeats and a later sign-in keep the original place. `GET /api/signup/waitlist` returns the signed-in visitor's own standing. |
 | Operator waitlist | written, never executed | `GET /api/operator/waitlist` lists the line in order and `POST /api/operator/waitlist/:id/admit` admits one person: it closes the row, adds the address to the allowlist (the admin override, so the admission survives a fresh sign-in) and admits the account if one exists. Both routes are gated by the same `OPERATOR_EMAILS` check as the overview, and answer 404 to everybody else. `test/invites-signup.test.ts` and `test/operator-e08.test.ts` cover it |
 | Account menu | written, never executed | The dashboard header has the person's avatar (the Google picture better-auth keeps, initials only when there is none) opening a menu whose one item reads "Invite friends (n of 5)" and opens the link, the code and two copy buttons. Rendered by a client component fed from `GET /api/me`; the label is a pure function with its own test (`apps/web/app/invite-code.test.ts`) |
 | better-auth mounted | implemented | `/api/auth/*` and `/.well-known/*` are bridged from Fastify to better-auth's web handler. The form-encoded body the OAuth token endpoint uses is passed through as raw text, and `set-cookie` keeps its array form so a second cookie is not lost. 3 cases in `test/better-auth.test.ts`, including one proving the handwritten `/api/auth/me` still answers |

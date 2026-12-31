@@ -56,8 +56,9 @@ export const signupRoutes: FastifyPluginAsync<SignupOptions> = async (app, optio
       return reply.code(400).send({ code: 'E_BAD_ARGS', message: 'A valid email address is required.' });
     }
 
-    const standing = await joinWaitlist(database, config, { email, source: 'landing' });
-    return { position: standing.position, total: standing.total };
+    // Anyone can submit an address. Only the signed-in owner may read their place.
+    await joinWaitlist(database, config, { email, source: 'landing' });
+    return { ok: true };
   });
 
   app.post('/api/signup/landing', async (request, reply) => {
