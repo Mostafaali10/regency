@@ -23,17 +23,24 @@ type Connection = {
   consented_at: string | null;
 };
 
+function clientUrl(connection: Connection, action: "scopes" | "revoke") {
+  const device = connection.device_id ? "?device_id=" + encodeURIComponent(connection.device_id) : "";
+  return "/api/clients/" + encodeURIComponent(connection.client_id) + "/" + action + device;
+}
+
 /**
  * The list the consent screen promised: every connection that can act as you, and a switch for each.
  *
  * Revoking one is a step-up action, so it costs a passkey tap rather than a click somebody who walked
  * up to an open laptop could make.
  */
-export function ConnectionsPanel() {
-  const [connections, setConnections] = useState<Connection[] | null>(null);
+export function ConnectionsPanel({ device }: { device?: { id: string; name: string } } = {}) {
+  const [rows, setConnections] = useState<Connection[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
+  const deviceId = device?.id;
+  const connections = deviceId && rows ? rows.filter(row => row.device_id === deviceId) : rows;
   const load = useCallback(async () => {
     const response = await fetch("/api/clients", { cache: "no-store" });
     if (!response.ok) {
@@ -45,17 +52,18 @@ export function ConnectionsPanel() {
   }, []);
 
   useEffect(() => {
-    void load();
+    void load().catch(() => setError("Could not load your connections."));
   }, [load]);
 
   const setScopes = async (connection: Connection, scopes: string[]) => {
+    scopes = [...new Set([...scopes, "read"])].sort();
     setBusy(connection.client_id);
     setError(null);
     try {
       const response = await sendWithStepUp(
-        { action: "client.scopes", resourceId: connection.client_id, scopes },
+        { action: "client.scopes", resourceId: connection.client_id, deviceId: connection.device_id ?? undefined, scopes },
         headers =>
-          fetch("/api/clients/" + encodeURIComponent(connection.client_id) + "/scopes", {
+          fetch(clientUrl(connection, "scopes"), {
             method: "PUT",
             headers: { ...headers, "content-type": "application/json" },
             body: JSON.stringify({ scopes }),
@@ -79,9 +87,9 @@ export function ConnectionsPanel() {
     setError(null);
     try {
       const response = await sendWithStepUp(
-        { action: "client.revoke", resourceId: connection.client_id },
+        { action: "client.revoke", resourceId: connection.client_id, deviceId: connection.device_id ?? undefined },
         headers =>
-          fetch("/api/clients/" + encodeURIComponent(connection.client_id) + "/revoke", {
+          fetch(clientUrl(connection, "revoke"), {
             method: "POST",
             headers,
             cache: "no-store",
@@ -103,19 +111,20 @@ export function ConnectionsPanel() {
     <section className="connections">
       <h2>Connections</h2>
       <p className="muted">
-        Choose what each AI client can do. Revoking access signs the client out and clears its permissions.
+        Remove permissions or revoke a connection. New permissions require fresh consent.
       </p>
       {error ? <p className="error" role="alert">{error}</p> : null}
       {connections === null ? (
         error ? null : <p className="skeleton" role="status">Loading connections…</p>
       ) : connections.length === 0 ? (
-        <p><a href="/dashboard/connect">Connect your first AI client →</a></p>
+        <p><a href="/dashboard/connect">Connect an AI client →</a></p>
       ) : (
         <ul>
           {connections.map(connection => (
-            <li key={connection.client_id}>
+            <li key={JSON.stringify([connection.client_id, connection.device_id])}>
               <div>
-                <p>{connection.name}</p>
+                <p><strong>{connection.name}</strong> on {device?.name ?? connection.device_id ?? "Unassigned device"}</p>
+                <p>Scopes: {connection.scopes.join(", ") || "None"}</p>
                 <p>
                   {CLIENT_SCOPES.map(({ scope, label }) => {
                     const on = connection.scopes.includes(scope);
@@ -128,12 +137,11 @@ export function ConnectionsPanel() {
                         <input
                           type="checkbox"
                           checked={on || implied}
-                          disabled={busy === connection.client_id || implied}
+                          disabled={busy !== null || implied || !on || scope === "read" || !connection.device_id}
                           onChange={() => {
-                            const next = on
-                              ? connection.scopes.filter(entry => entry !== scope)
-                              : [...connection.scopes, scope];
-                            void setScopes(connection, next.length === 0 ? ["read"] : next);
+                            const next = connection.scopes.filter(entry =>
+                              entry !== scope && CLIENT_SCOPES.some(item => item.scope === entry));
+                            void setScopes(connection, next);
                           }}
                         />{" "}
                         {label}
@@ -148,10 +156,10 @@ export function ConnectionsPanel() {
               <button
                 type="button"
                 className="button secondary"
-                disabled={busy === connection.client_id}
+                disabled={busy !== null}
                 onClick={() => void revoke(connection)}
               >
-                {busy === connection.client_id ? "Revoking…" : "Revoke"}
+                {busy === connection.client_id ? "Updating…" : "Revoke"}
               </button>
             </li>
           ))}

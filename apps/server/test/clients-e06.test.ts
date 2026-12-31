@@ -237,6 +237,31 @@ describe('E06: a connection can be revoked per client, which is what the consent
       .where(and(eq(authOauthAccessToken.userId, user!.id), eq(authOauthAccessToken.clientId, clientId)));
     expect(tokenAfter!.scopes).toEqual(['read']);
 
+    // A second consent for the same client is independent of the first device.
+    const deviceId = randomUUID();
+    await database.db.insert(authOauthConsent).values({
+      id: randomUUID(), clientId, userId: user!.id, referenceId: deviceId,
+      scopes: ['read', 'write', 'execute', 'profile'], createdAt: new Date(), updatedAt: new Date(),
+    });
+    await database.db.insert(authOauthAccessToken).values({
+      id: randomUUID(), token: randomUUID(), clientId, userId: user!.id, referenceId: deviceId,
+      scopes: ['read', 'write'], createdAt: new Date(), expiresAt: new Date(Date.now() + 3600000),
+    });
+    await setClientScopes(database.db, user!.id, clientId, ['read', 'execute'], deviceId);
+    const [narrowed] = await database.db.select().from(authOauthConsent)
+      .where(eq(authOauthConsent.referenceId, deviceId));
+    expect(narrowed!.scopes).toEqual(['read', 'execute', 'profile']);
+    const [limited] = await database.db.select().from(authOauthAccessToken)
+      .where(eq(authOauthAccessToken.referenceId, deviceId));
+    expect(limited!.scopes).toEqual(['read']);
+    await expect(setClientScopes(database.db, user!.id, clientId, ['read', 'write'], deviceId))
+      .rejects.toMatchObject({ statusCode: 400 });
+    expect(await revokeClient(database.db, user!.id, clientId, deviceId)).toEqual({ tokens: 1, consents: 1 });
+    const remaining = await database.db.select().from(authOauthConsent)
+      .where(eq(authOauthConsent.clientId, clientId));
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]!.scopes).toEqual(['read']);
+
     // An unknown connection is a 404, not a silent success.
     expect(await setClientScopes(database.db, user!.id, 'no-such-client', ['read'])).toBeNull();
   });
