@@ -22,6 +22,19 @@ before the fix on `1b45098` and all 13 passed after it. The Google provider
 was simulated. Better Auth sessions, OAuth consent, tokens and the MCP
 route ran locally. The separate isolation suite passed 8/8.
 
+Pairing also checks current admission. A code may outlive the account's
+access, so identification checks before returning the email and confirmation
+checks again under the account row lock before looking up or creating a
+device. Both use the same active, admitted, undeleted account rule as device
+grants. A refused confirmation still consumes the code.
+
+On isolated PostgreSQL at `29268d9`, moving the account to `waiting` after
+issuance produced 201 and a pending device for both dashboard and native
+codes. Identification returned 200. After the fix all three requests
+returned 403. No device, grant or pairing request was added. The three new
+cases in `test/pairing.test.ts` and all 13 earlier R05 cases passed locally.
+Independent review of the fix is pending.
+
 ## R04c — unfinished calls
 
 Independent QA reported 12/12 passing on `24a22c8` and 7 failures on the

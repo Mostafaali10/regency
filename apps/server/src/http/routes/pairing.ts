@@ -3,7 +3,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { accounts, deviceAccounts, devices, pairingRequests } from '../../db/schema.js';
-import { resolveAccount } from '../../lib/accounts.js';
+import { admittedAccount, resolveAccount } from '../../lib/accounts.js';
 import type { Config } from '../../lib/config.js';
 import { isEd25519PublicKey } from '../../lib/ed25519.js';
 import type { GoogleOAuth } from '../../lib/google-oauth.js';
@@ -214,6 +214,11 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
     if (!entry) {
       return reply.code(400).send({ code: 'E_PAIR_CODE_INVALID', message: 'This pairing code is not valid.' });
     }
+    const [owner] = await database.select({ id: accounts.id }).from(accounts)
+      .where(and(eq(accounts.id, entry.accountId), admittedAccount));
+    if (!owner) {
+      return reply.code(403).send({ code: 'E_ACCOUNT_INACTIVE', message: 'This account is not active.' });
+    }
     return { email: entry.email };
   });
 
@@ -269,16 +274,14 @@ export const pairingRoutes: FastifyPluginAsync<PairingOptions> = async (app, opt
     // three devices on a two-device account. A failure part-way through also cannot leave a
     // device row without its device_accounts or pairing_requests row.
     const outcome = await database.transaction(async (tx) => {
-      const locked = await tx
-        .select({ id: accounts.id, status: accounts.status })
+      // Admission can change after the code was issued or the account was identified.
+      const [owner] = await tx
+        .select({ id: accounts.id })
         .from(accounts)
-        .where(and(eq(accounts.id, entry.accountId), isNull(accounts.deletedAt)))
+        .where(and(eq(accounts.id, entry.accountId), admittedAccount))
         .for('update');
 
-      // A suspension has to bite here too. Sign-in already refuses an inactive account, but a
-      // session issued before the suspension stays valid until it expires, and without this
-      // check that session could still attach a new machine.
-      if (locked[0]?.status !== 'active') {
+      if (!owner) {
         return { kind: 'inactive' as const };
       }
 
