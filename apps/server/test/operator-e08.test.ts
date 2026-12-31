@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { like } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { accounts, invitedEmails } from '../src/db/schema.js';
+import { accounts, invitedEmails, devices, toolCalls, auditEvents } from '../src/db/schema.js';
 import { authUser } from '../src/db/auth-schema.js';
 import { hashEmail } from '../src/lib/accounts.js';
 import { encryptField } from '../src/lib/field-crypto.js';
@@ -27,7 +27,15 @@ const baseEnv = {
 
 const config = loadConfig({ ...baseEnv, OPERATOR_EMAILS: OPERATOR });
 const database = createDb(config.DATABASE_URL);
-const app = await buildApp(config, { checkDatabase: () => database.ping(), database: database.db });
+const online = new Set<string>();
+const app = await buildApp(config, {
+  checkDatabase: () => database.ping(), database: database.db,
+  getChannel: () => ({
+    isConnected: id => online.has(id),
+    request: async () => { throw new Error('Unexpected dispatch'); },
+    close() {},
+  }),
+});
 
 // A second app with no OPERATOR_EMAILS at all: the route must not exist there.
 const closedConfig = loadConfig(baseEnv);
@@ -97,6 +105,32 @@ describe('E08: the operator overview exists only for the listed addresses', () =
 
     const anonymous = await app.inject({ method: 'GET', url: '/api/operator/overview' });
     expect(anonymous.statusCode).toBe(401);
+  });
+
+  it('R25 counts live approved devices and only recent failures and operator invitations', async () => {
+    const cookie = await signedIn(OPERATOR);
+    const read = async () => (await app.inject({ method: 'GET', url: '/api/operator/overview', headers: { cookie } })).json();
+    const before = await read();
+    const [owner] = await database.db.select().from(accounts).where(eq(accounts.emailHash, hashEmail(OPERATOR)));
+    const accountId = owner!.id;
+    const old = new Date(Date.now() - 25 * 3600000);
+    const added = await database.db.insert(devices).values(['active', 'active', 'revoked'].map(status => ({
+      accountId, id: randomUUID(), name: 'Fixture PC', status, publicKey: Buffer.alloc(32), keyAlg: 'ed25519',
+    }))).returning();
+    online.add(added[0]!.id);
+    online.add(added[2]!.id);
+    const call = { accountId, tool: 'fs_read', deviceId: added[0]!.id };
+    await database.db.insert(toolCalls).values([
+      { ...call, outcome: 'failed' }, { ...call, outcome: 'failed', createdAt: old },
+      { ...call, outcome: 'unknown' }, { ...call, outcome: 'ok' },
+    ]);
+    const event = { accountId, actor: 'operator', action: 'invitation.issued', subjectType: 'invitation' };
+    await database.db.insert(auditEvents).values([event, { ...event, createdAt: old }]);
+    const after = await read();
+    expect(after.accountCount).toBe(after.accounts.length);
+    expect(after.connectedDevices).toBe(1);
+    expect(after.failedCalls24h).toBe(before.failedCalls24h + 1);
+    expect(after.invitationsIssued24h).toBe(before.invitationsIssued24h + 1);
   });
 
   it('does not exist at all when no operator is configured', async () => {

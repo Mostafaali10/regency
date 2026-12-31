@@ -194,7 +194,9 @@ export async function buildApp(
     auth,
   });
   await app.register(clientRoutes, { config, database: dependencies.database, auth });
-  await app.register(operatorRoutes, { config, database: dependencies.database, auth });
+  await app.register(operatorRoutes, {
+    config, database: dependencies.database, auth, getChannel: dependencies.getChannel ?? (() => null),
+  });
   // Getting in: the landing page's waitlist form, the post-sign-in decision, and the waitlist
   // page's own standing. Registered next to the operator routes because the two ends of the same
   // line are one feature: somebody asks to join, and an operator lets them in.

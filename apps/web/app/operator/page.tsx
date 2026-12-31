@@ -14,7 +14,10 @@ type OperatorAccount = {
   last_session: string | null;
 };
 
-type Overview = { operators: number; invites: number; accounts: OperatorAccount[] };
+type Overview = {
+  operators: number; invites: number; accounts: OperatorAccount[];
+  accountCount: number; connectedDevices: number; failedCalls24h: number; invitationsIssued24h: number;
+};
 
 /**
  * The page the person running the beta opens: who is on it, what they have paired, what is waiting.
@@ -75,7 +78,10 @@ export default function OperatorPage() {
     <main className="doc">
       <h1>Operator</h1>
       <p className="muted">
-        {overview.accounts.length} accounts, {overview.invites} addresses on the allowlist.
+        {overview.accountCount} accounts, {overview.connectedDevices} devices online, {overview.invites} addresses on the allowlist.
+      </p>
+      <p>
+        Last 24 hours · {overview.invitationsIssued24h} operator invitations issued · {overview.failedCalls24h} failed tool calls
       </p>
       <table>
         <thead>

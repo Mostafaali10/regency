@@ -522,6 +522,14 @@ with the .NET 10 SDK before signing off on the filesystem boundary.
 dotnet test apps/agent/Regency.sln -c Release --filter "FullyQualifiedName~FilesystemBoundaryTests|FullyQualifiedName~D06|FullyQualifiedName~AutoApprovedWriteTests"
 ```
 
+### R25 — report operator counts with explicit time windows
+
+Count all account rows and live sockets for active devices now. Count
+operator invitation issue events and failed tool calls in the trailing 24
+hours. Unknown calls are separate. The existing allowlist count stays
+distinct. The new fixture failed on the missing totals. Operator tests
+passed 3/3, web 94/94, server 330 passed with 9 skipped, isolation 8/8.
+
 ## Components
 
 What actually works today, and what only looks like it does. `AGENTS.md` forbids claiming a

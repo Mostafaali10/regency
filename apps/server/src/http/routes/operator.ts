@@ -1,7 +1,7 @@
 import { desc, eq, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { Database } from '../../db/client.js';
-import { accounts, devices, invitedEmails, sessions } from '../../db/schema.js';
+import { accounts, devices, invitedEmails, sessions, toolCalls, auditEvents } from '../../db/schema.js';
 import { decryptField } from '../../lib/field-crypto.js';
 import type { Config } from '../../lib/config.js';
 import type { Auth } from '../../lib/auth.js';
@@ -10,6 +10,7 @@ import { admitWaitlisted, listWaitlist } from '../../lib/admission.js';
 import { refuse } from './step-up.js';
 
 export type OperatorOptions = {
+  getChannel: () => { isConnected(id: string): boolean } | null;
   database: Database;
   config: Config;
   auth: Auth;
@@ -104,10 +105,24 @@ export const operatorRoutes: FastifyPluginAsync<OperatorOptions> = async (app, o
       .select({ count: sql<number>`count(*)` })
       .from(invitedEmails);
 
+    const channel = options.getChannel();
+    const active = await database.select({ id: devices.id }).from(devices).where(eq(devices.status, 'active'));
+    const [recent] = await database.execute(sql`
+      select
+        (select count(*)::int from ${toolCalls}
+          where outcome = 'failed' and created_at between now() - interval '24 hours' and now()) as failures,
+        (select count(*)::int from ${auditEvents}
+          where action = 'invitation.issued' and created_at between now() - interval '24 hours' and now()) as issued
+    `).then(result => result.rows);
+
     const devicesByAccount = new Map(deviceCounts.map(row => [row.accountId, Number(row.count)]));
     const sessionsByAccount = new Map(lastSessions.map(row => [row.accountId, row.last]));
 
     return {
+      accountCount: rows.length,
+      connectedDevices: active.filter(device => channel?.isConnected(device.id)).length,
+      failedCalls24h: recent!.failures,
+      invitationsIssued24h: recent!.issued,
       operators: operatorEmails(config).length,
       invites: Number(inviteCount?.count ?? 0),
       accounts: rows.map(row => ({
