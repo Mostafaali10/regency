@@ -39,3 +39,5 @@ secrets/
 *.pem
 
 .vscode/
+# e2e run output: traces, report and recordings stay local
+.e2e/
