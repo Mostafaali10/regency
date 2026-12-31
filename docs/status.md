@@ -102,6 +102,15 @@ rows and journal on failure, fresh installs and repeat runs. The local
 server suite passed 243 tests with five Redis tests skipped. The separate
 isolation run passed 8/8. Production data was not accessed.
 
+### OAuth test database isolation
+
+The two token suites now share one test-only value for the provider key.
+The guard detected the duplicated settings before the change. The compatibility
+suite also cleans up only receipts for its synthetic devices. Leaving them
+behind broke auth.test.ts on the account foreign key when run next.
+The OAuth checks passed 20/20 followed by auth 13/13 on the same database.
+Local server 318 passed with 9 skipped, web 86/86 and isolation 8/8.
+
 ## R06 — atomic invite redemption
 
 Owner-reported independent QA at `85c38a6` found 3 server failures before

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { oauthTestSecret } from './oauth-test-config.js';
 import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
@@ -13,7 +14,7 @@ import { loadConfig } from '../src/lib/config.js';
 const config = loadConfig({
   NODE_ENV: 'test',
   DATABASE_URL: process.env.DATABASE_URL,
-  SESSION_SECRET: 'oauth-round-trip-secret-0000000000',
+  SESSION_SECRET: oauthTestSecret,
   EMAIL_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
   GOOGLE_CLIENT_ID: 'test-client-id',
   GOOGLE_CLIENT_SECRET: 'test-client-secret',
