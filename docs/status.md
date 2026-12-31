@@ -768,6 +768,23 @@ have nothing to deduplicate on. A refusal the device stated, such as a denied ap
 that does not reach, comes back with its own code and message. `test/audit.test.ts` (D09) holds
 the first, the third and the fourth.
 
+### R26a — bound Docker logs for all four Compose services
+
+Docker Compose 5.8.1 resolved `json-file` with `max-size: "10m"` and
+`max-file: "3"` for caddy, web, server and postgres using the example
+environment. Budget roughly 120 MiB for four containers including active
+files (4 × 3 × 10 MiB), plus headroom for records crossing the limit.
+Extra replicas, images, volumes and backups need separate space.
+Existing containers take the settings on recreation. Daemon defaults
+and database audit retention are unchanged.
+
+The R26a test failed on 3402e2b and passed after the edit. Local checks
+passed for CI tests (38), web (105), server (348 with 9 skipped),
+isolation (8) and the Windows agent (102). No local Docker engine was
+available. The infra job runs `bash infra/scripts/test-log-rotation.sh`
+with a network-isolated container at 2k and three files. It requires
+two archives, eviction of the oldest record and readable recent records.
+
 ### R27 backup and restore with the revocation ledger
 
 The dump deliberately excludes `revocations`, so a database rebuilt from a dump has no ledger and
