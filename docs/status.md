@@ -74,6 +74,17 @@ R04c cases in `test/unfinished-call-schedule.test.ts` and `test/audit.test.ts`
 passed five consecutive runs, covering fake time, shutdown, failure logs,
 row locks, overlapping transactions and retries after a lost response.
 
+### D10 process containment timing
+
+The hosted failure was the eight-second parent wait at line 119. A temporary
+nine-second startup delay reproduced it on Windows, then passed with the new
+watchdog. The test asserts a successful parent exit within the command's
+existing 20-second timeout plus five seconds for cleanup. A 60-ping child
+outlasts both budgets and must exit within five seconds of revocation.
+No startup delay remains. Windows Release build passed, targeted test 5/5,
+agent 102/102, filesystem boundary 4/4. Web 86/86, server 317 passed with
+9 skipped and isolation 8/8. No runtime change.
+
 ## R04b — database state checks
 
 Independent QA passed at `0afcaef`. [PR #23](https://github.com/Mostafaali10/regency/pull/23)

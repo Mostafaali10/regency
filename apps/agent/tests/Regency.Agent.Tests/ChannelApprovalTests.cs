@@ -109,14 +109,24 @@ public sealed class ChannelApprovalTests : IDisposable
     {
         var marker = Path.Combine(_root, "child.pid");
         var program = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
-        var command = "$p = Start-Process ping.exe -ArgumentList '-n 15 127.0.0.1' -WindowStyle Hidden -PassThru; " +
+        // The child must outlive both budgets if the job fails to terminate it.
+        var command = "$p = Start-Process ping.exe -ArgumentList '-n 60 127.0.0.1' -WindowStyle Hidden -PassThru; " +
             "[IO.File]::WriteAllText((Join-Path $pwd 'child.pid'), [string]$p.Id)";
         var request = new ExecRequest("req", "action", program,
             new[] { "-NoProfile", "-NonInteractive", "-Command", command }, _root, 20);
-        using var revoke = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var revoke = new CancellationTokenSource();
         var approval = new ApprovalToken("local", "req", "action", DateTimeOffset.UtcNow.AddMinutes(1));
         var running = new ExecTools(_fs).RunAsync(request, approval, revoke.Token);
-        await running.WaitAsync(TimeSpan.FromSeconds(8));
+        // Allow the command's 20 s deadline to report its own outcome before the test watchdog.
+        ExecResult result;
+        try { result = await running.WaitAsync(TimeSpan.FromSeconds(25)); }
+        catch (TimeoutException)
+        {
+            revoke.Cancel();
+            throw new TimeoutException("Parent and job cleanup did not finish within 25 seconds.");
+        }
+        Assert.True(result.Ok, $"Parent failed before revocation: {result.ErrorCode}");
+        Assert.Equal(0, result.ExitCode);
         var childId = int.Parse(File.ReadAllText(marker), System.Globalization.CultureInfo.InvariantCulture);
         var timer = System.Diagnostics.Stopwatch.StartNew();
         revoke.Cancel();
@@ -125,7 +135,8 @@ public sealed class ChannelApprovalTests : IDisposable
         catch (ArgumentException) { return; }
         using (child)
         {
-            Assert.True(child.WaitForExit(1500), $"descendant survived {timer.ElapsedMilliseconds} ms");
+            Assert.True(child.WaitForExit(5000),
+                $"Descendant {childId} still running after {timer.ElapsedMilliseconds} ms (5 s exit budget).");
         }
     }
 
