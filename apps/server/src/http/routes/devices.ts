@@ -6,7 +6,7 @@ import { auditEvents, deviceAccounts, devices, revocations } from '../../db/sche
 import type { Config } from '../../lib/config.js';
 import { ordered, stopAgents } from '../../ws/channel.js';
 import type { Auth } from '../../lib/auth.js';
-import { accountForRequest } from '../../lib/session-account.js';
+import { accountForRequest, headersFrom } from '../../lib/session-account.js';
 import { personalInvite } from '../../lib/invites.js';
 import type { AgentChannel } from '../../ws/channel.js';
 import { accountPaused, beginToolCall, finishToolCall } from '../../mcp/server.js';
@@ -51,6 +51,29 @@ export const deviceRoutes: FastifyPluginAsync<{
   /** The agent channel, once the WebSocket is attached; null before that. */
   getChannel?: () => AgentChannel | null;
 }> = async (app, options) => {
+  // Better Auth needs a token to revoke a session. Keep that lookup on the server.
+  app.get('/api/sessions', async (request, reply) => {
+    const account = await accountForRequest(options.auth, options.database, options.config, request.headers);
+    if (!account) return reply.code(401).send();
+    const sessions = await options.auth.api.listSessions({ headers: headersFrom(request.headers) });
+    return reply.header('Cache-Control', 'no-store').send(sessions.map(row => ({
+      id: row.id, current: row.id === account.sessionId, createdAt: row.createdAt,
+    })));
+  });
+
+  app.post('/api/sessions/:id/end', async (request, reply) => {
+    const account = await accountForRequest(options.auth, options.database, options.config, request.headers);
+    if (!account) return reply.code(401).send();
+    const { id } = request.params as { id: string };
+    if (id === account.sessionId) return reply.code(409).send();
+    const headers = headersFrom(request.headers);
+    const sessions = await options.auth.api.listSessions({ headers });
+    const target = sessions.find(row => row.id === id);
+    if (!target) return reply.code(404).send();
+    const result = await options.auth.api.revokeSession({ headers, body: { token: target.token } });
+    return reply.code(result.status ? 204 : 503).send();
+  });
+
   /**
    * Who the dashboard is signed in as.
    *

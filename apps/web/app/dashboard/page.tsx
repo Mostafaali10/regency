@@ -1,3 +1,4 @@
+import { SessionsPanel } from './sessions-panel';
 import { DevicesPanel } from './devices-panel';
 import { SafetyPanel } from './safety-panel';
 import { ConnectionsPanel } from './connections-panel';
@@ -24,6 +25,7 @@ export default function DashboardPage() {
             <DevicesPanel />
           </section>
           <ConnectionsPanel />
+          <SessionsPanel />
           <section id="passkeys">
             <h2>Passkeys</h2>
             <PasskeyPanel />
