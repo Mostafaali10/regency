@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { watchPairing } from "./pairing-refresh";
 
 type Device = {
   id: string;
@@ -39,13 +40,8 @@ const SCOPE_LABELS: { scope: string; label: string; hint: string }[] = [
 import { lastSeenLabel, statusLabel } from "./device-status";
 import { sendWithStepUp } from "./passkey-client";
 
-/**
- * The device list, fetched from the browser rather than rendered on the server.
- *
- * Two reasons: it is per-session data that should not be cached into HTML, and a request from the
- * browser is what carries the refreshed session cookie back, which is how the thirty-day window
- * keeps moving (D14).
- */
+type Pairing = { code: string; expiresIn: number; expiresAt: number; known: string[] };
+
 /**
  * A code the person reads here and types on the machine they are installing.
  *
@@ -53,9 +49,10 @@ import { sendWithStepUp } from "./passkey-client";
  * is short because it is read off a screen, it works once, and it expires in ten minutes. It never
  * becomes a session: all it can produce is one device, waiting for approval below.
  */
-function AddDevicePanel() {
-  const [code, setCode] = useState<string | null>(null);
-  const [expiresIn, setExpiresIn] = useState(600);
+function AddDevicePanel({ pairing, onIssued }: {
+  pairing: Pairing | null;
+  onIssued: (code: string, expiresIn: number) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,18 +71,17 @@ function AddDevicePanel() {
         throw new Error(String(response.status));
       }
       const body = (await response.json()) as { code: string; expires_in: number };
-      setCode(body.code);
-      setExpiresIn(body.expires_in);
+      onIssued(body.code, body.expires_in);
     } catch {
       setError("Could not create a code. Try again.");
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [onIssued]);
 
   return (
     <div className="panel">
-      {code ? (
+      {pairing ? (
         <>
           <p>
             <strong>Type this in the app on the machine:</strong>
@@ -98,11 +94,11 @@ function AddDevicePanel() {
               margin: "0.35rem 0 0.5rem",
             }}
           >
-            {code}
+            {pairing.code}
           </p>
           <p className="muted">
-            It works once and expires in {Math.round(expiresIn / 60)} minutes. The machine then waits
-            below for your approval.
+            It works once and expires in {Math.round(pairing.expiresIn / 60)} minutes.
+            After you confirm on the PC, it will appear below for approval.
           </p>
           <p className="row">
             <button className="button secondary" type="button" disabled={busy} onClick={() => void issue()}>
@@ -133,11 +129,14 @@ function AddDevicePanel() {
 export function DevicesPanel() {
   const router = useRouter();
   const [devices, setDevices] = useState<Device[] | null>(null);
+  const [pairing, setPairing] = useState<Pairing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    const response = await fetch("/api/devices", { cache: "no-store" });
+  // Keep reads in the browser so the session cookie can be refreshed (D14).
+  const load = useCallback(async (signal?: AbortSignal) => {
+    const response = await fetch("/api/devices", { cache: "no-store", signal });
+    if (signal?.aborted) return null;
     if (response.status === 401) {
       router.replace("/signin");
       return null;
@@ -161,6 +160,12 @@ export function DevicesPanel() {
       cancelled = true;
     };
   }, [load]);
+
+  useEffect(() => {
+    // Cancel a pending read when a manual action starts so it cannot overwrite the result.
+    if (!pairing || busy !== null) return;
+    return watchPairing(pairing, load, setDevices, () => setPairing(null));
+  }, [pairing, load, busy]);
 
   const act = useCallback(
     async (id: string, action: "approve" | "revoke") => {
@@ -231,10 +236,15 @@ export function DevicesPanel() {
   if (devices === null) {
     return <p className="skeleton" role="status">Loading devices…</p>;
   }
+  const addDevice = (
+    <AddDevicePanel pairing={pairing} onIssued={(code, expiresIn) => setPairing({
+      code, expiresIn, expiresAt: Date.now() + expiresIn * 1000, known: devices.map(device => device.id),
+    })} />
+  );
   if (devices.length === 0) {
     return (
       <div>
-        <AddDevicePanel />
+        {addDevice}
         <div className="panel empty">
         <p>
           <strong>No devices yet.</strong>
@@ -249,7 +259,7 @@ export function DevicesPanel() {
 
   return (
     <div>
-      <AddDevicePanel />
+      {addDevice}
       {error && <p role="alert">{error}</p>}
       <ul className="devices">
         {devices.map((device) => (
