@@ -17,6 +17,24 @@ the audit trail.
 The revocation ledger is deliberately not in the dump. It is the record of what must stay dead, and
 a restore that carried it would hand back the rows it exists to re-apply.
 
+## The ledger and a rebuilt box
+
+The dump leaves `revocations` out, which is right for a restore in place: `pg_restore --clean` would
+otherwise replace the live ledger with the snapshot's older copy and lose every revocation made
+after the dump. The same choice is a trap on a rebuilt box, where there is no ledger at all: every
+device and grant the snapshot remembers comes back, and an absent table looks exactly like a
+database where nothing was ever revoked.
+
+`backup.sh` therefore writes `regency-<stamp>.manifest` beside the dump, holding the ledger count
+at the moment of the snapshot, and uploads it with the dump. `restore.sh` reads it after
+`pg_restore` and before it lets the server start: a snapshot that carried revocations must land in
+a database where every one of those rows is still present, or the restore stops with `exit 69` and the server
+stays down. `RESTORE_ALLOW_UNPROVEN_LEDGER=1` is the explicit way past a snapshot that predates the
+ledger, and it says so on the way through.
+
+`infra/scripts/test-revocation-restore.sh` proves both halves in CI: the same snapshot is refused
+by a rebuilt database and finishes once the ledger is there.
+
 ## Configure a remote once
 
 rclone keeps remotes in its own config, outside this repository. For an S3-compatible bucket

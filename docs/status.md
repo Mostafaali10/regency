@@ -756,3 +756,13 @@ store nothing and replay it. When the receipt could not be committed, the call r
 have nothing to deduplicate on. A refusal the device stated, such as a denied approval or a scope
 that does not reach, comes back with its own code and message. `test/audit.test.ts` (D09) holds
 the first, the third and the fourth.
+
+### R27 backup and restore with the revocation ledger
+
+The dump deliberately excludes `revocations`, so a database rebuilt from a dump has no ledger and
+every device and grant the snapshot remembers returns un-revoked. `backup.sh` now records the
+ledger rows in a sidecar beside the dump and uploads it, and `restore.sh` refuses to finish
+(`exit 69`) when a snapshot that carried revocations lands where the ledger cannot show them.
+`infra/scripts/test-revocation-restore.sh` proves the refusal and the accepted path in the infra
+job. The drill needs `psql` and a PostgreSQL server, so it runs in CI rather than on the Windows
+development box, where neither is installed.
