@@ -1,5 +1,14 @@
 # Component status
 
+### R23 — page the operator waitlist
+
+The operator view fetches 25 records at a time. The server bounds pages at
+100, counts everyone waiting and opens only the requested page of addresses.
+Waiting rows come first, ordered by time and ID. The empty page initially
+lacked nextOffset. The signup suite passed 25/25 including pagination and
+non-operator rejection. Web 96/96, server 330 passed with 9 skipped and
+isolation 8/8 on a fresh run after an audit test setup timeout.
+
 ## R05 — consistent admission
 
 Owner-reported independent QA at `2c48009` found 2 web and 3 server failures

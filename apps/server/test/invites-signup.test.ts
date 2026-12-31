@@ -1,4 +1,4 @@
-﻿import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
@@ -350,6 +350,28 @@ describe('invite links and the waitlist', () => {
     expect(bad.json().code).toBe('E_BAD_ARGS');
     expect(bad.body).not.toContain('not-an-address');
     expect(await database.db.select().from(waitlistEntries)).toHaveLength(0);
+  });
+
+  it('R23 pages the operator queue with stable positions and an empty state', async () => {
+    const cookie = await allowlisted('invite-signup-operator@example.test');
+    const page = (offset: number) => app.inject({
+      method: 'GET', url: '/api/operator/waitlist?limit=1&offset=' + offset, headers: { cookie },
+    });
+    expect((await page(0)).json()).toEqual({ waiting: 0, entries: [], nextOffset: null });
+    for (const label of ['first', 'second']) {
+      const response = await app.inject({ method: 'POST', url: '/api/waitlist', payload: { email: address(label) } });
+      expect(response.statusCode).toBeLessThan(300);
+    }
+    const first = (await page(0)).json();
+    expect(first).toMatchObject({ waiting: 2, entries: [{ position: 1 }], nextOffset: 1 });
+    const last = (await page(first.nextOffset)).json();
+    expect(last).toMatchObject({ waiting: 2, entries: [{ position: 2 }], nextOffset: null });
+    expect(first.entries[0].id).not.toBe(last.entries[0].id);
+    expect((await page(-1)).statusCode).toBe(400);
+    const ordinary = await allowlisted(address('ordinary'));
+    const refused = await app.inject({ method: 'GET', url: '/api/operator/waitlist?limit=1', headers: { cookie: ordinary } });
+    expect(refused.statusCode).toBe(404);
+    expect(refused.body).not.toContain(address('first'));
   });
 
   it('lets an operator read the line and admit somebody by hand', async () => {

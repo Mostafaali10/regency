@@ -246,7 +246,9 @@ export type WaitlistRow = {
  * always the next decision. A row sealed with a key that has left the ring is reported as
  * unreadable rather than taking the page down.
  */
-export async function listWaitlist(database: Database, config: Config): Promise<WaitlistRow[]> {
+export async function listWaitlist(database: Database, config: Config, limit: number, offset: number) {
+  const [total] = await database.select({ waiting: sql<number>`count(*)::int` })
+    .from(waitlistEntries).where(eq(waitlistEntries.status, 'waiting'));
   const rows = await database
     .select({
       id: waitlistEntries.id,
@@ -257,10 +259,11 @@ export async function listWaitlist(database: Database, config: Config): Promise<
       admittedAt: waitlistEntries.admittedAt,
     })
     .from(waitlistEntries)
-    .orderBy(asc(waitlistEntries.requestedAt), asc(waitlistEntries.id));
+    .orderBy(sql`${waitlistEntries.status} = 'waiting' desc`, asc(waitlistEntries.requestedAt), asc(waitlistEntries.id))
+    .limit(limit + 1).offset(offset);
 
-  let position = 0;
-  return rows.map((row) => {
+  let position = offset;
+  const entries: WaitlistRow[] = rows.slice(0, limit).map((row) => {
     let email: string | null = null;
     let unreadable = false;
     try {
@@ -283,6 +286,7 @@ export async function listWaitlist(database: Database, config: Config): Promise<
       position: waiting ? position : null,
     };
   });
+  return { entries, waiting: total!.waiting, nextOffset: rows.length > limit ? offset + limit : null };
 }
 
 export type AdmitResult = { ok: true; accountId: string | null } | { ok: false; reason: 'not-found' };
