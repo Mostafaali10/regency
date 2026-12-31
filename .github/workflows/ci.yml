@@ -323,12 +323,12 @@ jobs:
   # there is no model and no key, and a commit gives the same result on every run.
   e2e:
     name: e2e
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    outputs:
+      outcomes: ${{ toJSON(steps.*.outcome) }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 12.30.1
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -338,7 +338,22 @@ jobs:
       - name: Build
         run: pnpm -r build
       - name: Install Chromium
-        run: pnpm exec e2e-web install chromium --with-deps
+        run: pnpm --filter @regency/web exec e2e-web install chromium --with-deps
+      # The page tells a person to compare a checksum with the file they downloaded. Reading the
+      # same manifest the page reads would only prove the page renders it, so this hashes the
+      # published installer itself.
+      - name: Verify the published installer
+        run: |
+          version=$(node -p "require('./apps/web/agent-release.json').version")
+          expected=$(node -p "require('./apps/web/agent-release.json').sha256")
+          file="RegencyAgent-${version}-setup.exe"
+          curl -fsSL -o "/tmp/${file}" "https://github.com/Mostafaali10/regency/releases/download/agent-v${version}/${file}"
+          actual=$(sha256sum "/tmp/${file}" | cut -d" " -f1)
+          if [ "$actual" != "$expected" ]; then
+            echo "the download page shows $expected but the published installer is $actual" >&2
+            exit 1
+          fi
+          echo "the published installer matches the checksum on the page"
       - name: Start the app
         run: |
           pnpm --filter @regency/web exec next start -p 3100 &
