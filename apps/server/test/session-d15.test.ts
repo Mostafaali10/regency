@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { authSession, authUser } from '../src/db/auth-schema.js';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
@@ -40,6 +40,40 @@ function cookieHeader(setCookie: string | string[] | undefined, name: string): s
 }
 
 describe('D15: a sign-in does not end the account sessions that already exist', () => {
+  it('R07 withholds confirmation and cookie clearing while the old session still works, then retries', async () => {
+    const email = 'r07-' + Date.now() + '@example.test';
+    await database.db.insert(invitedEmails).values({ emailHash: hashEmail(email) });
+    const signedIn = await app.inject({
+      method: 'POST', url: '/api/auth/sign-up/email',
+      payload: { email, password: 'sign-out-test-password', name: 'Sign out' },
+    });
+    expect(signedIn.statusCode).toBe(200);
+    const cookie = cookieHeader(signedIn.headers['set-cookie'], 'better-auth.session_token');
+    const me = () => app.inject({ method: 'GET', url: '/api/me', headers: { cookie } });
+    const signOut = () => app.inject({ method: 'POST', url: '/api/auth/sign-out', headers: { cookie }, payload: {} });
+    expect((await me()).statusCode).toBe(200);
+
+    // Simulate a delete that has no effect for this synthetic session only.
+    const rule = sql.identifier('r07_' + hashEmail(email).slice(0, 16));
+    const [user] = await database.db.select({ id: authUser.id }).from(authUser).where(eq(authUser.email, email));
+    await database.db.execute(sql`CREATE RULE ${rule} AS ON DELETE TO auth_session
+      WHERE OLD.user_id = ${user!.id} DO INSTEAD NOTHING`.inlineParams());
+    try {
+      const failed = await signOut();
+      expect(failed.statusCode).toBe(503);
+      expect(failed.json().code).toBe('E_SIGN_OUT_UNCONFIRMED');
+      expect(failed.headers['set-cookie']).toBeUndefined();
+      expect((await me()).statusCode).toBe(200);
+    } finally {
+      await database.db.execute(sql`DROP RULE ${rule} ON auth_session`);
+    }
+    const confirmed = await signOut();
+    expect(confirmed.statusCode).toBe(200);
+    expect(confirmed.json()).toMatchObject({ success: true });
+    expect(cookieHeader(confirmed.headers['set-cookie'], 'better-auth.session_token')).toBe('better-auth.session_token=');
+    expect((await me()).statusCode).toBe(401);
+  });
+
   it('keeps the first session usable after a second sign-in, and sign-out ends only its own', async () => {
     const email = 'd15-' + Date.now() + '@example.test';
     const password = 'd15-password-123456';

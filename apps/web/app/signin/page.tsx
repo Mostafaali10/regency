@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { AccessBrand } from '../access-brand';
 import { WaitlistCta, WaitlistModal } from '../waitlist-modal';
 import { ClientIcon } from '../icons';
+import { signOutCurrentSession } from '../sign-out';
 
 /**
  * Sign-in, the way D18 does it: better-auth starts the Google flow and answers with the URL the
@@ -35,12 +36,10 @@ export default function SignInPage() {
     try {
       // A confirmation is a sign-in from the last few minutes, so signing in again has to make a
       // new session. Better Auth keeps the old one alive otherwise, and its age is what counts.
-      if (fresh) {
-        await fetch("/api/auth/sign-out", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: "{}",
-        });
+      if (fresh && !(await signOutCurrentSession())) {
+        setError('We could not confirm sign-out. Try again to continue with Google.');
+        setBusy(false);
+        return;
       }
       const answer = await fetch('/api/auth/sign-in/social', {
         method: 'POST',

@@ -63,6 +63,17 @@ export async function betterAuthRoutes(
       ? await consentDevice.run(typeof selected === 'string' ? selected : '', handle)
       : await handle();
 
+    // Better Auth can return success and clear cookies after a failed session
+    // delete. Check the original cookie before forwarding either to the client.
+    if (method === 'POST' && url.pathname === '/api/auth/sign-out' && response.ok) {
+      const confirmed = await auth.api.getSession({
+        headers, query: { disableCookieCache: true, disableRefresh: true },
+      }).then(session => session === null, () => false);
+      if (!confirmed) {
+        return reply.code(503).send({ code: 'E_SIGN_OUT_UNCONFIRMED', message: 'Could not confirm sign-out.' });
+      }
+    }
+
     reply.code(response.status);
     response.headers.forEach((value, name) => {
       if (name.toLowerCase() !== 'set-cookie') {
