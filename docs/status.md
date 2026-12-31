@@ -767,3 +767,16 @@ store nothing and replay it. When the receipt could not be committed, the call r
 have nothing to deduplicate on. A refusal the device stated, such as a denied approval or a scope
 that does not reach, comes back with its own code and message. `test/audit.test.ts` (D09) holds
 the first, the third and the fourth.
+
+### R28 the privacy page against the schema
+
+`apps/web/app/privacy/page.tsx` already describes itself as written from the schema. It now has a
+test that reads the schema back and holds it to that: `tool_calls` carries `args_shape` and
+`args_hash` and no column that could hold an argument value, `accounts` keeps `email` beside
+`email_hash`, `sessions` keeps `token_hash` and no token, and no table in the schema has a column
+named for content, a body, output or a payload. Four assertions, four passes against a migrated
+database in CI.
+
+Not covered here, and said so rather than implied: the request-log claim lives in the logger rather
+than the schema, and the 24-hour receipt retention is proven by the unfinished-call sweep tests
+rather than by this file.
