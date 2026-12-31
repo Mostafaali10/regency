@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { sendWithStepUp } from "./passkey-client";
+import { sendWithStepUp, stepUpMessage } from "./passkey-client";
 import { useRouter } from "next/navigation";
 
 type State = { paused: boolean; reason: string | null; since: string | null };
@@ -109,8 +109,8 @@ export function SafetyPanel() {
       link.download = "regency-audit.json";
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    } catch {
-      setError("Could not export activity. Confirm with an enrolled passkey and try again.");
+    } catch (failure) {
+      setError(stepUpMessage(failure, "Could not export activity."));
     } finally {
       setBusy(false);
     }
@@ -145,8 +145,8 @@ export function SafetyPanel() {
       setReason("");
       const refreshed = await load();
       if (refreshed) setActivity(refreshed.activity);
-    } catch {
-      setError("That did not go through. Try again.");
+    } catch (failure) {
+      setError(stepUpMessage(failure, "Could not confirm the stop switch status. Reload the page before retrying."));
     } finally {
       setBusy(false);
     }
@@ -177,7 +177,7 @@ export function SafetyPanel() {
       {state.paused ? (
         <p className="actions">
           <button type="button" className="button" onClick={() => flip(false)} disabled={busy}>
-            {busy ? "Starting…" : "Start again with a passkey"}
+            {busy ? "Starting…" : "Start again"}
           </button>
         </p>
       ) : (
@@ -200,7 +200,7 @@ export function SafetyPanel() {
         </>
       )}
 
-      {error ? <p className="muted">{error}</p> : null}
+      {error ? <p role="alert">{error}</p> : null}
 
       <hr />
       <h2>Recent activity</h2>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { enrolPasskey, sendWithStepUp } from "./passkey-client";
+import { enrolPasskey, sendWithStepUp, stepUpMessage } from "./passkey-client";
 
 type Passkey = {
   id: string;
@@ -72,7 +72,7 @@ export function PasskeyPanel() {
     } catch (error) {
       setError(error instanceof Error && error.message === "E_FRESH_SIGN_IN"
         ? "Sign out and sign in again with your verified account to add your first passkey."
-        : "That passkey was not added. Try again, or use a different device.");
+        : stepUpMessage(error, "Could not confirm registration. Reload the page before retrying."));
     } finally {
       setBusy(false);
     }
@@ -88,8 +88,8 @@ export function PasskeyPanel() {
       if (!response.ok) throw new Error(String(response.status));
       const list = await load();
       if (list) setKeys(list);
-    } catch {
-      setError("That passkey was not removed. Try again.");
+    } catch (failure) {
+      setError(stepUpMessage(failure, "Could not confirm removal. Reload the page before retrying."));
     } finally {
       setBusy(false);
     }
@@ -129,7 +129,7 @@ export function PasskeyPanel() {
         </ul>
       ) : (
         <p className="muted">
-          Tool access is locked. Add your first passkey within five minutes of a verified sign-in.
+          Passkeys are optional. Add your first passkey within five minutes of a verified sign-in.
         </p>
       )}
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { sendWithStepUp } from "./passkey-client";
+import { sendWithStepUp, stepUpMessage } from "./passkey-client";
 
 /**
  * The three things a connection can be allowed to do, in the names its token carries.
@@ -68,7 +68,7 @@ export function ConnectionsPanel() {
       }
       await load();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Confirmation failed.");
+      setError(stepUpMessage(caught, "Could not confirm permissions. Reload the page before retrying."));
     } finally {
       setBusy(null);
     }
@@ -93,7 +93,7 @@ export function ConnectionsPanel() {
       }
       await load();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Confirmation failed.");
+      setError(stepUpMessage(caught, "Could not confirm revocation. Reload the page before retrying."));
     } finally {
       setBusy(null);
     }
