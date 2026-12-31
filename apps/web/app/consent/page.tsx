@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { Confirmation, type ConfirmationProps } from './confirmation';
 
 /**
  * The consent screen an AI client's sign-in lands on.
@@ -25,6 +26,7 @@ const permissions: Record<string, string> = {
 
 function Consent() {
   const params = useSearchParams();
+  const [confirmed, setConfirmed] = useState<ConfirmationProps | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,12 +72,24 @@ function Consent() {
       if (!reply.ok || !body.url) {
         throw new Error(body.message ?? 'The authorization server did not answer.');
       }
-      window.location.href = body.url;
+      const url = body.url;
+      if (!accept || !device || new URL(url, window.location.href).searchParams.has('error')) {
+        window.location.href = url;
+        return;
+      }
+      setConfirmed({
+        client: clientId,
+        device: device.name,
+        permissions: scopes.map(scope => permissions[scope]!),
+        onContinue: () => { window.location.href = url; },
+      });
     } catch (failure) {
       setError((failure as Error).message);
       setBusy(false);
     }
   }
+
+  if (confirmed) return <Confirmation {...confirmed} />;
 
   return (
     <main className="doc">
