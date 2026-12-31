@@ -75,7 +75,7 @@ jobs:
 
       - name: CI acceptance tests
         id: audit
-        run: node --test tests/ci/audit.test.mjs
+        run: node --test tests/ci/audit.test.mjs tests/ci/dependency-audit.test.mjs
 
       # Alert rules are only evidence if promtool runs them: firing at 15m, cleared at 16m.
       - name: Alert rules
@@ -84,6 +84,14 @@ jobs:
           docker run --rm -v "$PWD/infra/alerts:/alerts:ro" --entrypoint promtool
           prom/prometheus:v3.5.0 test rules /alerts/regency.test.yml
 
+      - name: Dependency audit
+        id: dependencies
+        run: |
+          set +e
+          pnpm audit --json > dependency-audit.json
+          status=$?
+          set -e
+          node infra/scripts/dependency-audit.mjs --audit dependency-audit.json --allowlist infra/dependency-allowlist.json --exit-code "$status"
       - name: Lint
         id: lint
         run: pnpm lint
