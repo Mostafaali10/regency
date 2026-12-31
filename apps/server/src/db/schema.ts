@@ -144,6 +144,17 @@ export const sessions = pgTable(
   ],
 );
 
+/** Independent of the reusable personal codes in D23. */
+export const operatorInvitations = pgTable('operator_invitations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  codeHash: text('code_hash').notNull().unique(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  redeemedAt: timestamp('redeemed_at', { withTimezone: true }),
+}, table => [check('invitation_terminal_state', sql`${table.revokedAt} is null or ${table.redeemedAt} is null`)]);
+
+
 export const invitedEmails = pgTable(
   'invited_emails',
   {

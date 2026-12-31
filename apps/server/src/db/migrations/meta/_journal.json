@@ -120,6 +120,13 @@
       "when": 1798628384032,
       "tag": "0016_state_check_constraints",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798730613006,
+      "tag": "0017_operator_invitations",
+      "breakpoints": true
     }
   ]
 }

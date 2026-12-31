@@ -260,6 +260,17 @@ This describes the supplied snapshot, not a live query or a production deploymen
 checks. See the infra job on PR #21 for the runtime image and prior-server
 check. Missing revocation history remains a separate R27 recovery risk.
 
+### R24 — issue and revoke single-use operator invitations
+
+Operator invitations expire after 24 hours. Personal codes and their D23
+quotas are unchanged. Migration 0017 adds one table. Only a digest is stored,
+and the audit holds IDs and actions. The guarded update and admission share
+the landing transaction. The issue endpoint originally returned 404. The
+HTTP test passed for concurrent use, cancellation, expiry, restricted access
+and absence of the code from stored rows. Generated and applied 0017 to
+isolated PostgreSQL. Local server 330 passed with 9 skipped, web 94/94,
+isolation 8/8.
+
 ## R08 — step-up confirmation (independent QA pending)
 
 D24 remains unchanged. Enrollment is optional. With a key, cancelling or timing
