@@ -305,8 +305,10 @@ describe('P2 pairing', () => {
       url: '/api/devices',
       headers: { cookie: sessionCookie },
     });
-    const rows = listed.json() as { id: string; scopes: string[] }[];
+    const rows = listed.json() as { id: string; scopes: string[]; connected: boolean }[];
     expect(rows.find((row) => row.id === device.deviceId)?.scopes).toEqual(['fs.read', 'fs.write']);
+    // Approved, but no agent socket is open: the dashboard must not be told the machine is online.
+    expect(rows.find((row) => row.id === device.deviceId)?.connected).toBe(false);
 
     const unknown = await app.inject({
       method: 'PUT',
