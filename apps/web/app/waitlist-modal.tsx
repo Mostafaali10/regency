@@ -3,14 +3,23 @@
 import { AccessBrand } from './access-brand';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 
-/**
- * The waitlist, on the landing page and before any sign-in.
- *
- * One field, one button, and one promise: the address is used to send an invitation and nothing
- * else. The server stores the sealed address and the hash it is keyed by, which is the same shape
- * the allowlist already uses, and the position it answers with is where the person stands in the
- * line as it is today.
- */
+// Only show messages we control. A missing reply can follow a successful submission.
+export async function requestWaitlist(email: string): Promise<string | null> {
+  const retry = 'We could not confirm your request. Please try again.';
+  try {
+    const response = await fetch('/api/waitlist', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: email.trim() }),
+    });
+    if (response.status === 400) return 'Enter a valid email address.';
+    if (response.status === 429) return 'Too many requests. Please try again later.';
+    return response.ok && (await response.json())?.ok === true ? null : retry;
+  } catch {
+    return retry;
+  }
+}
+
 export function WaitlistModal({ open, onClose, invitationOnly = false }: {
   open: boolean;
   onClose: () => void;
@@ -19,7 +28,7 @@ export function WaitlistModal({ open, onClose, invitationOnly = false }: {
 }) {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
-  const [position, setPosition] = useState<number | null>(null);
+  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const title = useId();
@@ -37,24 +46,13 @@ export function WaitlistModal({ open, onClose, invitationOnly = false }: {
 
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
-    try {
-      const response = await fetch('/api/waitlist', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email }),
-      });
-      const body = (await response.json()) as { position?: number; message?: string };
-      if (!response.ok || typeof body.position !== 'number') {
-        throw new Error(body.message ?? 'Could not add you to the list.');
-      }
-      setPosition(body.position);
-    } catch (failure) {
-      setError((failure as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    const failure = await requestWaitlist(email);
+    setBusy(false);
+    if (failure) setError(failure);
+    else setSubmitted(true);
   }
 
   return (
@@ -71,7 +69,7 @@ export function WaitlistModal({ open, onClose, invitationOnly = false }: {
               <a href="/join">I have an invitation</a>
             </p>
           </div>
-        ) : position === null ? (
+        ) : !submitted ? (
           <form onSubmit={submit}>
             <h2 id={title}>Join the waitlist</h2>
             <p className="muted">We will email you when a spot opens in the private beta.</p>
@@ -82,6 +80,7 @@ export function WaitlistModal({ open, onClose, invitationOnly = false }: {
                 value={email}
                 onChange={event => setEmail(event.target.value)}
                 autoComplete="email"
+                disabled={busy}
                 required
               />
             </label>
@@ -97,11 +96,8 @@ export function WaitlistModal({ open, onClose, invitationOnly = false }: {
           </form>
         ) : (
           <div>
-            <h2 role="status" id={title}>You are on the list</h2>
-            <p>
-              You are number <strong>{position}</strong> in line. We use your email only to send an
-              invitation.
-            </p>
+            <h2 role="status" id={title}>Request received</h2>
+            <p>We’ll email you when a spot opens. If you’ve already joined, you keep your place.</p>
             <p className="modal-links">
               <a href="/join">I have an invitation</a>
               <button className="button secondary" type="button" onClick={onClose}>
@@ -128,7 +124,7 @@ export function WaitlistCta({ label = 'Join the waitlist', className = 'button c
       <button className={className} aria-haspopup="dialog" type="button" onClick={() => setOpen(true)}>
         {label}{className !== 'access-link' && <span aria-hidden="true">→</span>}
       </button>
-      <WaitlistModal open={open} onClose={() => setOpen(false)} />
+      {open && <WaitlistModal open onClose={() => setOpen(false)} />}
     </>
   );
 }

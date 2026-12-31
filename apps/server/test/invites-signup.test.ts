@@ -4,6 +4,7 @@ import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
 import { accounts, inviteRedemptions, invitedEmails, waitlistEntries } from '../src/db/schema.js';
 import { hashEmail } from '../src/lib/accounts.js';
+import { waitlistStanding } from '../src/lib/admission.js';
 import { loadConfig } from '../src/lib/config.js';
 
 const STAMP = Date.now();
@@ -322,24 +323,33 @@ describe('invite links and the waitlist', () => {
     expect(again.body).toMatchObject({ position: landed.body.position });
   });
 
-  it('takes an address from the landing page before any sign-in', async () => {
+  it('R09 takes an address before sign-in and keeps its place private across repeats', async () => {
     const email = address('form');
     const first = await app.inject({ method: 'POST', url: '/api/waitlist', payload: { email } });
     expect(first.statusCode, first.body).toBe(200);
-    const body = first.json() as { position: number; total: number };
-    expect(body.position).toBeGreaterThan(0);
+    expect(first.json()).toEqual({ ok: true });
+    const place = await waitlistStanding(database.db, hashEmail(email));
+    expect(place).toMatchObject({ position: 1, total: 1, status: 'waiting' });
 
-    // The same address again is the same place, not a second one.
-    const again = await app.inject({ method: 'POST', url: '/api/waitlist', payload: { email: email.toUpperCase() } });
-    expect((again.json() as { total: number }).total).toBe(body.total);
-
-    const bad = await app.inject({ method: 'POST', url: '/api/waitlist', payload: { email: 'not-an-address' } });
-    expect(bad.statusCode).toBe(400);
+    const again = await app.inject({ method: 'POST', url: '/api/waitlist', payload: { email: ' ' + email.toUpperCase() + ' ' } });
+    expect(again.statusCode).toBe(200);
+    expect(again.body).toBe(first.body);
+    expect(await waitlistStanding(database.db, hashEmail(email))).toEqual(place);
 
     // Signing in later keeps the place the form already had.
     const cookie = await signIn(email);
     const landed = await landing(cookie);
-    expect(landed.body).toMatchObject({ state: 'waitlisted', position: body.position });
+    expect(landed.body).toMatchObject({ state: 'waitlisted', position: place!.position });
+    const own = await app.inject({ method: 'GET', url: '/api/signup/waitlist', headers: { cookie } });
+    expect(own.json()).toMatchObject({ admitted: false, position: 1, total: 1 });
+  });
+
+  it('R09 rejects invalid input without writing a row or echoing the address', async () => {
+    const bad = await app.inject({ method: 'POST', url: '/api/waitlist', payload: { email: 'not-an-address' } });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().code).toBe('E_BAD_ARGS');
+    expect(bad.body).not.toContain('not-an-address');
+    expect(await database.db.select().from(waitlistEntries)).toHaveLength(0);
   });
 
   it('lets an operator read the line and admit somebody by hand', async () => {
@@ -363,6 +373,12 @@ describe('invite links and the waitlist', () => {
     });
     expect(admitted.statusCode, admitted.body).toBe(200);
     expect(admitted.json()).toMatchObject({ admitted: true });
+
+    // R09: submitting someone else's address cannot reveal or reverse admission.
+    const repeat = await app.inject({ method: 'POST', url: '/api/waitlist', payload: { email: person } });
+    expect(repeat.statusCode).toBe(200);
+    expect(repeat.json()).toEqual({ ok: true });
+    expect(await waitlistStanding(database.db, hashEmail(person))).toMatchObject({ status: 'admitted', total: 0 });
 
     // The account can use the product now, and the address is on the allowlist so a fresh
     // sign-in stays admitted.
