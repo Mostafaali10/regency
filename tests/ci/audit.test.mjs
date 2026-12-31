@@ -6,6 +6,12 @@ import test from 'node:test';
 
 const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
 
+test('CI cancels only superseded pull requests and isolates every main run', () => {
+  const policy = workflow.split('concurrency:')[1].split('jobs:')[0];
+  assert.ok(policy.includes("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"));
+  assert.ok(policy.includes("group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}"));
+});
+
 test('E01 frozen installs review the two unused database adapters without relaxing build checks', () => {
   const workspace = readFileSync('pnpm-workspace.yaml', 'utf8');
   assert.match(workspace, /^ {2}'@prisma\/client': false$/m);

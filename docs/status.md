@@ -237,6 +237,14 @@ passed against local PostgreSQL. Frozen install, CI audit, lint, typecheck and
 `pnpm test` passed (40 web, 262 server, 5 server skips), plus isolation 8/8.
 These used simulated authenticators. Physical passkey testing remains pending.
 
+### CI concurrency
+
+Group pull requests by ref and main pushes by run ID so a queued main run
+cannot replace another. Only pull requests can cancel a running job.
+The policy check failed on the old workflow. CI audit 9/9 locally, server
+317 passed with 9 skipped, web 86/86 and isolation 8/8. Two consecutive main
+pushes remain a post-merge observation.
+
 ## R01 — release pin and first transition
 
 Local Windows checks passed with Git Bash and stubbed Docker commands.
