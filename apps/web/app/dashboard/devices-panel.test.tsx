@@ -118,3 +118,34 @@ describe("R10 device panel", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+
+describe("R13 device rows", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", request.mockReset());
+  });
+  afterEach(() => {
+    unmount();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("links each row to its own device, so the list opens the right one", async () => {
+    request.mockResolvedValueOnce(Response.json([
+      { id: "pc-a", name: "Study PC", status: "active", connected: true, last_seen: null, agent_version: null, scopes: ["fs.read"] },
+      { id: "lt b/1", name: "Work laptop", status: "pending", connected: false, last_seen: null, agent_version: null, scopes: ["fs.read"] },
+    ]));
+    render();
+    await vi.advanceTimersByTimeAsync(0);
+    const html = render();
+    const first = html.indexOf('href="/dashboard/devices/pc-a"');
+    const second = html.indexOf('href="/dashboard/devices/lt%20b%2F1"');
+    expect(first).toBeGreaterThan(-1);
+    expect(second).toBeGreaterThan(-1);
+    // Each name sits inside its own row's link, not the other row's.
+    expect(first).toBeLessThan(html.indexOf("Study PC"));
+    expect(html.indexOf("Study PC")).toBeLessThan(second);
+    expect(second).toBeLessThan(html.indexOf("Work laptop"));
+  });
+});
