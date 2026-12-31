@@ -294,6 +294,14 @@ case failed with the other seven passing. All eight now pass in
 typecheck, `pnpm test` (44 web, 285 server, 5 Redis skips) and isolation
 (8/8) passed locally. No physical device or production session was used.
 
+### R16 concurrency follow-up
+
+Two identical reservations run through Promise.all against the pool. The test
+matches the sole new reservation to the only tool_calls row and requires the
+other result to be unknown or repeat. The legacy idempotency column is not
+populated by current claims. No runtime change. Local mutation suite 9/9,
+server 318 passed and 9 skipped, web 86/86, isolation 8/8.
+
 ## R04a — receipt ownership
 
 The owner confirmed independent QA at `5772f43` with 12/12 passing and no

@@ -104,6 +104,20 @@ afterAll(async () => {
 });
 
 describe('R16 one action id, one effect', () => {
+  it('reserves one tool call when identical claims arrive concurrently', async () => {
+    accountId ||= await addAccount('Receipts One');
+    deviceId ||= await addDevice(accountId, 'Receipts PC');
+    const same = claim();
+    const results = await Promise.all([
+      reserveMutation(database.db, same, { path: 'string' }),
+      reserveMutation(database.db, same, { path: 'string' }),
+    ]);
+    const calls = await database.db.select({ id: toolCalls.id }).from(toolCalls);
+    expect(calls).toHaveLength(1);
+    expect(results.filter(r => r.kind === 'new')).toEqual([{ kind: 'new', toolCallId: calls[0]!.id }]);
+    expect(results.filter(r => r.kind === 'repeat' || r.kind === 'unknown')).toHaveLength(1);
+  });
+
   it('lets the first claim run and answers a retry with the receipt it earned', async () => {
     accountId ||= await addAccount('Receipts One');
     deviceId ||= await addDevice(accountId, 'Receipts PC');
