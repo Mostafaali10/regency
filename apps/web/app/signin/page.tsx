@@ -20,12 +20,15 @@ export default function SignInPage() {
   const [fresh, setFresh] = useState(false);
   // Set when sign-in came back without an invitation: the panel explains that and offers the line.
   const [waitlisted, setWaitlisted] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState("");
   useEffect(() => {
-    setFresh(new URLSearchParams(window.location.search).get("fresh") === "1");
-    if (new URLSearchParams(window.location.search).get("waitlisted") === "1") {
-      setWaitlisted(true);
-      setInviteEmail(window.sessionStorage.getItem("regency.waitlist.email") ?? "");
+    const params = new URLSearchParams(window.location.search);
+    setFresh(params.get('fresh') === '1');
+    setWaitlisted(params.get('waitlisted') === '1');
+    try {
+      // Older pages cached the previous sign-in address in this tab.
+      window.sessionStorage.removeItem('regency.waitlist.email');
+    } catch {
+      // Sign-in also works when the browser blocks storage.
     }
   }, []);
 
@@ -83,7 +86,6 @@ export default function SignInPage() {
       <WaitlistModal
         open={waitlisted}
         onClose={() => setWaitlisted(false)}
-        initialEmail={inviteEmail}
         invitationOnly
       />
     </main>

@@ -11,26 +11,16 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
  * the allowlist already uses, and the position it answers with is where the person stands in the
  * line as it is today.
  */
-export function WaitlistModal({ open, onClose, initialEmail = '', invitationOnly = false }: {
+export function WaitlistModal({ open, onClose, invitationOnly = false }: {
   open: boolean;
   onClose: () => void;
-  /** Already known because the person just signed in, so the field is not empty work for them. */
-  initialEmail?: string;
-  /** Signed in without an invitation: say so, instead of asking them to join as a stranger. */
+  /** The sign-in landing has already added this account to the waitlist. */
   invitationOnly?: boolean;
 }) {
-  const [email, setEmail] = useState(initialEmail);
+  const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [position, setPosition] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  // The address arrives after the first render when it comes from the sign-in, so the field is
-  // filled when it does rather than seeded once and left empty.
-  useEffect(() => {
-    if (open && initialEmail) {
-      setEmail(initialEmail);
-    }
-  }, [open, initialEmail]);
 
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -72,10 +62,19 @@ export function WaitlistModal({ open, onClose, initialEmail = '', invitationOnly
       <button type="button" aria-label="Close" className="close" onClick={onClose}>×</button>
       <AccessBrand id={title + '-brand'} />
       <div>
-        {position === null ? (
+        {invitationOnly ? (
+          <div>
+            <h2 id={title}>Regency is invitation-only</h2>
+            <p className="muted">Check your place on the waitlist or use an invitation to join the private beta.</p>
+            <p className="modal-links">
+              <a href="/waitlist">View my place</a>
+              <a href="/join">I have an invitation</a>
+            </p>
+          </div>
+        ) : position === null ? (
           <form onSubmit={submit}>
-            <h2 id={title}>{invitationOnly ? 'Regency is invitation-only' : 'Join the waitlist'}</h2>
-            <p className="muted">{invitationOnly ? 'This Google account is not a member yet. Get an invitation link from someone who already uses Regency, open it, then sign in again. Or join the waitlist and we will send you one.' : 'We will email you when a spot opens in the private beta.'}</p>
+            <h2 id={title}>Join the waitlist</h2>
+            <p className="muted">We will email you when a spot opens in the private beta.</p>
             <label className="field">
               Email
               <input

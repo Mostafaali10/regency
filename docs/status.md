@@ -35,6 +35,21 @@ returned 403. No device, grant or pairing request was added. The three new
 cases in `test/pairing.test.ts` and all 13 earlier R05 cases passed locally.
 Independent review of the fix is pending.
 
+The invitation link uses `/join/[code]` followed by sign-in and
+`POST /api/signup/landing`. There is no separate magic-link provider in
+this revision. At `c598f1c` the waitlisted response echoed the signed-in
+person's own email with and without an invite cookie. The browser kept it
+to prefill a second form even though the account was already on the list.
+The response now contains only `state`, `position` and `total`. Sign-in
+discards the obsolete tab value. The modal links to the existing standing
+and invitation pages. Public waitlist entry and pairing are unchanged.
+
+Two server and two web checks failed before the change and passed after it.
+Local R05 cases passed 18/18 and isolation passed 8/8. A local browser
+using a simulated legacy response showed no email field in the invitation
+panel at desktop or 360 px. Keyboard navigation opened the standing page.
+The separate public form still accepted a synthetic address.
+
 ## R04c — unfinished calls
 
 Independent QA reported 12/12 passing on `24a22c8` and 7 failures on the

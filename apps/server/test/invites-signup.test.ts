@@ -106,6 +106,18 @@ afterAll(async () => {
 describe('R05 admission across sign-in and dashboard requests', () => {
   const get = (cookie: string, url: string) => app.inject({ method: 'GET', url, headers: { cookie } });
 
+  it.each(['link', 'no link'])('returns only the waitlist standing after sign-in (%s)', async source => {
+    const email = address('private-' + (source === 'link' ? 'link' : 'direct'));
+    const cookie = await signIn(email);
+    const result = await landing(cookie, source === 'link' ? 'abc12def34' : undefined);
+    expect(result.status).toBe(200);
+    expect(result.body.state).toBe('waitlisted');
+    expect(JSON.stringify(result).includes(email)).toBe(false);
+    expect(result.body).toEqual({ state: 'waitlisted', position: 1, total: 1 });
+    expect((await get(cookie, '/api/signup/waitlist')).json()).toEqual({ admitted: false, position: 1, total: 1 });
+    expect((await get(cookie, '/api/me')).statusCode).toBe(401);
+  });
+
   it.each(['/api/me', '/api/devices', '/api/signup/waitlist'])('keeps a new session waiting when %s arrives first', async url => {
     const email = address(url.split('/').pop()!);
     const cookie = await signIn(email);
