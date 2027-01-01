@@ -69,10 +69,18 @@ internal sealed class BrokerHost : ServiceBase
             if (request.Device != device) return BrokerReply.Deny("E_AUTH_FAILED");
             using var root = Registry.LocalMachine.OpenSubKey(BrokerProtocol.RegistryPath);
             if (root?.GetValue("Enrollment") as string != enrollment.ToString()) return BrokerReply.Deny("E_AUTH_FAILED");
-            var approved = new ApprovedActions(root.GetValue("ApprovedActions") as string[]);
-            if (request.Action == "status") return BrokerReply.Ok(new { provisioned = true, capabilities = Array.Empty<string>() });
-            return BrokerReply.Deny(approved.Names.Contains(request.Action) ? "E_NOT_IMPLEMENTED" : "E_SCOPE_DENIED");
+            return Handle(new ApprovedActions(root.GetValue("ApprovedActions") as string[]), request);
         }, ct);
+    }
+
+    internal static BrokerReply Handle(ApprovedActions approved, BrokerRequest request)
+    {
+        if (request.Action == "status") return BrokerReply.Ok(new { provisioned = true, capabilities = Array.Empty<string>() });
+        if (request.Arguments.ValueKind != JsonValueKind.Object ||
+            !request.Arguments.TryGetProperty("target", out var target) || target.ValueKind != JsonValueKind.String ||
+            !approved.Allows(request.Action, target.GetString()!))
+            return BrokerReply.Deny("E_SCOPE_DENIED");
+        return BrokerReply.Deny("E_NOT_IMPLEMENTED");
     }
 
     protected override void OnStop()

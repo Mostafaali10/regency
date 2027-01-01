@@ -14,6 +14,19 @@ namespace Regency.Agent.Tests;
 public class BrokerTests
 {
     [Fact]
+    public void BrokerRequiresExactLocalApprovalAndNeverExecutes()
+    {
+        var policy = new ApprovedActions(["service_query:sample"]);
+        string? Check(string action, object args) =>
+            BrokerHost.Handle(policy, new(Guid.NewGuid(), action, "test-action-0001", JsonSerializer.SerializeToElement(args))).Error;
+
+        Assert.Equal("E_SCOPE_DENIED", Check("service_query", new { }));
+        Assert.Equal("E_SCOPE_DENIED", Check("service_query", new { target = "other" }));
+        Assert.Equal("E_SCOPE_DENIED", Check("service_control", new { target = "sample" }));
+        Assert.Equal("E_NOT_IMPLEMENTED", Check("service_query", new { target = "sample" }));
+    }
+
+    [Fact]
     public void NoActionsAreEnabledAtEnrollment()
     {
         var policy = new ApprovedActions();
