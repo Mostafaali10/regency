@@ -11,8 +11,8 @@ public sealed class ToolCatalogueTests
         var tools = ToolCatalogue.All.Values;
         Assert.Equal(96, ToolCatalogue.All.Count);
         var implemented = tools.Where(tool => tool.Implemented).Select(tool => tool.Name).Order().ToArray();
-        Assert.Equal(95, implemented.Length);
-        Assert.False(ToolCatalogue.All["windows_admin"].Implemented);
+        Assert.Equal(96, implemented.Length);
+        Assert.True(ToolCatalogue.All["windows_admin"].Implemented);
         var dispatcher = new ToolDispatcher(new FsTools(new[] { Path.GetTempPath() }));
         Assert.Equal(implemented, dispatcher.HandledTools.Order());
     }

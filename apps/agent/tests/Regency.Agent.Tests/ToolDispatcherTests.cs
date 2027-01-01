@@ -19,6 +19,39 @@ public sealed class ToolDispatcherTests : IDisposable
     private readonly ActionJournal _journal;
     private readonly ToolDispatcher _dispatcher;
 
+    [Fact]
+    public async Task AdminChecksCapabilitiesBeforeForwardingAndMapsBrokerErrors()
+    {
+        var args = Args(new { action = "service_query", arguments = new { target = "RpcSs" } });
+        string[] capabilities = [];
+        var calls = 0;
+        Task<ToolOutcome> Dispatch() => ToolDispatcher.Admin(args, "admin-operation-id",
+            System.Diagnostics.Stopwatch.StartNew(), CancellationToken.None, (action, id, input, _) =>
+            {
+                if (action == "status") return Task.FromResult(Regency.Protocol.BrokerReply.Ok(new { capabilities }));
+                calls++;
+                Assert.Equal("service_query", action);
+                Assert.Equal("admin-operation-id", id);
+                Assert.Equal("RpcSs", input.GetProperty("target").GetString());
+                return Task.FromResult(Regency.Protocol.BrokerReply.Deny("E_REPLAY"));
+            });
+        Assert.Equal("E_SCOPE_DENIED", (await Dispatch()).ErrorCode);
+        Assert.Equal(0, calls);
+        capabilities = ["service_query"];
+        Assert.Equal("E_ACTION_REPLAYED", (await Dispatch()).ErrorCode);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task AdminRejectsUnknownNamesAndRequiresLocalAuthorization()
+    {
+        Task<ToolOutcome> Call(string action, string id) => _dispatcher.ExecuteAsync("windows_admin",
+            Args(new { action, arguments = new { target = "RpcSs" } }), id, CancellationToken.None);
+        Assert.Equal("E_BAD_ARGS", (await Call("status", "unknown-operation")).ErrorCode);
+        Assert.Equal("E_NOT_IMPLEMENTED", (await Call("service_query", "unprovisioned-id")).ErrorCode);
+        Assert.Equal("E_ACTION_REPLAYED", (await Call("service_query", "unprovisioned-id")).ErrorCode);
+    }
+
     public ToolDispatcherTests()
     {
         _root = Directory.CreateTempSubdirectory("regency-root-").FullName;

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Regency.Protocol;
 
 namespace Regency.Agent.Core.Tools;
 
@@ -98,6 +99,7 @@ public sealed partial class ToolDispatcher : IDisposable
         foreach (var name in AccountTools)
             _handlers[name] = (_, _, t, _) => Done(new { acknowledged = true }, t);
         var broker = new Privileged.BrokerClient(deviceId);
+        _handlers["windows_admin"] = (args, id, timer, ct) => Admin(args, id, timer, ct, broker.Request);
         _handlers["windows_admin_status"] = async (_, id, t, ct) =>
         {
             var status = await broker.Request("status", id, JsonSerializer.SerializeToElement(new { }), ct);
@@ -123,9 +125,6 @@ public sealed partial class ToolDispatcher : IDisposable
         CancellationToken cancellationToken)
     {
         var started = System.Diagnostics.Stopwatch.StartNew();
-
-        // ADR 0002 P7-01 leaves the remote privileged mapping empty.
-        if (tool == "windows_admin") return ToolOutcome.Failed("E_NOT_IMPLEMENTED", "No remote broker operation is provisioned.", 0);
 
         if (!_handlers.TryGetValue(tool, out var handler) || !ToolCatalogue.All[tool].Implemented)
             return ToolOutcome.Failed("E_UNKNOWN_TOOL", $"There is no tool named '{tool}'.", started.ElapsedMilliseconds);
@@ -171,7 +170,8 @@ public sealed partial class ToolDispatcher : IDisposable
 
             var outcome = await handler(args, actionId, started, cancellationToken).ConfigureAwait(false);
             if (reserved && outcome.Ok) _journal!.Commit(actionId, "completed");
-            else if (reserved && (tool.StartsWith("computer", StringComparison.Ordinal) || tool.StartsWith("browser_", StringComparison.Ordinal)))
+            else if (reserved && (tool == "windows_admin" && outcome.ErrorCode is "E_TIMEOUT" or "E_INTERNAL" or "E_AUTH_FAILED"
+                || tool.StartsWith("computer", StringComparison.Ordinal) || tool.StartsWith("browser_", StringComparison.Ordinal)))
                 _journal!.MarkUnknown(actionId);
             return outcome;
         }
@@ -615,6 +615,35 @@ public sealed partial class ToolDispatcher : IDisposable
         "E_CANCELLED" => "The call was cancelled before it finished, so nothing was changed.",
         _ => "The call failed.",
     };
+
+    internal static async Task<ToolOutcome> Admin(JsonElement args, string id, System.Diagnostics.Stopwatch timer,
+        CancellationToken ct, Func<string, string, JsonElement, CancellationToken, Task<BrokerReply>> request)
+    {
+        ToolOutcome Fail(string code) => ToolOutcome.Failed(code, "The privileged operation did not return a successful result.", timer.ElapsedMilliseconds);
+        var action = RequiredString(args, "action");
+        var empty = JsonSerializer.SerializeToElement(new { });
+        var input = args.TryGetProperty("arguments", out var value) ? value : empty;
+        if (!BrokerProtocol.IsAction(action) || input.ValueKind != JsonValueKind.Object)
+            return Fail("E_BAD_ARGS");
+        var reply = await request("status", id, empty, ct);
+        if (reply.Error == null)
+        {
+            if (!reply.Result.GetProperty("capabilities").EnumerateArray().Any(item => item.GetString() == action))
+                return Fail("E_SCOPE_DENIED");
+            ct.ThrowIfCancellationRequested();
+            reply = await request(action!, id, input, ct);
+        }
+        return reply.Error == null ? await Done(reply.Result, timer) : Fail(reply.Error switch
+        {
+            "E_INVALID_ARGUMENT" => "E_BAD_ARGS",
+            "E_RANGE_TOO_LARGE" => "E_RANGE_TOO_LARGE",
+            "E_REPLAY" => "E_ACTION_REPLAYED",
+            "E_PROCESS_FAILED" => "E_SPAWN_FAILED",
+            "E_SCOPE_DENIED" or "E_AUTH_FAILED" or "E_TIMEOUT" or "E_NOT_IMPLEMENTED" or "E_PATH_DENIED"
+                or "E_NOT_TEXT" or "E_NOT_FOUND" or "E_TOO_LARGE" or "E_FILE_UNREADABLE" => reply.Error,
+            _ => "E_INTERNAL"
+        });
+    }
 
     private static string? RequiredString(JsonElement args, string name) =>
         args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String

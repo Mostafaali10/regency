@@ -8,8 +8,7 @@ internal sealed class ApprovedActions
         foreach (var entry in entries ?? [])
         {
             var parts = entry.Split(':', 2);
-            if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[1]) || parts[0] is not
-                ("service_query" or "service_control" or "process_start" or "file_read_text" or "file_write_text" or "native_interactive"))
+            if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[1]) || !Protocol.BrokerProtocol.IsAction(parts[0]))
                 throw new InvalidDataException();
             _rules.Add((parts[0], parts[1]));
         }

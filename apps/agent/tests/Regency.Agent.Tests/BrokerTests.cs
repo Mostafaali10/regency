@@ -17,6 +17,8 @@ public class BrokerTests
     [InlineData("service_query")]
     [InlineData("service_control")]
     [InlineData("process_start")]
+    [InlineData("file_read_text")]
+    [InlineData("file_write_text")]
     public async Task PipeDispatchRequiresApprovalAndReservesOnce(string action)
     {
         var folder = Directory.CreateTempSubdirectory();
@@ -30,9 +32,16 @@ public class BrokerTests
             {
                 "process_start" => Path.Combine(Environment.SystemDirectory, "whoami.exe"),
                 "service_query" => "RpcSs",
+                "file_read_text" or "file_write_text" => Path.Combine(folder.FullName, "approved.txt"),
                 _ => "Missing" + id
             };
-            object args = action == "service_control" ? new { target, operation = "start" } : new { target };
+            if (action.StartsWith("file_")) File.WriteAllText(target, "original text");
+            object args = action switch
+            {
+                "service_control" => new { target, operation = "start" },
+                "file_write_text" => new { target, text = "new" },
+                _ => new { target }
+            };
             var approved = new ApprovedActions([$"{action}:{target}"]);
             async Task<BrokerReply> Send(ApprovedActions rules, object input)
             {
@@ -57,9 +66,36 @@ public class BrokerTests
             var result = await Send(approved, args);
             Assert.Equal(action == "service_control" ? "E_SERVICE_FAILED" : null, result.Error);
             if (action == "service_query") Assert.Equal("Running", result.Result.GetProperty("status").GetString());
+            if (action == "file_read_text") Assert.Equal("original text", result.Result.GetProperty("text").GetString());
+            if (action == "file_write_text") Assert.Equal("new", File.ReadAllText(target));
             if (action == "process_start") Assert.True(result.Result.GetProperty("pid").GetInt32() > 0);
             Assert.Equal(action == "service_control" ? JournalState.Failed : JournalState.Done, journal.Query(key)?.State);
             Assert.Equal("E_REPLAY", (await Send(approved, args)).Error);
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Fact]
+    public void FileWriteRefusesUnapprovedAndAliasedPathsBeforeReservation()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var journal = new ActionJournal(folder.FullName);
+            var device = Guid.NewGuid();
+            var id = Guid.NewGuid().ToString("N");
+            var path = Path.Combine(folder.FullName, "approved.txt");
+            var alias = Path.Combine(folder.FullName, "..", folder.Name, "approved.txt");
+            var approved = new ApprovedActions([$"file_write_text:{path}", $"file_write_text:{alias}"]);
+            foreach (var target in new[] { path + ".other", alias, path + ":stream" })
+            {
+                var reply = BrokerHost.Handle(approved, new(device, "file_write_text", id,
+                    JsonSerializer.SerializeToElement(new { target, text = "blocked" })), journal);
+                Assert.Equal("E_SCOPE_DENIED", reply.Error);
+                Assert.Null(journal.Query($"{device:N}/{id}"));
+            }
+            Assert.False(File.Exists(path));
+            Assert.False(File.Exists(path + ".other"));
         }
         finally { folder.Delete(true); }
     }

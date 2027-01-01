@@ -18,7 +18,9 @@ internal static class BrokerProtocol
     internal const string Service = "RegencyPrivileged";
     internal const string RegistryPath = @"SOFTWARE\Regency\Broker";
     internal static string Pipe(Guid enrollment) => $"Regency.Privileged.v1.{enrollment:N}";
-    private const int Limit = 16384;
+    internal const int Limit = 16384;
+    internal static bool IsAction(string? action) => action is "service_query" or "service_control"
+        or "process_start" or "file_read_text" or "file_write_text" or "native_interactive";
 
     private static byte[] Tag(byte[] key, string direction, byte[] transcript, byte[] body)
     {
@@ -68,7 +70,8 @@ internal static class BrokerProtocol
         var service = await Receive<byte[]>(stream, key, "challenge", client, ct);
         if (service.Length != 32) throw new CryptographicException();
         byte[] transcript = [..client, ..service];
-        await Send(stream, key, "proposal", transcript, request, ct);
+        try { await Send(stream, key, "proposal", transcript, request, ct); }
+        catch (InvalidDataException) { return BrokerReply.Deny("E_RANGE_TOO_LARGE"); }
         return await Receive<BrokerReply>(stream, key, "result", transcript, ct);
     }
 

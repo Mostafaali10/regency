@@ -79,11 +79,13 @@ internal sealed class BrokerHost : ServiceBase
     internal static BrokerReply Handle(ApprovedActions approved, BrokerRequest request, ActionJournal journal)
     {
         if (request.Action == "status") return BrokerReply.Ok(new { provisioned = true,
-            capabilities = approved.Names.Where(name => name is "service_query" or "service_control" or "process_start") });
+            capabilities = approved.Names.Where(name => name != "native_interactive") });
         if (request.Action is "service_query" or "service_control")
             return BrokerPolicy.RunService(approved, request, journal, action => action.Execute());
         if (request.Action == "process_start")
             return BrokerPolicy.RunProcess(approved, request, journal);
+        if (request.Action is "file_read_text" or "file_write_text")
+            return BrokerPolicy.RunFile(approved, request, journal);
         if (request.Arguments.ValueKind != JsonValueKind.Object ||
             !request.Arguments.TryGetProperty("target", out var target) || target.ValueKind != JsonValueKind.String ||
             !approved.Allows(request.Action, target.GetString()!))

@@ -97,6 +97,22 @@ internal sealed class BrokerPolicy(SecurityIdentifier logon, Guid enrollment, Ac
         });
     }
 
+    internal static BrokerReply RunFile(ApprovedActions approvals, BrokerRequest request, ActionJournal journal)
+    {
+        var write = request.Action == "file_write_text";
+        var args = request.Arguments;
+        if ((!write && request.Action != "file_read_text") || args.ValueKind != JsonValueKind.Object ||
+            !args.TryGetProperty("target", out var path) || path.ValueKind != JsonValueKind.String ||
+            args.EnumerateObject().Count() != (write ? 2 : 1) ||
+            write && (!args.TryGetProperty("text", out var text) || text.ValueKind != JsonValueKind.String) ||
+            !BrokerFile.ValidPath(path.GetString()!))
+            return BrokerReply.Deny("E_SCOPE_DENIED");
+
+        var target = path.GetString()!;
+        return Run(approvals, request, journal, target, request.Action, "file",
+            () => BrokerFile.Execute(target, write ? args.GetProperty("text").GetString() : null));
+    }
+
     private static BrokerReply Run(ApprovedActions approvals, BrokerRequest request, ActionJournal journal,
         string target, string operation, string kind, Func<object> execute)
     {
@@ -111,6 +127,18 @@ internal sealed class BrokerPolicy(SecurityIdentifier logon, Guid enrollment, Ac
         catch (InvalidOperationException) { return BrokerReply.Deny("E_REPLAY"); }
         object result;
         try { result = execute(); }
+        catch (Exception ex) when (kind == "file" && ex is IOException or InvalidDataException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            journal.Fail(id, "file_failed");
+            return BrokerReply.Deny(ex switch
+            {
+                UnauthorizedAccessException => "E_PATH_DENIED",
+                DecoderFallbackException => "E_NOT_TEXT",
+                FileNotFoundException => "E_NOT_FOUND",
+                InvalidDataException => "E_TOO_LARGE",
+                _ => request.Action == "file_read_text" ? "E_FILE_UNREADABLE" : "E_INTERNAL"
+            });
+        }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception
             or System.ServiceProcess.TimeoutException or UnauthorizedAccessException)
         {
