@@ -24,11 +24,10 @@ internal sealed class BrokerHost : ServiceBase
         var enrollment = Guid.Parse((string)root.GetValue("Enrollment")!);
         var device = Guid.Parse((string)root.GetValue("Device")!);
         var user = new SecurityIdentifier((string)root.GetValue("User")!);
-        var logon = new SecurityIdentifier((string)root.GetValue("Logon")!);
         var agentPath = root.GetValue("AgentPath") as string;
         using var system = root.OpenSubKey("System") ?? throw new UnauthorizedAccessException();
         var secret = ProtectedData.Unprotect((byte[])system.GetValue("ServiceKey")!, enrollment.ToByteArray(), DataProtectionScope.LocalMachine);
-        var acl = BrokerPolicy.PipeAcl(service, logon);
+        var acl = BrokerPolicy.PipeAcl(service, user);
         var journal = new ActionJournal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Regency", "BrokerJournal"));
         _listener = Listen();
@@ -44,7 +43,7 @@ internal sealed class BrokerHost : ServiceBase
                     await pipe.WaitForConnectionAsync(_stop.Token);
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                     deadline.CancelAfter(TimeSpan.FromSeconds(10));
-                    try { await Serve(pipe, secret, device, enrollment, user, logon, agentPath, journal, deadline.Token); }
+                    try { await Serve(pipe, secret, device, enrollment, user, agentPath, journal, deadline.Token); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException
                         or InvalidDataException or JsonException or OperationCanceledException) { pipe.Close(); }
                 }
@@ -55,7 +54,7 @@ internal sealed class BrokerHost : ServiceBase
     }
 
     internal static Task Serve(NamedPipeServerStream pipe, byte[] secret, Guid device, Guid enrollment,
-        SecurityIdentifier user, SecurityIdentifier logon, string? agentPath, ActionJournal journal,
+        SecurityIdentifier user, string? agentPath, ActionJournal journal,
         CancellationToken ct, Func<int, string?>? imageOf = null)
     {
         bool Verify()
@@ -64,8 +63,10 @@ internal sealed class BrokerHost : ServiceBase
             pipe.RunAsClient(() =>
             {
                 using var peer = WindowsIdentity.GetCurrent(true);
-                ok = peer?.User == user && !new WindowsPrincipal(peer!).IsInRole(WindowsBuiltInRole.Administrator)
-                    && Enrollment.Logon(peer!) == logon;
+                // The logon SID is deliberately not part of this: it changes on every logon, which
+                // would take the broker down on the first reboot. The user SID is stable, and the
+                // image check below is what actually names the caller.
+                ok = peer?.User == user && !new WindowsPrincipal(peer!).IsInRole(WindowsBuiltInRole.Administrator);
             });
             if (!ok) return false;
             // The pipe is writable by this whole logon session, so the session is not an identity.

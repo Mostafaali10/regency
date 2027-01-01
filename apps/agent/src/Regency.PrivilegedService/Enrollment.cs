@@ -59,7 +59,12 @@ internal static class Enrollment
             root.SetValue("User", sid.Value);
             root.SetValue("Logon", logon.Value);
             root.SetValue("AgentPath", Path.GetFullPath(agentPath));
-            root.SetValue("ApprovedActions", Array.Empty<string>(), RegistryValueKind.MultiString);
+            // Re-running enrollment for the same device keeps the approvals a person already
+            // granted. A different device starts with none.
+            string[] keep = root.GetValue("Device") as string == device.ToString()
+                ? root.GetValue("ApprovedActions") as string[] ?? []
+                : [];
+            root.SetValue("ApprovedActions", keep, RegistryValueKind.MultiString);
             root.SetValue("ClientKey", ProtectedData.Protect(secret, enrollment.ToByteArray(), DataProtectionScope.CurrentUser));
             using var restricted = root.CreateSubKey("System");
             restricted.SetValue("ServiceKey", ProtectedData.Protect(secret, enrollment.ToByteArray(), DataProtectionScope.LocalMachine));
