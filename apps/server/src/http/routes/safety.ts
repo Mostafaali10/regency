@@ -122,7 +122,6 @@ export const safetyRoutes: FastifyPluginAsync<{
           outcome: toolCalls.outcome,
           errorCode: toolCalls.errorCode,
           durationMs: toolCalls.durationMs,
-          decision: toolCalls.decision,
           createdAt: toolCalls.createdAt,
         })
         .from(toolCalls)
@@ -205,7 +204,6 @@ export const safetyRoutes: FastifyPluginAsync<{
         outcome: toolCalls.outcome,
         errorCode: toolCalls.errorCode,
         durationMs: toolCalls.durationMs,
-        decision: toolCalls.decision,
         createdAt: toolCalls.createdAt,
       })
       .from(toolCalls)
@@ -236,7 +234,6 @@ export const safetyRoutes: FastifyPluginAsync<{
         outcome: call.outcome,
         errorCode: call.errorCode,
         durationMs: call.durationMs,
-        decision: call.decision,
       })),
       ...events.filter((event) => !event.action.startsWith('tool.')).map((event) => ({
         kind: 'event' as const,

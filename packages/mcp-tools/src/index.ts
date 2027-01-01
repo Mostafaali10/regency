@@ -1,5 +1,6 @@
 import type { ToolDefinition, ToolScope } from './definition.js';
 export * from './definition.js';
+export * from './validate.js';
 import { deviceTools } from './tools/device.js';
 export * from './tools/device.js';
 import { filesTools } from './tools/files.js';
@@ -42,12 +43,6 @@ export function isToolName(name: string): name is ToolName {
 /** The definition for a tool, or undefined when the name is not in the catalogue. */
 export function getTool(name: string): ToolDefinition | undefined {
   return isToolName(name) ? TOOLS[name] : undefined;
-}
-
-/** Unknown tools fail closed. */
-export function requiresApproval(name: string): boolean {
-  const tool = getTool(name);
-  return tool ? tool.requiresApproval : true;
 }
 
 /** The scope a token must carry to call this tool, or undefined when the tool is unknown. */

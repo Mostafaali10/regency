@@ -25,7 +25,7 @@ prunes receipts older than 24 hours. Keep action IDs unique even after expiry.
 - `src/http` - REST: auth, devices, pairing, usage, admin
 - `src/ws` - agent channel: handshake, challenge, request/response, heartbeat
 - `src/mcp` - MCP server, `tools/`, `oauth/` (discovery, authorize, token, register)
-- `src/policy` - scopes, approval rules, path roots
+- `src/policy` - scopes, the device grant, path roots
 - `src/db` - Drizzle schema and migrations
 
 ## REST surface (v1)
@@ -75,16 +75,22 @@ The server never picks another machine automatically.
 ## Agent channel rules
 - The agent dials out. No inbound port is ever opened on a user machine.
 - Server sends a nonce challenge; the agent signs it with its Ed25519 key.
-- Every request carries `id`, `nonce`, `tool`, `args`, `action_id`. It never carries an approval - the server has none to give.
+- Every request carries `id`, `nonce`, `tool`, `args`, `action_id`. There is no approval field: nothing on the device asks a person before a tool runs (D29).
 - A dropped socket fails closed; results are never replayed.
 
-## Where approval lives
+## Where the record lives
 
-The server checks client consent and the device grant before dispatch. Writes and
-commands run without a local window. The tool_calls row records the client,
-device and time. A delete also needs a local click on the PC and produces an
-approval record. The relay checks the matching device decision for every tool
-that declares requiresApproval. See D25 for the limits of this protection.
+The server checks client consent and the device grant before dispatch, and the
+account's stop switch refuses the whole call before a device is chosen. That is
+the whole of the authorisation: no tool asks anyone on the machine for a
+decision (D29).
+
+What is left is the record. `tool_calls` opens a row before the request leaves
+and closes it with the outcome, the error code and the duration, and
+`audit_events` keeps one `tool.call` per call plus one `tool.refused` for a call
+the credential may not make. Arguments are stored as a shape and a digest, never
+as values. On the machine the journal refuses a repeated action id, so a lost
+reply can be retried safely.
 
 ## Policy
 - Scopes: `read`, `write`, `execute`, `privileged`. Nothing executes without the scope that permits it.

@@ -32,18 +32,14 @@ public sealed class ToolDispatcherTests : IDisposable
     private static Task<ToolOutcome> Move(ToolDispatcher dispatcher, string path, string destination,
         string action = "move-action", bool parents = false) =>
         dispatcher.ExecuteAsync("fs_move", Args(new { path, destination, create_parents = parents }), action,
-            new ApprovalToken("approval", "request", action, DateTimeOffset.UtcNow.AddMinutes(1)), CancellationToken.None);
+            CancellationToken.None);
 
     [Fact]
-    public async Task MoveNeedsApprovalAndParentsAreOptInAndJournaled()
+    public async Task MoveRunsWithoutAPromptAndParentsAreOptInAndJournaled()
     {
         var path = Path.Combine(_root, "a.txt");
         var destination = Path.Combine(_root, "new", "b.txt");
         File.WriteAllText(path, "original");
-        var args = Args(new { path, destination });
-        Assert.Equal($"Move {path} to {destination}", Core.Channel.ApprovalSummary.Headline("fs_move", args));
-        Assert.Equal("E_APPROVAL_REQUIRED", (await _dispatcher.ExecuteAsync(
-            "fs_move", args, "no-click", null, CancellationToken.None)).ErrorCode);
         Assert.Equal("E_NOT_FOUND", (await Move(_dispatcher, path, destination, "no-parent")).ErrorCode);
         Assert.False(Directory.Exists(Path.GetDirectoryName(destination)));
         Assert.True((await Move(_dispatcher, path, destination, parents: true)).Ok);
@@ -127,15 +123,15 @@ public sealed class ToolDispatcherTests : IDisposable
         // No offset: the whole file is wanted and it does not fit, so it is refused rather than
         // silently truncated.
         var whole = await _dispatcher.ExecuteAsync(
-            "fs_read", Args(new { path, encoding = "base64" }), "action-big-1", null, CancellationToken.None);
+            "fs_read", Args(new { path, encoding = "base64" }), "action-big-1", CancellationToken.None);
 
         Assert.False(whole.Ok);
         Assert.Equal("E_RANGE_TOO_LARGE", whole.ErrorCode);
 
         var first = await _dispatcher.ExecuteAsync(
-            "fs_read", Args(new { path, encoding = "base64", offset = 0 }), "action-big-2", null, CancellationToken.None);
+            "fs_read", Args(new { path, encoding = "base64", offset = 0 }), "action-big-2", CancellationToken.None);
         var second = await _dispatcher.ExecuteAsync(
-            "fs_read", Args(new { path, encoding = "base64", offset = FsTools.MaxReadBytes }), "action-big-3", null, CancellationToken.None);
+            "fs_read", Args(new { path, encoding = "base64", offset = FsTools.MaxReadBytes }), "action-big-3", CancellationToken.None);
 
         Assert.True(first.Ok);
         Assert.True(second.Ok);
@@ -161,7 +157,7 @@ public sealed class ToolDispatcherTests : IDisposable
         var path = WriteFile("short.txt", "short");
 
         var outcome = await _dispatcher.ExecuteAsync(
-            "fs_read", Args(new { path, offset = 100 }), "action-range-past", null, CancellationToken.None);
+            "fs_read", Args(new { path, offset = 100 }), "action-range-past", CancellationToken.None);
 
         Assert.False(outcome.Ok);
         Assert.Equal("E_RANGE_TOO_LARGE", outcome.ErrorCode);
@@ -182,7 +178,7 @@ public sealed class ToolDispatcherTests : IDisposable
             .ToLowerInvariant();
 
         var whole = await _dispatcher.ExecuteAsync(
-            "fs_read", Args(new { path, encoding = "base64", offset = 0 }), "action-digest-1", null, CancellationToken.None);
+            "fs_read", Args(new { path, encoding = "base64", offset = 0 }), "action-digest-1", CancellationToken.None);
         Assert.True(whole.Ok);
         var firstJson = JsonDocument.Parse(JsonSerializer.Serialize(whole.Result)).RootElement;
 
@@ -192,7 +188,7 @@ public sealed class ToolDispatcherTests : IDisposable
         // A second range is answered from the remembered digest. If that memory were wrong, this is
         // the call that would show it.
         var second = await _dispatcher.ExecuteAsync(
-            "fs_read", Args(new { path, encoding = "base64", offset = 8 }), "action-digest-2", null, CancellationToken.None);
+            "fs_read", Args(new { path, encoding = "base64", offset = 8 }), "action-digest-2", CancellationToken.None);
         Assert.True(second.Ok);
         Assert.Equal(
             expected,
@@ -208,7 +204,7 @@ public sealed class ToolDispatcherTests : IDisposable
         Assert.NotEqual(expected, changed);
 
         var third = await _dispatcher.ExecuteAsync(
-            "fs_read", Args(new { path, encoding = "base64", offset = 0 }), "action-digest-3", null, CancellationToken.None);
+            "fs_read", Args(new { path, encoding = "base64", offset = 0 }), "action-digest-3", CancellationToken.None);
         Assert.True(third.Ok);
         Assert.Equal(
             changed,
@@ -230,7 +226,7 @@ public sealed class ToolDispatcherTests : IDisposable
     {
         var path = WriteFile("notes.txt", "hello from the device");
 
-        var outcome = await _dispatcher.ExecuteAsync("fs_read", Args(new { path }), "action-1", null, CancellationToken.None);
+        var outcome = await _dispatcher.ExecuteAsync("fs_read", Args(new { path }), "action-1", CancellationToken.None);
 
         Assert.True(outcome.Ok);
         var json = JsonSerializer.Serialize(outcome.Result);
@@ -243,7 +239,7 @@ public sealed class ToolDispatcherTests : IDisposable
         var path = Path.Combine(_outside, "secret.txt");
         File.WriteAllText(path, "not yours");
 
-        var outcome = await _dispatcher.ExecuteAsync("fs_read", Args(new { path }), "action-2", null, CancellationToken.None);
+        var outcome = await _dispatcher.ExecuteAsync("fs_read", Args(new { path }), "action-2", CancellationToken.None);
 
         Assert.False(outcome.Ok);
         Assert.Equal("E_PATH_DENIED", outcome.ErrorCode);
@@ -260,7 +256,7 @@ public sealed class ToolDispatcherTests : IDisposable
             "fs_read",
             Args(new { path, encoding = "base64" }),
             "action-3",
-            null, CancellationToken.None);
+            CancellationToken.None);
 
         Assert.True(outcome.Ok);
 
@@ -274,7 +270,7 @@ public sealed class ToolDispatcherTests : IDisposable
         var path = Path.Combine(_root, "image.bin");
         File.WriteAllBytes(path, new byte[] { 0xFF, 0xFE, 0x00 });
 
-        var outcome = await _dispatcher.ExecuteAsync("fs_read", Args(new { path }), "action-4", null, CancellationToken.None);
+        var outcome = await _dispatcher.ExecuteAsync("fs_read", Args(new { path }), "action-4", CancellationToken.None);
 
         Assert.False(outcome.Ok);
         Assert.Equal("E_NOT_TEXT", outcome.ErrorCode);
@@ -291,7 +287,7 @@ public sealed class ToolDispatcherTests : IDisposable
             "fs_read",
             Args(new { path, max_bytes = 50_000_000 }),
             "action-5",
-            null, CancellationToken.None);
+            CancellationToken.None);
 
         Assert.False(outcome.Ok);
         Assert.Equal("E_RANGE_TOO_LARGE", outcome.ErrorCode);
@@ -302,7 +298,7 @@ public sealed class ToolDispatcherTests : IDisposable
     {
         WriteFile("one.txt", "1");
 
-        var outcome = await _dispatcher.ExecuteAsync("fs_list", Args(new { path = _root }), "action-6", null, CancellationToken.None);
+        var outcome = await _dispatcher.ExecuteAsync("fs_list", Args(new { path = _root }), "action-6", CancellationToken.None);
 
         Assert.True(outcome.Ok);
         Assert.Contains("one.txt", JsonSerializer.Serialize(outcome.Result));
@@ -311,22 +307,24 @@ public sealed class ToolDispatcherTests : IDisposable
     [Fact]
     public async Task RefusesAListingOutsideTheRoots()
     {
-        var outcome = await _dispatcher.ExecuteAsync("fs_list", Args(new { path = _outside }), "action-7", null, CancellationToken.None);
+        var outcome = await _dispatcher.ExecuteAsync("fs_list", Args(new { path = _outside }), "action-7", CancellationToken.None);
 
         Assert.False(outcome.Ok);
         Assert.Equal("E_PATH_DENIED", outcome.ErrorCode);
     }
 
     [Fact]
-    public async Task RefusesDeleteUntilTheApprovalWindowExists()
+    public async Task DeletesTheFileAndJournalsTheCall()
     {
         var path = Path.Combine(_root, "keep.txt");
         File.WriteAllText(path, "keep");
-        var outcome = await _dispatcher.ExecuteAsync("fs_delete", Args(new { path }), "action-8", null, CancellationToken.None);
-        Assert.False(outcome.Ok);
-        Assert.Equal("E_APPROVAL_REQUIRED", outcome.ErrorCode);
-        Assert.Equal("keep", File.ReadAllText(path));
-        Assert.Equal(JournalState.Failed, _journal.Query("action-8")!.State);
+        var dispatcher = new ToolDispatcher(_fs, _journal, Path.Combine(_root, "quarantine"));
+
+        var outcome = await dispatcher.ExecuteAsync("fs_delete", Args(new { path }), "action-8", CancellationToken.None);
+
+        Assert.True(outcome.Ok, outcome.ErrorMessage);
+        Assert.False(File.Exists(path));
+        Assert.Equal(JournalState.Done, _journal.Query("action-8")!.State);
     }
 
     [Fact]
@@ -338,7 +336,7 @@ public sealed class ToolDispatcherTests : IDisposable
             "fs_write",
             Args(new { path, content = "x" }),
             "action-9",
-            null, CancellationToken.None);
+            CancellationToken.None);
         Assert.True(first.Ok);
         var entry = _journal.Query("action-9");
         Assert.NotNull(entry);
@@ -349,7 +347,7 @@ public sealed class ToolDispatcherTests : IDisposable
             "fs_write",
             Args(new { path, content = "different content" }),
             "action-9",
-            null, CancellationToken.None);
+            CancellationToken.None);
 
         Assert.False(second.Ok);
         Assert.Equal("E_ACTION_REPLAYED", second.ErrorCode);
@@ -360,7 +358,7 @@ public sealed class ToolDispatcherTests : IDisposable
     {
         var path = WriteFile("read-me.txt", "text");
 
-        await _dispatcher.ExecuteAsync("fs_read", Args(new { path }), "action-10", null, CancellationToken.None);
+        await _dispatcher.ExecuteAsync("fs_read", Args(new { path }), "action-10", CancellationToken.None);
 
         Assert.Null(_journal.Query("action-10"));
     }
@@ -368,7 +366,7 @@ public sealed class ToolDispatcherTests : IDisposable
     [Fact]
     public async Task RefusesAnUnknownTool()
     {
-        var outcome = await _dispatcher.ExecuteAsync("format_disk", Args(new { }), "action-11", null, CancellationToken.None);
+        var outcome = await _dispatcher.ExecuteAsync("format_disk", Args(new { }), "action-11", CancellationToken.None);
 
         Assert.False(outcome.Ok);
         Assert.Equal("E_UNKNOWN_TOOL", outcome.ErrorCode);
@@ -382,88 +380,21 @@ public sealed class ToolDispatcherTests : IDisposable
         var directory = Path.Combine(_root, "a-directory");
         Directory.CreateDirectory(directory);
 
-        var outcome = await _dispatcher.ExecuteAsync("fs_read", Args(new { path = directory }), "action-12", null, CancellationToken.None);
+        var outcome = await _dispatcher.ExecuteAsync("fs_read", Args(new { path = directory }), "action-12", CancellationToken.None);
 
         Assert.False(outcome.Ok);
         Assert.DoesNotContain(_root, outcome.ErrorMessage ?? string.Empty);
     }
 
-    private static ApprovalToken Approval(
-        string actionId,
-        string requestId = "req-1",
-        TimeSpan? window = null) =>
-        new(Guid.NewGuid().ToString(), requestId, actionId, DateTimeOffset.UtcNow.Add(window ?? TimeSpan.FromMinutes(1)));
-
     [Fact]
-    public async Task WritesWithoutAnApproval()
+    public async Task WritesANewFileWithTheDefaultMode()
     {
         var path = Path.Combine(_root, "written-without-approval.txt");
 
         var outcome = await _dispatcher.ExecuteAsync(
-            "fs_write", Args(new { path, content = "no" }), "action-20", null, CancellationToken.None);
+            "fs_write", Args(new { path, content = "no" }), "action-20", CancellationToken.None);
         Assert.True(outcome.Ok);
         Assert.Equal("no", File.ReadAllText(path));
-    }
-
-    [Fact]
-    public async Task ADeleteNeedsAFreshApprovalForThisAction()
-    {
-        var path = Path.Combine(_root, "keep.txt");
-        File.WriteAllText(path, "keep");
-        var expired = await _dispatcher.ExecuteAsync("fs_delete", Args(new { path }), "expired",
-            Approval("expired", window: TimeSpan.FromMinutes(-1)), CancellationToken.None);
-        Assert.Equal("E_APPROVAL_EXPIRED", expired.ErrorCode);
-        var mismatch = await _dispatcher.ExecuteAsync("fs_delete", Args(new { path }), "new",
-            Approval("old"), CancellationToken.None);
-        Assert.Equal("E_APPROVAL_MISMATCH", mismatch.ErrorCode);
-        Assert.Equal("keep", File.ReadAllText(path));
-    }
-
-    [Fact]
-    public async Task RefusesAWriteWithAnExpiredApproval()
-    {
-        var path = Path.Combine(_root, "written-after-expiry.txt");
-        var expired = Approval("action-21", window: TimeSpan.FromMinutes(-1));
-
-        var outcome = await _dispatcher.ExecuteAsync(
-            "fs_write", Args(new { path, content = "late" }), "action-21", expired, CancellationToken.None);
-
-        Assert.False(outcome.Ok);
-        Assert.Equal("E_APPROVAL_EXPIRED", outcome.ErrorCode);
-        Assert.False(File.Exists(path));
-    }
-
-    [Fact]
-    public async Task RefusesAWriteWhoseApprovalWasGivenForAnotherAction()
-    {
-        // The plan's P4 criteria name this refusal, and it is the one an attacker would reach for:
-        // a real approval, fresh and unexpired, obtained for a different call. The token names the
-        // action it was minted for, so it is not consent for this one however fresh it is.
-        var path = Path.Combine(_root, "written-with-another-actions-approval.txt");
-        var forAnotherAction = Approval("action-23-other");
-
-        var outcome = await _dispatcher.ExecuteAsync(
-            "fs_write", Args(new { path, content = "no" }), "action-23", forAnotherAction, CancellationToken.None);
-
-        Assert.False(outcome.Ok);
-        Assert.Equal("E_APPROVAL_MISMATCH", outcome.ErrorCode);
-        Assert.False(File.Exists(path));
-    }
-
-    [Fact]
-    public async Task WritesAFileWithAnApproval()
-    {
-        var path = Path.Combine(_root, "approved.txt");
-
-        var outcome = await _dispatcher.ExecuteAsync(
-            "fs_write",
-            Args(new { path, content = "written on the device" }),
-            "action-22",
-            Approval("action-22"),
-            CancellationToken.None);
-
-        Assert.True(outcome.Ok, outcome.ErrorMessage);
-        Assert.Equal("written on the device", File.ReadAllText(path));
     }
 
     [Fact]
@@ -474,7 +405,7 @@ public sealed class ToolDispatcherTests : IDisposable
         var dispatcher = new ToolDispatcher(_fs, _journal, quarantine);
 
         var outcome = await dispatcher.ExecuteAsync(
-            "fs_delete", Args(new { path }), "action-23", Approval("action-23"), CancellationToken.None);
+            "fs_delete", Args(new { path }), "action-23", CancellationToken.None);
 
         Assert.True(outcome.Ok, outcome.ErrorMessage);
         Assert.False(File.Exists(path));
@@ -485,20 +416,7 @@ public sealed class ToolDispatcherTests : IDisposable
     }
 
     [Fact]
-    public async Task RefusesADeleteWithoutAnApproval()
-    {
-        var path = WriteFile("stays.txt", "still here");
-
-        var outcome = await _dispatcher.ExecuteAsync(
-            "fs_delete", Args(new { path }), "action-24", null, CancellationToken.None);
-
-        Assert.False(outcome.Ok);
-        Assert.Equal("E_APPROVAL_REQUIRED", outcome.ErrorCode);
-        Assert.True(File.Exists(path));
-    }
-
-    [Fact]
-    public async Task RunsAProgramWithAnApproval()
+    public async Task RunsAProgramWithoutAPromptAndReportsItsOutput()
     {
         // No shell: the program and its arguments are separate values, so nothing in an argument
         // can become a second command.
@@ -509,7 +427,6 @@ public sealed class ToolDispatcherTests : IDisposable
             "run_command",
             Args(new { program, args = new[] { "/c", "echo", "hello-from-device" }, cwd = _root, timeout_s = 15 }),
             "action-25",
-            Approval("action-25"),
             CancellationToken.None);
 
         Assert.True(outcome.Ok, outcome.ErrorMessage);
@@ -517,21 +434,7 @@ public sealed class ToolDispatcherTests : IDisposable
         var json = JsonSerializer.Serialize(outcome.Result);
         Assert.Contains("hello-from-device", json);
         Assert.Contains("\"exit_code\":0", json);
-    }
-
-    [Fact]
-    public async Task RunsWithoutAnApproval()
-    {
-        var program = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
-
-        var outcome = await _dispatcher.ExecuteAsync(
-            "run_command",
-            Args(new { program, args = new[] { "/c", "echo", "consented" }, cwd = _root }),
-            "action-26",
-            null,
-            CancellationToken.None);
-        Assert.True(outcome.Ok, outcome.ErrorCode);
+        Assert.Equal(JournalState.Done, _journal.Query("action-25")!.State);
     }
 
     [Fact]
@@ -544,7 +447,6 @@ public sealed class ToolDispatcherTests : IDisposable
             "run_command",
             Args(new { program, args = new[] { "/c", "echo", "nope" }, cwd = _outside }),
             "action-27",
-            Approval("action-27"),
             CancellationToken.None);
 
         Assert.False(outcome.Ok);
@@ -558,7 +460,7 @@ public sealed class ToolDispatcherTests : IDisposable
         WriteFile("notes.md", "words");
 
         var outcome = await _dispatcher.ExecuteAsync(
-            "search_files", Args(new { root = _root, pattern = "budget" }), "action-30", null, CancellationToken.None);
+            "search_files", Args(new { root = _root, pattern = "budget" }), "action-30", CancellationToken.None);
 
         Assert.True(outcome.Ok, outcome.ErrorMessage);
 
@@ -576,7 +478,6 @@ public sealed class ToolDispatcherTests : IDisposable
             "search_files",
             Args(new { root = _root, pattern = "needle", mode = "content" }),
             "action-31",
-            null,
             CancellationToken.None);
 
         Assert.True(outcome.Ok, outcome.ErrorMessage);
@@ -593,7 +494,6 @@ public sealed class ToolDispatcherTests : IDisposable
             "search_files",
             Args(new { root = _root, pattern = "(", mode = "content" }),
             "action-32",
-            null,
             CancellationToken.None);
 
         Assert.False(outcome.Ok);
@@ -604,7 +504,7 @@ public sealed class ToolDispatcherTests : IDisposable
     public async Task RefusesASearchOutsideTheRoots()
     {
         var outcome = await _dispatcher.ExecuteAsync(
-            "search_files", Args(new { root = _outside, pattern = "anything" }), "action-33", null, CancellationToken.None);
+            "search_files", Args(new { root = _outside, pattern = "anything" }), "action-33", CancellationToken.None);
 
         Assert.False(outcome.Ok);
         Assert.Equal("E_PATH_DENIED", outcome.ErrorCode);
@@ -618,10 +518,10 @@ public sealed class ToolDispatcherTests : IDisposable
         File.WriteAllText(Path.Combine(nested, "deep.txt"), "deep");
 
         var shallow = await _dispatcher.ExecuteAsync(
-            "fs_list", Args(new { path = _root, depth = 1 }), "action-34", null, CancellationToken.None);
+            "fs_list", Args(new { path = _root, depth = 1 }), "action-34", CancellationToken.None);
 
         var deep = await _dispatcher.ExecuteAsync(
-            "fs_list", Args(new { path = _root, depth = 3 }), "action-35", null, CancellationToken.None);
+            "fs_list", Args(new { path = _root, depth = 3 }), "action-35", CancellationToken.None);
 
         Assert.True(shallow.Ok, shallow.ErrorMessage);
         Assert.True(deep.Ok, deep.ErrorMessage);
@@ -635,7 +535,7 @@ public sealed class ToolDispatcherTests : IDisposable
     {
         var dispatcher = new ToolDispatcher(_fs, _journal, agentVersion: "9.9.9-test");
 
-        var outcome = await dispatcher.ExecuteAsync("get_system_info", Args(new { }), "action-36", null, CancellationToken.None);
+        var outcome = await dispatcher.ExecuteAsync("get_system_info", Args(new { }), "action-36", CancellationToken.None);
 
         Assert.True(outcome.Ok, outcome.ErrorMessage);
 
@@ -651,17 +551,11 @@ public sealed class ToolDispatcherTests : IDisposable
     {
         const string actionId = "action-done";
         var path = Path.Combine(_root, "done.txt");
-        var approval = new ApprovalToken(
-            "approval-1",
-            "request-1",
-            actionId,
-            DateTimeOffset.UtcNow.AddMinutes(1));
 
         var outcome = await _dispatcher.ExecuteAsync(
             "fs_write",
             Args(new { path, content = "hello" }),
             actionId,
-            approval,
             CancellationToken.None);
 
         Assert.True(outcome.Ok, outcome.ErrorCode);
@@ -688,7 +582,6 @@ public sealed class ToolDispatcherTests : IDisposable
             "fs_write",
             Args(new { path, content = "the replacement", mode = "overwrite" }),
             "action-40",
-            Approval("action-40"),
             cancelled.Token);
 
         Assert.False(outcome.Ok);
@@ -705,7 +598,7 @@ public sealed class ToolDispatcherTests : IDisposable
         await cancelled.CancelAsync();
 
         var outcome = await _dispatcher.ExecuteAsync(
-            "fs_delete", Args(new { path }), "action-41", Approval("action-41"), cancelled.Token);
+            "fs_delete", Args(new { path }), "action-41", cancelled.Token);
 
         Assert.False(outcome.Ok);
         Assert.Equal("E_CANCELLED", outcome.ErrorCode);
@@ -715,8 +608,8 @@ public sealed class ToolDispatcherTests : IDisposable
     [Fact]
     public async Task ACancelledRunNeverStartsTheProgram()
     {
-        // An approval that arrives after the caller gave up is not permission to run: the check
-        // has to happen before Start(), because afterwards the machine has already changed.
+        // A caller that gave up before the run started is told so: the check has to happen before
+        // Start(), because afterwards the machine has already changed.
         var marker = Path.Combine(_root, "ran.txt");
         var program = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
@@ -728,7 +621,6 @@ public sealed class ToolDispatcherTests : IDisposable
             "run_command",
             Args(new { program, args = new[] { "/c", "echo", "ran", ">", marker }, cwd = _root }),
             "action-42",
-            Approval("action-42"),
             cancelled.Token);
 
         Assert.False(outcome.Ok);
@@ -751,7 +643,6 @@ public sealed class ToolDispatcherTests : IDisposable
             "fs_write",
             Args(new { path, content = "\nthe line that never lands", mode = "append" }),
             "action-43",
-            Approval("action-43"),
             cancelled.Token);
 
         Assert.False(outcome.Ok);

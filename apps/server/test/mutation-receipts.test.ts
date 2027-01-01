@@ -245,7 +245,6 @@ describe('R16 one action id, one effect', () => {
       tool: 'fs_write',
       argsHash: Buffer.from('legacy'),
       outcome: 'unknown',
-      decision: 'requested',
       idempotencyKey: first.actionId,
     });
 

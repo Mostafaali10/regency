@@ -173,7 +173,7 @@ function connectDevice(
           socket.send(
             JSON.stringify({
               v: PROTOCOL_VERSION,
-              // The same id the server sent: that is the correlation, and what an approval binds to.
+              // The same id the server sent: that is the correlation.
               id: message.id,
               type: 'response',
               ts: new Date().toISOString(),
@@ -199,7 +199,8 @@ describe('P3 dispatch: server to device and back', () => {
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const endpoint = createJsonRpcHandler({ config, database: database.db, getChannel: () => channel });
     const action = randomUUID();
-    const args = { path: 'a.txt', destination: 'b.txt' };
+    // fs_move's restored schema requires the device; the server forwards what it validated.
+    const args = { device: 'test-device', path: 'a.txt', destination: 'b.txt' };
     const call = () => endpoint(new Request('http://localhost/mcp', {
       method: 'POST',
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
@@ -207,10 +208,9 @@ describe('P3 dispatch: server to device and back', () => {
     }), { accountId, deviceId, scopes: ['write'] });
     const received: unknown[] = [];
     try {
-      const approval = randomUUID();
       const socket = await connectDevice((server.address() as AddressInfo).port, (tool, parsed) => {
         received.push({ tool, parsed });
-        return { payload: { ok: true, result: { moved: true }, approval_id: approval, elapsed_ms: 1 }, delayMs: 20 };
+        return { payload: { ok: true, result: { moved: true }, elapsed_ms: 1 }, delayMs: 20 };
       });
       expect(await (await call()).json()).toMatchObject({ error: { code: -32602, message: expect.stringContaining('fs_move') } });
       const send = (type: string, payload: object) => socket.send(JSON.stringify({
@@ -222,12 +222,9 @@ describe('P3 dispatch: server to device and back', () => {
         method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
       }), { accountId, deviceId, scopes: ['write'] });
       expect(await list.json()).toMatchObject({ result: { tools: [{ name: 'fs_move' }] } });
-      socket.once('message', raw => send('approval_result', {
-        request_id: JSON.parse(raw.toString()).id, action_id: action, decision: 'approved', approval_id: approval,
-      }));
       expect(await (await call()).text()).toContain('moved');
       expect(await (await call()).text()).toContain(action);
-      expect(received).toEqual([{ tool: 'fs_move', parsed: { ...args, create_parents: false } }]);
+      expect(received).toEqual([{ tool: 'fs_move', parsed: args }]);
       const calls = await database.db.select().from(toolCalls).where(eq(toolCalls.deviceId, deviceId));
       expect(calls).toMatchObject([{ tool: 'fs_move', outcome: 'ok' }]);
     } finally {
@@ -324,14 +321,14 @@ describe('P3 dispatch: server to device and back', () => {
     }
   });
 
-  it('refuses a delete when the device reported no approval', async () => {
+  it('relays a delete result with no approval conversation', async () => {
     const server = createServer();
     const channel = attachAgentChannel(server, { log: app.log, database: database.db });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const port = (server.address() as AddressInfo).port;
 
     try {
-      // The device answers as though the call ran, without ever reporting an approval.
+      // The device answers as it does now: one response, nothing before it.
       await connectDevice(port, () => ({
         payload: { ok: true, result: { deleted: true }, elapsed_ms: 1 },
       }));
@@ -344,7 +341,7 @@ describe('P3 dispatch: server to device and back', () => {
           actionId: randomUUID(),
           scopes: ['write'],
         }),
-      ).rejects.toMatchObject({ code: 'E_APPROVAL_REQUIRED' });
+      ).resolves.toMatchObject({ ok: true });
     } finally {
       channel.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));

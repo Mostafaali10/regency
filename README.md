@@ -34,6 +34,6 @@ Decisions already made: `docs/decisions.md`. What actually runs today: `docs/sta
 - `docs` - decisions, ADRs, the plan
 
 ## The three guarantees that define the product
-1. Every write, delete, execute or privileged action needs an approval produced **on the device** - the attacker who steals a session cannot produce it.
+1. Every call is checked before it is dispatched - the token's scopes, the client's consent for that device and the device grant - and the device enforces its own roots. Every mutation is journaled there, a repeated action id is refused, and the dashboard can stop a device or the whole account.
 2. Nothing is stored on the server beyond metadata.
 3. Path roots, scopes and the private key are enforced **on the device**, not only on the server.

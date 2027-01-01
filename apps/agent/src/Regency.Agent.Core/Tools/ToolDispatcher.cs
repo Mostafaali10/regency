@@ -17,11 +17,13 @@ public sealed record ToolOutcome(bool Ok, object? Result, string? ErrorCode, str
 /// does not implement rather than guessing, and it re-checks the caps itself, because the server
 /// is not the only thing that can send a request down a socket.
 ///
-/// All mutations are journaled. The catalogue determines which calls need a local approval token.
+/// All mutations are journaled. Nothing asks a person before a tool runs (D29): the scope on the
+/// credential and the device grant decided the call before it arrived, and the journal is what
+/// stops the same action id running twice.
 /// </summary>
 public sealed class ToolDispatcher
 {
-    private delegate Task<ToolOutcome> ToolHandler(JsonElement args, string actionId, ApprovalToken? approval,
+    private delegate Task<ToolOutcome> ToolHandler(JsonElement args, string actionId,
         System.Diagnostics.Stopwatch started, CancellationToken token);
     private readonly Dictionary<string, ToolHandler> _handlers;
     internal IEnumerable<string> HandledTools => _handlers.Keys;
@@ -48,13 +50,13 @@ public sealed class ToolDispatcher
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Regency", "quarantine");
         _handlers = new(StringComparer.Ordinal)
         {
-            ["fs_read"] = (a, _, _, timer, ct) => ReadAsync(a, timer, ct),
-            ["fs_list"] = (a, _, _, timer, _) => Task.FromResult(List(a, timer)),
-            ["search_files"] = (a, _, _, timer, ct) => Task.FromResult(Search(a, timer, ct)),
-            ["get_system_info"] = (_, _, _, timer, _) => Task.FromResult(SystemInfo(timer)),
-            ["fs_write"] = (a, _, approval, timer, ct) => WriteAsync(a, approval, timer, ct),
-            ["fs_delete"] = (a, _, _, timer, ct) => Task.FromResult(Delete(a, timer, ct)),
-            ["fs_move"] = (a, _, _, timer, ct) => Task.FromResult(Move(a, timer, ct)),
+            ["fs_read"] = (a, _, timer, ct) => ReadAsync(a, timer, ct),
+            ["fs_list"] = (a, _, timer, _) => Task.FromResult(List(a, timer)),
+            ["search_files"] = (a, _, timer, ct) => Task.FromResult(Search(a, timer, ct)),
+            ["get_system_info"] = (_, _, timer, _) => Task.FromResult(SystemInfo(timer)),
+            ["fs_write"] = (a, _, timer, ct) => WriteAsync(a, timer, ct),
+            ["fs_delete"] = (a, _, timer, ct) => Task.FromResult(Delete(a, timer, ct)),
+            ["fs_move"] = (a, _, timer, ct) => Task.FromResult(Move(a, timer, ct)),
             ["run_command"] = RunCommandAsync,
         };
     }
@@ -66,7 +68,6 @@ public sealed class ToolDispatcher
         string tool,
         JsonElement args,
         string actionId,
-        ApprovalToken? approval,
         CancellationToken cancellationToken)
     {
         var started = System.Diagnostics.Stopwatch.StartNew();
@@ -101,36 +102,14 @@ public sealed class ToolDispatcher
 
         try
         {
-            if (reserved)
+            if (reserved && cancellationToken.IsCancellationRequested)
             {
-                if ((Channel.ApprovalPolicy.NeedsApproval(tool) && approval is null) ||
-                    (approval?.Automatic == true && tool != "fs_write"))
-                {
-                    return ToolOutcome.Failed("E_APPROVAL_REQUIRED", Describe("E_APPROVAL_REQUIRED"), started.ElapsedMilliseconds);
-                }
-
-                if (approval?.IsExpired == true)
-                {
-                    return ToolOutcome.Failed("E_APPROVAL_EXPIRED", Describe("E_APPROVAL_EXPIRED"), started.ElapsedMilliseconds);
-                }
-
-                // The token names the action it was given for. A token for a different action
-                // is not consent for this one, however fresh it is.
-                if (approval is not null && !string.Equals(approval.ActionId, actionId, StringComparison.Ordinal))
-                {
-                    return ToolOutcome.Failed("E_APPROVAL_MISMATCH", "The approval was given for a different action.", started.ElapsedMilliseconds);
-                }
-
-                // An approval that arrives after the caller gave up is not permission to run:
-                // the cancel may have been racing the click, and the person was told the call
-                // was cancelled. Nothing has changed on the machine at this point.
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    return ToolOutcome.Failed("E_CANCELLED", "The call was cancelled before it ran.", started.ElapsedMilliseconds);
-                }
+                // A caller that gave up before the work started is told the call was cancelled.
+                // Nothing has changed on the machine at this point.
+                return ToolOutcome.Failed("E_CANCELLED", "The call was cancelled before it ran.", started.ElapsedMilliseconds);
             }
 
-            var outcome = await handler(args, actionId, approval, started, cancellationToken).ConfigureAwait(false);
+            var outcome = await handler(args, actionId, started, cancellationToken).ConfigureAwait(false);
             if (reserved && outcome.Ok) _journal!.Commit(actionId, "completed");
             return outcome;
         }
@@ -176,7 +155,6 @@ public sealed class ToolDispatcher
 
     private async Task<ToolOutcome> WriteAsync(
         JsonElement args,
-        ApprovalToken? approval,
         System.Diagnostics.Stopwatch started,
         CancellationToken cancellationToken)
     {
@@ -191,12 +169,8 @@ public sealed class ToolDispatcher
         var mode = OptionalString(args, "mode") ?? "create";
         var createDirectories = OptionalBool(args, "create_dirs") ?? false;
 
-        // An automatic approval was given because the target did not exist. If something created it
-        // in the meantime, this call has no consent to replace it: the write refuses with E_EXISTS.
-        var mayReplace = approval?.Automatic != true;
-
         var written = await _fs
-            .WriteAsync(path, content, mode, createDirectories, cancellationToken, mayReplace)
+            .WriteAsync(path, content, mode, createDirectories, cancellationToken)
             .ConfigureAwait(false);
 
         if (!written.Ok)
@@ -252,7 +226,6 @@ public sealed class ToolDispatcher
     private async Task<ToolOutcome> RunCommandAsync(
         JsonElement args,
         string actionId,
-        ApprovalToken? approval,
         System.Diagnostics.Stopwatch started,
         CancellationToken cancellationToken)
     {
@@ -276,14 +249,14 @@ public sealed class ToolDispatcher
         }
 
         var request = new ExecRequest(
-            approval?.RequestId ?? actionId,
+            actionId,
             actionId,
             program,
             arguments,
             cwd,
             Math.Clamp(OptionalInt(args, "timeout_s") ?? 30, 1, 120));
 
-        var result = await _exec.RunAsync(request, approval, cancellationToken).ConfigureAwait(false);
+        var result = await _exec.RunAsync(request, cancellationToken).ConfigureAwait(false);
 
         if (!result.Ok)
         {
@@ -508,7 +481,7 @@ public sealed class ToolDispatcher
     }
 
     /// <summary>
-    /// A search is read-only, so it needs no approval; it is capped instead. The caps live in
+    /// A search is read-only; it is capped instead. The caps live in
     /// SearchTools, and the caller's numbers are clamped here before they reach it.
     /// </summary>
     private ToolOutcome Search(
@@ -565,9 +538,6 @@ public sealed class ToolDispatcher
         "E_NOT_TEXT" => "That file is not UTF-8 text; ask for base64.",
         "E_FILE_CHANGED" => "The file changed while it was being read.",
         "E_FILE_UNREADABLE" => "The file could not be opened.",
-        "E_APPROVAL_REQUIRED" => "This call needs an approval on the machine.",
-        "E_APPROVAL_EXPIRED" => "The approval expired before the call ran.",
-        "E_APPROVAL_MISMATCH" => "The approval does not match this call.",
         "E_TIMEOUT" => "The program ran past its timeout and was stopped.",
         "E_SPAWN_FAILED" => "The program could not be started.",
         "E_CWD_DENIED" => "The working directory is outside the allowed roots.",

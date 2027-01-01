@@ -10,7 +10,7 @@ const resources = [
   ] },
   { title: 'Learn', links: [
     ['What is MCP?', '/#endpoint'], ['Example session', '/#session'], ['Connecting Claude', '/#claude'],
-    ['Connecting ChatGPT', '/#chatgpt'], ['Gemini CLI', '/#gemini'], ['Grok Build', '/#grok'], ['Approval rules', '/#security', 'See example commands'],
+    ['Connecting ChatGPT', '/#chatgpt'], ['Gemini CLI', '/#gemini'], ['Grok Build', '/#grok'], ['Security rules', '/#security', 'See what the PC enforces'],
   ] },
   { title: 'Company', links: [
     ['GitHub', 'https://github.com/Mostafaali10/regency'], ['Status', '/api/health'],

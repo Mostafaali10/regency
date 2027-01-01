@@ -44,26 +44,27 @@ the person signs in and consents, and the token it receives is bound to this end
   trip every time; the symptom is a tool the person knows exists answering as unknown.
 - **Device grant.** The machine's own grant (`read`, `write`, `execute`) is the ceiling on every
   call. A token can never widen it. `PUT /api/devices/:id/scopes` changes it.
-- **Approval.** Anything that can change or destroy what is on the machine stops at a window on
-  that machine and waits for the person sitting at it. A write to a path that does not exist yet
-  is the exception (D19): it has nothing to replace, so it runs and is recorded.
+- **Who may act.** A call runs when the token's scope, the consent you gave on the consent page for
+  this device and the machine's grant all allow it, and the account is not paused. Nothing on the
+  machine asks a person first (D29): a write, a delete or a command goes through and is recorded,
+  and the device or the account can be stopped from the dashboard.
 
 ## When it does not work
 
 | What the person sees | What it means | What to do |
 |---|---|---|
 | `E_DEVICE_OFFLINE` | No live socket for the device | Check the agent is running and `/agent-ws` is routed; the tray shows the real state |
-| `E_DEVICE_BUSY` | Five calls already open on that machine | Wait; a person can only answer so many prompts |
+| `E_DEVICE_BUSY` | Five calls already open on that machine | Wait for one to finish, then ask again |
 | `E_NO_DEVICE` | The account has no paired machine | Pair one; the token is fine |
 | 401 with `www-authenticate` | The token was refused | Reconnect the connector and consent again |
 | A tool is missing from the list | The client cached the old list | Reconnect the connector |
-| `E_APPROVAL_DENIED` | Someone clicked Deny, or the window timed out | Ask again and answer within 25 seconds |
 | `E_PATH_DENIED` | The path is outside the agent's roots | The path roots are enforced on the machine, never widened by the server |
 
 ## What this does not cover yet
 
 - Per-connector grants: a token that names no tool scope gets the machine's grant, so every
-  connector can do whatever the machine allows. The local approval is the control until P6.
+  connector can do whatever the machine allows. The machine's grant and the consent row are the
+  control until P6.
 - The dashboard has an API for the device grant but no switches on the page yet.
-- Nothing renders the call trail; `tool_calls`, `approvals` and `audit_events` are readable from
-  the database only.
+- Nothing renders the call trail; `tool_calls` and `audit_events` are readable from the database
+  only.

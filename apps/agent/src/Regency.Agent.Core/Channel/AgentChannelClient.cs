@@ -6,13 +6,6 @@ using Regency.Agent.Core.Identity;
 
 namespace Regency.Agent.Core.Channel;
 
-/// <summary>One call waiting on the person at the machine.</summary>
-public sealed record ApprovalPrompt(
-    string Tool,
-    JsonElement Args,
-    TimeSpan Window,
-    CancellationToken Cancellation = default);
-
 /// <summary>What the tray shows. The server decides whether a device is online; this is local.</summary>
 public enum ChannelState
 {
@@ -46,15 +39,8 @@ internal enum ConnectionOutcome
 /// </summary>
 public sealed class AgentChannelClient : IAsyncDisposable
 {
-    private const int ProtocolVersion = 2;
+    private const int ProtocolVersion = 3;
 
-    /// <summary>How long the local prompt stays open. The device owns this, not the server.</summary>
-    /// <summary>
-    /// How long the person at the machine has to answer. The plan fixes sixty seconds, and the
-    /// server's deadline is built to cover this window plus the longest program the catalogue
-    /// allows, so a window never outlives its caller.
-    /// </summary>
-    private const int APPROVAL_WINDOW_SECONDS = 60;
     /// <summary>
     /// How often a machine waiting for dashboard approval asks again. Slow on purpose: the
     /// approval may come minutes or hours later, and the server does not need the traffic.
@@ -101,18 +87,6 @@ public sealed class AgentChannelClient : IAsyncDisposable
     /// </summary>
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
-    /// <summary>
-    /// Asks the person at the machine to allow one call, and returns true only when they said yes.
-    /// Null means this agent cannot ask, and every prompt-tier call is refused.
-    /// </summary>
-    private readonly Func<ApprovalPrompt, Task<bool>>? _onApproval;
-
-    /// <summary>
-    /// Whether a person could answer a window right now. Null means "assume they can", so a caller
-    /// that has not thought about locked sessions is not forced to.
-    /// </summary>
-    private readonly Func<bool>? _canPrompt;
-
     public AgentChannelClient(
         Uri endpoint,
         string deviceId,
@@ -120,9 +94,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
         string agentVersion,
         TimeSpan heartbeatInterval,
         Action<ChannelState, string> onState,
-        Tools.ToolDispatcher? dispatcher = null,
-        Func<ApprovalPrompt, Task<bool>>? onApproval = null,
-        Func<bool>? canPrompt = null)
+        Tools.ToolDispatcher? dispatcher = null)
     {
         _endpoint = ServerEndpoint.Validate(endpoint ?? throw new ArgumentNullException(nameof(endpoint)));
         _deviceId = deviceId ?? throw new ArgumentNullException(nameof(deviceId));
@@ -131,8 +103,6 @@ public sealed class AgentChannelClient : IAsyncDisposable
         _heartbeatInterval = heartbeatInterval;
         _onState = onState ?? throw new ArgumentNullException(nameof(onState));
         _dispatcher = dispatcher;
-        _onApproval = onApproval;
-        _canPrompt = canPrompt;
     }
 
     /// <summary>
@@ -371,10 +341,10 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
             case "request":
             {
-                // Off the receive loop on purpose. A call that needs approval keeps this method
-                // busy for as long as the person takes, and a loop parked there cannot read the
-                // cancel that arrives when the caller gives up. The element is cloned because the
-                // document it came from is disposed at the end of this iteration.
+                // Off the receive loop on purpose. A long program keeps this method busy, and a
+                // loop parked there cannot read the cancel that arrives when the caller gives up.
+                // The element is cloned because the document it came from is disposed at the end
+                // of this iteration.
                 var request = root.Clone();
                 var id = request.GetProperty("id").GetString();
                 if (string.IsNullOrEmpty(id)) return;
@@ -460,8 +430,8 @@ public sealed class AgentChannelClient : IAsyncDisposable
     /// One tool call from the server.
     ///
     /// The response reuses the request's envelope id: that id is the correlation the server keeps
-    /// in its pending map, and an approval is bound to it too. Answering with a fresh id would
-    /// leave the caller waiting until its timeout.
+    /// in its pending map. Answering with a fresh id would leave the caller waiting until its
+    /// timeout.
     /// </summary>
     private async Task HandleRequestAsync(ClientWebSocket socket, JsonElement root, CancellationTokenSource callCancellation, CancellationToken cancellationToken)
     {
@@ -489,142 +459,13 @@ public sealed class AgentChannelClient : IAsyncDisposable
             return;
         }
 
-        // Consent covers writes and commands. Delete and move require a fresh decision on this PC.
-        string? approvalId = null;
-        Tools.ApprovalToken? approvalToken = null;
-
-        if (NeedsApproval(tool))
-        {
-            // A window is an approval only if somebody can see it. A locked session, or one with no
-            // desktop at all, would leave the prompt invisible until it expired and tell the caller
-            // nothing, so it is refused with its own code instead of being opened.
-            if (_onApproval is not null && _canPrompt is not null && !_canPrompt())
-            {
-                await SendResponseAsync(
-                    socket,
-                    requestId,
-                    new
-                    {
-                        ok = false,
-                        error = new
-                        {
-                            code = "E_NO_INTERACTIVE_SESSION",
-                            message = "Nobody is signed in at this machine, so no approval can be shown.",
-                        },
-                        elapsed_ms = started.ElapsedMilliseconds,
-                    },
-                    cancellationToken).ConfigureAwait(false);
-                return;
-            }
-
-            if (_onApproval is null)
-            {
-                await SendResponseAsync(
-                    socket,
-                    requestId,
-                    new
-                    {
-                        ok = false,
-                        error = new { code = "E_APPROVAL_REQUIRED", message = "This machine cannot ask for approval." },
-                        elapsed_ms = started.ElapsedMilliseconds,
-                    },
-                    cancellationToken).ConfigureAwait(false);
-                return;
-            }
-
-            // One expiry, fixed before the person is asked, so the window the server was told
-            // about and the window the token enforces are the same window.
-            var expiresAt = DateTimeOffset.UtcNow.AddSeconds(APPROVAL_WINDOW_SECONDS);
-
-            await SendAsync(
-                socket,
-                "approval_pending",
-                new
-                {
-                    request_id = requestId,
-                    action_id = actionId,
-                    expires_at = expiresAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
-                },
-                cancellationToken).ConfigureAwait(false);
-
-            var approved = false;
-
-            try
-            {
-                approved = await _onApproval(
-                        new ApprovalPrompt(tool, args, TimeSpan.FromSeconds(APPROVAL_WINDOW_SECONDS), callCancellation.Token))
-                    .WaitAsync(callCancellation.Token)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // The caller gave up while the window was open. Say so, and run nothing: the
-                // approval token below is never created.
-
-                await SendResponseAsync(
-                    socket,
-                    requestId,
-                    new
-                    {
-                        ok = false,
-                        error = new { code = "E_CANCELLED", message = "The call was cancelled while it waited for approval." },
-                        elapsed_ms = started.ElapsedMilliseconds,
-                    },
-                    CancellationToken.None).ConfigureAwait(false);
-                return;
-            }
-            catch (Exception error)
-            {
-                System.Diagnostics.Debug.WriteLine($"approval prompt failed: {error}");
-            }
-
-            if (!approved)
-            {
-                await SendAsync(
-                    socket,
-                    "approval_result",
-                    new { request_id = requestId, action_id = actionId, decision = "denied" },
-                    cancellationToken).ConfigureAwait(false);
-
-                await SendResponseAsync(
-                    socket,
-                    requestId,
-                    new
-                    {
-                        ok = false,
-                        error = new { code = "E_APPROVAL_DENIED", message = "The person at this machine did not allow the call." },
-                        elapsed_ms = started.ElapsedMilliseconds,
-                    },
-                    cancellationToken).ConfigureAwait(false);
-                return;
-            }
-
-            approvalId = Guid.NewGuid().ToString();
-
-            // The token is what the dispatcher checks, and it is bound to this request and this
-            // action id: an approval for one call cannot be replayed onto another.
-            approvalToken = new Tools.ApprovalToken(approvalId, requestId, actionId, expiresAt);
-
-            await SendAsync(
-                socket,
-                "approval_result",
-                new
-                {
-                    request_id = requestId,
-                    action_id = actionId,
-                    decision = "approved",
-                    approval_id = approvalId,
-                },
-                cancellationToken).ConfigureAwait(false);
-        }
-
-        // The token was created at the top of this method, so a cancel could reach this call even
-        // while the approval window was still open.
+        // No prompt, no token (D29): the token's scopes cut down to the consent and the grant
+        // decided this call before it left the server, and nothing here asks anybody anything.
 
         Tools.ToolOutcome outcome;
         try
         {
-            outcome = await _dispatcher.ExecuteAsync(tool, args, actionId, approvalToken, callCancellation.Token).ConfigureAwait(false);
+            outcome = await _dispatcher.ExecuteAsync(tool, args, actionId, callCancellation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -645,13 +486,12 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
         if (callCancellation.IsCancellationRequested && outcome.Ok) return;
         object response = outcome.Ok
-            ? new { ok = true, result = outcome.Result, elapsed_ms = started.ElapsedMilliseconds, approval_id = approvalId }
+            ? new { ok = true, result = outcome.Result, elapsed_ms = started.ElapsedMilliseconds }
             : new
             {
                 ok = false,
                 error = new { code = outcome.ErrorCode ?? "E_INTERNAL", message = outcome.ErrorMessage ?? "The call failed." },
                 elapsed_ms = started.ElapsedMilliseconds,
-                approval_id = approvalId,
             };
 
         await SendResponseAsync(socket, requestId, response, cancellationToken).ConfigureAwait(false);
@@ -696,9 +536,6 @@ public sealed class AgentChannelClient : IAsyncDisposable
             _sendLock.Release();
         }
     }
-
-    /// <summary>The compiled catalogue decides locally, regardless of what a request claims.</summary>
-    private static bool NeedsApproval(string tool) => ApprovalPolicy.NeedsApproval(tool);
 
     /// <summary>http(s) becomes ws(s); the path is already /agent-ws.</summary>
     private static Uri ToWebSocketUri(Uri endpoint)

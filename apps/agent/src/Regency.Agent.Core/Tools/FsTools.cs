@@ -138,7 +138,7 @@ public sealed class FsTools
         {
             if (File.Exists(path)) return (false, "E_EXISTS", null, 0);
             using var workspace = _workspace is null ? null : PinDirectory(_workspace);
-            if (workspace is null || !CanCreateData(path, content)) return (false, "E_APPROVAL_REQUIRED", null, 0);
+            if (workspace is null || !CanCreateData(path, content)) return (false, "E_PATH_DENIED", null, 0);
             return await WriteCoreAsync(path, content, WriteMode.Create, false, cancellationToken, false);
         }
         finally { DataWrites.Release(); }
@@ -228,7 +228,7 @@ public sealed class FsTools
 
                 // Recount after staging. The atomic create-only move still owns the final existence check.
                 if (!mayReplace && !CanCreateData(path, content, temporary))
-                    return (false, File.Exists(resolved) ? "E_EXISTS" : "E_APPROVAL_REQUIRED", null, 0);
+                    return (false, File.Exists(resolved) ? "E_EXISTS" : "E_PATH_DENIED", null, 0);
                 cancellationToken.ThrowIfCancellationRequested();
                 File.Move(temporary, resolved, overwrite: mode != WriteMode.Create && mayReplace);
 

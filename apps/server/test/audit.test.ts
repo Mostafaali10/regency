@@ -2,9 +2,8 @@
  * The audit trail: what a call leaves behind.
  *
  * A tool call is the moment a machine is touched on someone's behalf, so it has to be findable
- * afterwards: which account, which device, which tool, how long, whether it worked, and, when it
- * needed a person's approval, what they answered. These tests drive the real channel with a
- * stand-in device and then read the rows back.
+ * afterwards: which account, which device, which tool, how long and whether it worked. These
+ * tests drive the real channel with a stand-in device and then read the rows back.
  */
 import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -21,7 +20,7 @@ import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
 import { authOauthClient, authOauthConsent, authUser } from '../src/db/auth-schema.js';
 import { createDb } from '../src/db/client.js';
-import { accounts, approvals, auditEvents, deviceAccounts, devices, invitedEmails, mutationReceipts, toolCalls } from '../src/db/schema.js';
+import { accounts, auditEvents, deviceAccounts, devices, invitedEmails, mutationReceipts, toolCalls } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
 import { createJsonRpcHandler } from '../src/mcp/server.js';
 import { Scope } from '../src/policy/scopes.js';
@@ -72,12 +71,11 @@ let socket: WebSocket | null = null;
 let server: ReturnType<typeof createServer>;
 
 /** What the stand-in device should do when a request arrives. */
-type DeviceBehaviour = 'answer' | 'fail' | 'approve' | 'deny' | 'auto';
+type DeviceBehaviour = 'answer' | 'fail';
 let behaviour: DeviceBehaviour = 'answer';
 
 /**
- * A device that answers the way the agent does, including the approval conversation for a
- * delete: prompt first, then the decision, then the result under the approval id.
+ * A device that answers the way the agent does: one response per request, and nothing before it.
  */
 function connectDevice(port: number): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
@@ -122,7 +120,6 @@ function connectDevice(port: number): Promise<WebSocket> {
       }
 
       const tool = message.payload.tool as string;
-      const actionId = message.payload.action_id as string;
 
       if (behaviour === 'fail') {
         envelope(
@@ -142,40 +139,9 @@ function connectDevice(port: number): Promise<WebSocket> {
         return;
       }
 
-      const approvalId = randomUUID();
-      envelope(
-        'approval_pending',
-        {
-          request_id: message.id,
-          action_id: actionId,
-          expires_at: new Date(Date.now() + 25_000).toISOString(),
-        },
-        randomUUID(),
-      );
-
-      if (behaviour === 'deny') {
-        envelope(
-          'approval_result',
-          { request_id: message.id, action_id: actionId, decision: 'denied' },
-          randomUUID(),
-        );
-        // The result still arrives; the server must refuse to relay it.
-        envelope(
-          'response',
-          { ok: true, result: { tool, deleted: true }, elapsed_ms: 1, approval_id: approvalId },
-          message.id,
-        );
-        return;
-      }
-
-      envelope(
-        'approval_result',
-        { request_id: message.id, action_id: actionId, decision: behaviour === 'auto' ? 'auto' : 'approved', approval_id: approvalId },
-        randomUUID(),
-      );
       envelope(
         'response',
-        { ok: true, result: { tool, deleted: true }, elapsed_ms: 1, approval_id: approvalId },
+        { ok: true, result: { tool, deleted: true }, elapsed_ms: 1 },
         message.id,
       );
     });
@@ -205,7 +171,7 @@ async function rpc(
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 }
 
-/** The approval rows are written from a fire-and-forget path, so a case waits for them. */
+/** The trail is written from a fire-and-forget path, so a case waits for it. */
 async function waitFor<T>(read: () => Promise<T | undefined>, label: string): Promise<T> {
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const found = await read();
@@ -316,7 +282,6 @@ describe('the audit trail of a tool call', () => {
 
     expect(row.accountId).toBe(accountId);
     expect(row.outcome).toBe('ok');
-    expect(row.decision).toBe('not_required');
     expect(row.durationMs).toBeGreaterThanOrEqual(0);
     // The path the person's file lives at is not in the database; its type is.
     expect(row.argsShape).toMatchObject({ path: 'string' });
@@ -365,7 +330,7 @@ describe('the audit trail of a tool call', () => {
   it.each([
     { name: 'fs_write', args: { path: 'C:/Users/test/a.txt', content: 'hello' }, scope: Scope.Write },
     { name: 'run_command', args: { program: 'example', cwd: '.' }, scope: Scope.Execute },
-  ])('records consented $name without a local approval', async ({ name, args, scope }) => {
+  ])('records consented $name', async ({ name, args, scope }) => {
     behaviour = 'answer';
     const answer = await rpc({
       jsonrpc: '2.0', id: 30, method: 'tools/call',
@@ -376,139 +341,8 @@ describe('the audit trail of a tool call', () => {
       .where(and(eq(toolCalls.deviceId, DEVICE_ID), eq(toolCalls.tool, name)))
       .orderBy(desc(toolCalls.createdAt)).limit(1);
     expect(row).toMatchObject({
-      accountId, clientId, deviceId: DEVICE_ID, createdAt: expect.any(Date),
-      decision: 'not_required', outcome: 'ok',
+      accountId, clientId, deviceId: DEVICE_ID, createdAt: expect.any(Date), outcome: 'ok',
     });
-    expect(await database.db.select().from(approvals).where(eq(approvals.toolCallId, row!.id))).toEqual([]);
-  });
-
-  it('writes the approval the person gave, and closes it when the result is relayed', async () => {
-    behaviour = 'approve';
-    const answer = await rpc(
-      {
-        jsonrpc: '2.0',
-        id: 3,
-        method: 'tools/call',
-        params: {
-          name: 'fs_delete',
-          arguments: { path: 'C:/Users/test/a.txt' },
-          action_id: randomUUID(),
-        },
-      },
-      [Scope.Write],
-    );
-
-    expect((answer.body.result as { isError: boolean }).isError).toBe(false);
-
-    const row = await waitFor(
-      async () =>
-        (
-          await database.db
-            .select()
-            .from(toolCalls)
-            .where(and(eq(toolCalls.deviceId, DEVICE_ID), eq(toolCalls.tool, 'fs_delete')))
-            .orderBy(desc(toolCalls.createdAt))
-            .limit(1)
-        )[0],
-      'the fs_delete row',
-    );
-    expect(row).toMatchObject({ clientId, deviceId: DEVICE_ID, createdAt: expect.any(Date) });
-    expect(row.decision).toBe('approved');
-    expect(row.outcome).toBe('ok');
-
-    const approval = await waitFor(
-      async () => {
-        const found = (
-          await database.db
-            .select()
-            .from(approvals)
-            .where(eq(approvals.toolCallId, row.id))
-            .limit(1)
-        )[0];
-        return found?.decision === 'approved' ? found : undefined;
-      },
-      'the approved approval row',
-    );
-    expect(approval.accountId).toBe(accountId);
-    // Consumed means the result it authorised was relayed, not that the person clicked.
-    await waitFor(
-      async () =>
-        (
-          await database.db
-            .select()
-            .from(approvals)
-            .where(and(eq(approvals.id, approval.id)))
-            .limit(1)
-        )[0]?.consumedAt ?? undefined,
-      'the approval to be consumed',
-    );
-
-    const actions = (
-      await database.db
-        .select({ action: auditEvents.action })
-        .from(auditEvents)
-        .where(eq(auditEvents.subjectType, 'approval'))
-    ).map((entry) => entry.action);
-    expect(actions).toContain('approval.requested');
-    expect(actions).toContain('approval.approved');
-  });
-
-  it('refuses an automatic decision for a delete', async () => {
-    behaviour = 'auto';
-    const answer = await rpc({
-      jsonrpc: '2.0', id: 31, method: 'tools/call',
-      params: { name: 'fs_delete', arguments: { path: 'C:/Users/test/c.txt' }, action_id: randomUUID() },
-    }, [Scope.Write]);
-    expect(answer.body.result).toMatchObject({ isError: true });
-    expect(JSON.stringify(answer.body.result)).toContain('E_APPROVAL_REQUIRED');
-  });
-
-  it('records a refusal, and does not run the call', async () => {
-    behaviour = 'deny';
-    const answer = await rpc(
-      {
-        jsonrpc: '2.0',
-        id: 4,
-        method: 'tools/call',
-        params: {
-          name: 'fs_delete',
-          arguments: { path: 'C:/Users/test/b.txt' },
-          action_id: randomUUID(),
-        },
-      },
-      [Scope.Write],
-    );
-
-    const result = answer.body.result as { isError: boolean; content: { text: string }[] };
-    expect(result.isError).toBe(true);
-    expect(result.content[0]!.text).toContain('E_APPROVAL_REQUIRED');
-
-    const row = await waitFor(
-      async () =>
-        (
-          await database.db
-            .select()
-            .from(toolCalls)
-            .where(and(eq(toolCalls.deviceId, DEVICE_ID), eq(toolCalls.decision, 'denied')))
-            .orderBy(desc(toolCalls.createdAt))
-            .limit(1)
-        )[0],
-      'the denied row',
-    );
-    expect(row.outcome).toBe('failed');
-
-    const denied = await waitFor(
-      async () =>
-        (
-          await database.db
-            .select()
-            .from(approvals)
-            .where(and(eq(approvals.toolCallId, row.id), eq(approvals.decision, 'denied')))
-            .limit(1)
-        )[0],
-      'the denied approval row',
-    );
-    expect(denied.consumedAt).not.toBeNull();
   });
 
   it('records a tool the credential may not call, and opens no call row', async () => {
@@ -568,7 +402,9 @@ describe('the audit trail of a tool call', () => {
         jsonrpc: '2.0',
         id: 6,
         method: 'tools/call',
-        params: { name: 'get_system_info', arguments: {} },
+        // get_system_info is one of the restored YourHand definitions, and that schema
+        // requires the device it runs against.
+        params: { name: 'get_system_info', arguments: { device: DEVICE_ID } },
       },
     });
 
@@ -624,7 +460,7 @@ describe('D09 mutation identity', () => {
         async request(device, message) {
           effects.push(device + '/' + message.actionId);
           if (overrides.removeAudit) {
-            await database.db.delete(toolCalls).where(eq(toolCalls.id, message.toolCallId!));
+            await database.db.delete(toolCalls).where(eq(toolCalls.accountId, accountId));
           }
           if (overrides.lose) throw Object.assign(new Error('agent channel dropped'), { code: 'E_DEVICE_OFFLINE' });
           return { ok: true, result: { path: write.path, bytes_written: 8 }, elapsed_ms: 1 };

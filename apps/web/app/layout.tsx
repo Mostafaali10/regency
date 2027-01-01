@@ -4,7 +4,7 @@ import './globals.css';
 export const metadata: Metadata = {
   metadataBase: new URL('https://regencyx.me'),
   title: 'Regency | Connect your AI to Windows',
-  description: 'An MCP control layer for Windows PCs, with approval on the device.',
+  description: 'An MCP control layer for Windows PCs, under the limits you set.',
   manifest: '/site.webmanifest',
   icons: {
     icon: [

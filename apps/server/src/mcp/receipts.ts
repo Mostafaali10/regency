@@ -1,4 +1,3 @@
-import { requiresApproval } from '../policy/scopes.js';
 import { and, eq, isNull, lt, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { mutationReceipts, toolCalls } from '../db/schema.js';
@@ -96,7 +95,6 @@ export async function reserveMutation(db: Database, claim: MutationClaim,
       const [call] = await tx.insert(toolCalls).values({
         accountId: claim.accountId, deviceId: claim.deviceId, clientId: claim.clientId, tool: claim.tool,
         argsHash: claim.argsHash, argsShape, outcome: 'running',
-        decision: requiresApproval(claim.tool) ? 'requested' : 'not_required',
       }).returning({ id: toolCalls.id });
       if (!call) throw new Error('Action audit unavailable');
       return { kind: 'new', toolCallId: call.id } as const;

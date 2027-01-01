@@ -16,11 +16,11 @@ import {
 } from '@regency/protocol';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { accounts, approvals as approvalsTable, auditEvents, devices } from '../db/schema.js';
+import { accounts, auditEvents, devices } from '../db/schema.js';
 import { verifyDeviceSignature } from '../lib/ed25519.js';
 import type { Config } from '../lib/config.js';
 import { activeGrant, scopesFromGrant } from '../policy/device-grant.js';
-import { can, requiresApproval, type Scope } from '../policy/scopes.js';
+import { can, type Scope } from '../policy/scopes.js';
 
 /**
  * The agent channel: one WebSocket the agent dials out to, one envelope per message.
@@ -33,13 +33,11 @@ import { can, requiresApproval, type Scope } from '../policy/scopes.js';
  *   4. agent -> server  hello { host, os, ... }
  *   5. both ways        heartbeat every 25s, then request/response
  *
- * Correlation: a `response` envelope reuses the `id` of the `request` it answers, so the same
- * value is the request id an approval is bound to.
+ * Correlation: a `response` envelope reuses the `id` of the `request` it answers.
  *
- * Approval: the server never creates, forwards or infers one. A `request` carries no approval
- * field. The device reports `approval_pending` and then `approval_result` for an action, and a
- * `response` for a tool requiring approval is relayed to the client only when a matching approved `approval_result`
- * for the same action_id has arrived.
+ * Approval: there is none (D29). A `request` carries no approval field and a `response` is
+ * relayed as it arrives. The two message types an older agent still sends for a prompt,
+ * `approval_pending` and `approval_result`, are parsed and dropped.
  */
 
 const CHANNEL_PATH = '/agent-ws';
@@ -49,10 +47,10 @@ const HEARTBEAT_MISSES_ALLOWED = 2;
 /**
  * How long the server waits for one call.
  *
- * A call can legitimately take the device's approval window plus the longest program the catalogue
- * allows: sixty seconds and a hundred and twenty. A deadline shorter than that turned a command
- * that ran to completion into `E_TIMEOUT` on the client's side while the program kept going on the
- * machine, and the result was lost. This is the window, plus the program, plus room to answer.
+ * A call can legitimately take as long as the longest program the catalogue allows: a hundred and
+ * twenty seconds. A deadline shorter than that turned a command that ran to completion into
+ * `E_TIMEOUT` on the client's side while the program kept going on the machine, and the result was
+ * lost. This is the program, plus room to answer, plus slack for a slow round trip.
  */
 const REQUEST_TIMEOUT_MS = 200_000;
 /**
@@ -85,8 +83,6 @@ export interface ChannelRequest {
   actionId: string;
   /** Scopes the calling token carries. Checked here, before anything leaves the server. */
   scopes: readonly Scope[];
-  /** The audit row is optional. The owning account is always checked before sending. */
-  toolCallId?: string;
   accountId: string;
 }
 
@@ -104,42 +100,21 @@ export interface AgentChannel {
 }
 
 interface PendingRequest {
-  denied?: boolean;
   socket: WebSocket;
   deviceId: string;
   tool: string;
   actionId: string;
-  /** The audit row this call is logged under, if the caller keeps one. */
-  toolCallId?: string;
   accountId: string;
   resolve: (payload: Response['payload']) => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
 }
 
-interface RecordedApproval {
-  approvalId: string;
-  /**
-   * The request this approval was given for. Keyed by (device, action_id) alone, an approval the
-   * person gave for one call would authorise the next call that reused the same idempotency key.
-   */
-  requestId: string;
-  /** When the record stops being usable. A stale approval must not authorise a later result. */
-  expiresAt: number;
-}
-
-/**
- * How long a recorded approval stays usable. The device owns the 60 second prompt; this adds
- * room for the response to arrive and no more, so an approval cannot be banked for later.
- */
-const APPROVAL_TTL_MS = 5 * 60 * 1000;
-
 /**
  * How many calls one device may have open at once.
  *
- * A device is a person's machine, not a queue: without a ceiling a client in a loop opens a
- * window per call and the person is asked to approve things faster than they can read them, on
- * top of a task per request on the agent side.
+ * A device is a person's machine, not a queue: without a ceiling a client in a loop opens a task
+ * per request on the agent side and buries the machine it is meant to be driving.
  */
 const MAX_PENDING_PER_DEVICE = 4;
 
@@ -159,7 +134,7 @@ export interface AgentChannelDeps {
  */
 // Capability and version state die with the authenticated connection.
 const advertised = new WeakMap<WebSocket, readonly string[]>();
-const versions = new WeakMap<WebSocket, 1 | 2>();
+const versions = new WeakMap<WebSocket, Envelope['v']>();
 const deviceSockets = new Map<string, WebSocket>();
 
 // One process owns all sockets. Queue the send boundary and response delivery with
@@ -194,10 +169,6 @@ export async function stopAgents(accountId: string, deviceId?: string) {
   return results.every(Boolean) ? 'acknowledged' : 'unconfirmed';
 }
 
-function approvalKey(deviceId: string, actionId: string): string {
-  return `${deviceId}\u0000${actionId}`;
-}
-
 /**
  * Attach the channel to the HTTP server.
  *
@@ -223,28 +194,6 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
   }
 
   const pending = new Map<string, PendingRequest>();
-  const approvals = new Map<string, RecordedApproval>();
-  // The row a prompt is being written to. The device can answer before that write lands, so the
-  // promise is kept rather than the id: the decision and the consumption both wait for the row.
-  const approvalWrites = new Map<string, Promise<string | null>>();
-
-  // Expired approvals are dropped on a timer, not only when a result happens to arrive. A call
-  // that times out leaves its approval behind, and without this nothing would ever look at it
-  // again: the map would grow for the life of the process.
-  const approvalSweeper = setInterval(() => {
-    const now = Date.now();
-    for (const [key, recorded] of approvals) {
-      if (recorded.expiresAt <= now) {
-        approvals.delete(key);
-      }
-    }
-  }, 60_000);
-  approvalSweeper.unref?.();
-
-  // The sweeper belongs to the server, not to one connection, so it is cleared when the server
-  // stops rather than when a device disconnects: clearing it on every close would stop the sweep
-  // for every other device still connected.
-  wss.on('close', () => clearInterval(approvalSweeper));
 
   wss.on('connection', (socket, request) => {
     if (unauthenticated >= MAX_UNAUTHENTICATED_SOCKETS) {
@@ -288,9 +237,6 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
         if (call.socket !== socket) continue;
         clearTimeout(call.timer);
         pending.delete(id);
-        const key = approvalKey(call.deviceId, call.actionId);
-        approvals.delete(key);
-        approvalWrites.delete(key);
         call.reject(new ProtocolError('E_CANCELLED'));
         send(socket, 'cancel', { request_id: id, reason: type });
       }
@@ -489,74 +435,13 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
           return;
         }
 
-        case 'approval_pending': {
-          // The device is showing a prompt; nothing has run. The device owns the 60 second
-          // window, so the server only records that the action is waiting.
-          log.info(
-            { requestId: message.payload.request_id, actionId: message.payload.action_id },
-            'device is waiting for a local approval',
-          );
-          const waiting = pending.get(message.payload.request_id);
-          if (waiting?.socket === socket && waiting.actionId === message.payload.action_id && waiting.toolCallId && requiresApproval(waiting.tool)) {
-            approvalWrites.set(
-              approvalKey(waiting.deviceId, message.payload.action_id),
-              recordPendingApproval({
-                database: deps.database,
-                log,
-                toolCallId: waiting.toolCallId,
-                accountId: waiting.accountId,
-                deviceId: waiting.deviceId,
-                tool: waiting.tool,
-                expiresAt: new Date(message.payload.expires_at),
-              }),
-            );
-          }
-          return;
-        }
-
+        case 'approval_pending':
         case 'approval_result': {
-          if (!deviceId) {
-            return;
-          }
-
-          const {
-            action_id: actionId,
-            decision,
-            approval_id: approvalId,
-            request_id: requestId,
-          } = message.payload;
-
-          const waiting = pending.get(requestId);
-          if (waiting?.socket !== socket || waiting.actionId !== actionId) return;
-          if (!requiresApproval(waiting.tool)) return;
-          waiting.denied = decision === 'denied';
-          // An automatic decision cannot substitute for a required local click.
-          if (decision === 'approved' && approvalId) {
-            approvals.set(approvalKey(deviceId, actionId), {
-              approvalId,
-              requestId,
-              expiresAt: Date.now() + APPROVAL_TTL_MS,
-            });
-          } else {
-            approvals.delete(approvalKey(deviceId, actionId));
-          }
-
-          // The server stores what the device reported; it never produces a decision itself.
-          const rowKey = approvalKey(deviceId, actionId);
-          const row = approvalWrites.get(rowKey);
-          if (decision !== 'approved') {
-            approvalWrites.delete(rowKey);
-          }
-          if (row) {
-            void recordApprovalDecision({
-              database: deps.database,
-              log,
-              row,
-              decision,
-              deviceId,
-            });
-          }
-          log.info({ actionId, decision }, 'device reported an approval decision');
+          // An agent installed before D29 still prompts for a delete from its own compiled
+          // catalogue and reports the answer here. Nothing reads it: the call it belongs to was
+          // already relayed, and the two names leave the protocol next release. Dropping the
+          // frame keeps a machine somebody is using from being disconnected mid-call.
+          log.debug({ type: message.type }, 'ignoring a message from an agent that still prompts');
           return;
         }
 
@@ -596,38 +481,6 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             if (pending.get(message.id) !== waiter) return;
             clearTimeout(waiter.timer);
             pending.delete(message.id);
-
-            // A gated result is relayed only when the device reported an approval for this
-            // action_id and the result carries the same approval_id. Otherwise the result dies
-            // here: the client learns the call did not complete, and nothing ran unapproved.
-            if (requiresApproval(waiter.tool)) {
-              const key = approvalKey(waiter.deviceId, waiter.actionId);
-              const recorded = approvals.get(key);
-              // Consumed on the way through: one approval authorises one result, so a replayed
-              // response cannot ride on the approval the person already gave.
-              approvals.delete(key);
-              const consumedRow = approvalWrites.get(key);
-              if (consumedRow) {
-                approvalWrites.delete(key);
-                void markApprovalConsumed({ database: deps.database, log, row: consumedRow });
-              }
-
-              const usable =
-                recorded !== undefined &&
-                recorded.approvalId === message.payload.approval_id &&
-                recorded.requestId === message.id &&
-                recorded.expiresAt > Date.now();
-
-              if (!usable) {
-                log.warn(
-                  { requestId: message.id, actionId: waiter.actionId },
-                  'mutating result without a matching, current device approval, refusing to relay',
-                );
-                const denied = waiter.denied && !message.payload.ok && message.payload.error?.code === 'E_APPROVAL_DENIED';
-                waiter.reject(new ProtocolError(denied ? 'E_APPROVAL_DENIED' : 'E_APPROVAL_REQUIRED'));
-                return;
-              }
-            }
 
             waiter.resolve(message.payload);
           });
@@ -727,22 +580,6 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
         waiter.reject(new ProtocolError('E_DEVICE_OFFLINE'));
         pending.delete(id);
       }
-
-      // Approvals this device recorded are worthless once it is gone, and the action ids they are
-      // keyed by will never come back.
-      if (deviceId && !deviceSockets.has(deviceId)) {
-        const prefix = `${deviceId}\u0000`;
-        for (const key of approvals.keys()) {
-          if (key.startsWith(prefix)) {
-            approvals.delete(key);
-          }
-        }
-        for (const key of approvalWrites.keys()) {
-          if (key.startsWith(prefix)) {
-            approvalWrites.delete(key);
-          }
-        }
-      }
     });
 
     socket.on('error', (error) => {
@@ -809,9 +646,6 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
         const result = new Promise<Response['payload']>((resolve, reject) => {
           const timer = setTimeout(() => {
             pending.delete(id);
-            // The approval the device recorded for this action has nothing left to authorise once
-            // the request is gone, and no response is coming to consume it.
-            approvals.delete(approvalKey(deviceId, message.actionId));
             send(socket, 'cancel', { request_id: id, reason: 'deadline' });
             reject(new ProtocolError('E_TIMEOUT'));
           }, REQUEST_TIMEOUT_MS);
@@ -821,7 +655,6 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             deviceId,
             tool: message.tool,
             actionId: message.actionId,
-            toolCallId: message.toolCallId,
             accountId: message.accountId,
             resolve,
             reject,
@@ -859,7 +692,7 @@ function send(socket: WebSocket, type: MessageType, payload: unknown, id: string
   }
 
   const envelope: Envelope = {
-    v: versions.get(socket) ?? (type === 'challenge' ? 1 : PROTOCOL_VERSION),
+    v: versions.get(socket) ?? (type === 'challenge' ? (1 as const) : PROTOCOL_VERSION),
     id,
     type,
     ts: new Date().toISOString(),
@@ -876,130 +709,5 @@ function parseEnvelope(raw: string): Message | null {
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
-  }
-}
-
-/**
- * What the database records about an approval, and nothing about whether one may be given.
- *
- * The device owns the prompt; the server stores what the device reported, so a person can see
- * later what was asked and what they answered. Every write here is best-effort: a logging
- * failure must never turn a call the person approved into a failed one. The row id comes back so
- * the caller can wait for it before writing a decision the device may already have made.
- */
-async function recordPendingApproval(input: {
-  database: Database;
-  log: FastifyBaseLogger;
-  toolCallId: string;
-  accountId?: string;
-  deviceId: string;
-  tool: string;
-  expiresAt: Date;
-}): Promise<string | null> {
-  try {
-    if (!input.accountId) {
-      input.log.warn(
-        { toolCallId: input.toolCallId },
-        'no account on this call, approval not recorded',
-      );
-      return null;
-    }
-
-    const inserted = await input.database
-      .insert(approvalsTable)
-      .values({
-        toolCallId: input.toolCallId,
-        accountId: input.accountId,
-        deviceId: input.deviceId,
-        expiresAt: input.expiresAt,
-      })
-      .returning({ id: approvalsTable.id });
-
-    const rowId = inserted[0]?.id ?? null;
-    if (!rowId) {
-      return null;
-    }
-
-    await input.database.insert(auditEvents).values({
-      accountId: input.accountId,
-      actor: 'device',
-      action: 'approval.requested',
-      subjectType: 'approval',
-      subjectId: rowId,
-      meta: {
-        tool: input.tool,
-        deviceId: input.deviceId,
-        expiresAt: input.expiresAt.toISOString(),
-      },
-    });
-
-    return rowId;
-  } catch (error) {
-    input.log.warn({ err: (error as Error).message }, 'could not record a pending approval');
-    return null;
-  }
-}
-
-/** The decision the person made at the machine, written where an incident review can find it. */
-async function recordApprovalDecision(input: {
-  database: Database;
-  log: FastifyBaseLogger;
-  row: Promise<string | null>;
-  decision: 'approved' | 'denied' | 'expired' | 'auto';
-  deviceId: string;
-}): Promise<void> {
-  try {
-    const approvalRowId = await input.row;
-    if (!approvalRowId) {
-      return;
-    }
-
-    const updated = await input.database
-      .update(approvalsTable)
-      .set({
-        decision: input.decision,
-        // An approval is consumed when the result it authorised is relayed, not when it is
-        // granted; a refusal or an expiry is closed the moment it is reported.
-        consumedAt: input.decision === 'approved' || input.decision === 'auto' ? null : new Date(),
-      })
-      .where(eq(approvalsTable.id, approvalRowId))
-      .returning({ accountId: approvalsTable.accountId, toolCallId: approvalsTable.toolCallId });
-
-    const row = updated[0];
-    if (!row) {
-      return;
-    }
-
-    await input.database.insert(auditEvents).values({
-      accountId: row.accountId,
-      // A person clicked, or the machine applied its own policy. The trail says which.
-      actor: input.decision === 'auto' ? 'device' : 'user',
-      action: `approval.${input.decision}`,
-      subjectType: 'approval',
-      subjectId: approvalRowId,
-      meta: { deviceId: input.deviceId, toolCallId: row.toolCallId },
-    });
-  } catch (error) {
-    input.log.warn({ err: (error as Error).message }, 'could not record an approval decision');
-  }
-}
-
-/** One approval authorises one result: the row is closed as it is used. */
-async function markApprovalConsumed(input: {
-  database: Database;
-  log: FastifyBaseLogger;
-  row: Promise<string | null>;
-}): Promise<void> {
-  try {
-    const approvalRowId = await input.row;
-    if (!approvalRowId) {
-      return;
-    }
-    await input.database
-      .update(approvalsTable)
-      .set({ consumedAt: new Date() })
-      .where(eq(approvalsTable.id, approvalRowId));
-  } catch (error) {
-    input.log.warn({ err: (error as Error).message }, 'could not close a consumed approval');
   }
 }

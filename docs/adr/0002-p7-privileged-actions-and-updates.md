@@ -1,8 +1,8 @@
 # Regency P7 · Privileged actions and recoverable updates
 
-**Decision gate open · Proposal only · No implementation authorized**
+**Approved by the owner on 2027-01-01 (D28). §7 is closed; implementation follows this document as written, with the one modification recorded under P7-05.**
 
-Audited checkout `b746a66972d491960776952faf33e9c6f60f8206`. This document proposes future behavior. The owner must approve the decisions in §7 before implementation starts. Existing decisions continue to apply. No MCP, pairing or agent-channel contract changes are proposed here.
+Audited checkout `b746a66972d491960776952faf33e9c6f60f8206`. This document proposes future behavior. The owner approved the decisions in §7 on 2027-01-01; implementation follows this document. Existing decisions continue to apply. No MCP, pairing or agent-channel contract changes are proposed here.
 
 **Recommendation.** Keep the tray and all remote tools at user integrity. Offer an optional, locally provisioned Windows service for a small set of typed operations. Start with one operation on a Regency-owned resource. Separate the recovery launcher from both the tray and the broker. Automatically discover and stage signed releases, then require explicit local consent to activate. An unsigned beta installation cannot bootstrap this trust chain.
 
@@ -152,7 +152,7 @@ These are future acceptance tests, written before each implementation increment.
 
 ## 7. Owner decision gate
 
-Each recommendation below is **pending**, including the numerical limits. Approval authorizes a later test-first implementation plan only. It does not authorize deployment, signing purchases, production credentials or a clean-machine drill.
+Each recommendation below was **pending** and is now **approved as written**, with one modification: P7-05's device prompt is withdrawn by D29, which removes per-call device approval everywhere. The confirmation it provided is replaced by the local allowlist in P7-04 plus the `fs.admin` device grant. Approval authorizes the implementation; it does not authorize deployment, signing purchases, production credentials or a clean-machine drill.
 
 | ID | Recommended option | Alternative and why it loses |
 |---|---|---|
@@ -160,8 +160,8 @@ Each recommendation below is **pending**, including the numerical limits. Approv
 | P7-02 · Privilege boundary | Optional restricted service SID with resource-specific Windows rights. Begin with a single enrolled Regency service restart, disabled until a safe target exists. | Broad LocalSystem command runner or elevated tray makes the entire request parser and network client privileged. Package and config verbs require later review. |
 | P7-03 · Caller authentication | Local named pipe, explicit logon ACL, process/token checks and mutual DPAPI-backed HMAC. | Localhost HTTP or SID alone cannot distinguish the intended application from another process under that user. |
 | P7-04 · Grant authority | Protected device-local allowlist, deny by default, checked twice in service. | Trusting server-reported grants alone fails under server compromise. Supporting independently attested remote grants would need another protocol gate. |
-| P7-05 · Consent and single use | Existing device prompt plus visible per-action UAC and protected intent confirmation. One outstanding action, 25-second prompt, 60-second challenge, durable consumption. | A standing admin session, reusable token or tray-only approval permits unintended reuse or same-user forgery. |
-| P7-06 · Audit | Existing approval and audit tables, journal implementation and separate device-authenticated maintenance audit route. Require acknowledged start. | A second audit system duplicates state. Local-only logging cannot guarantee a hosted row. If the new internal route is declined, keep privileged actions disabled. |
+| P7-05 · Consent and single use | Existing device prompt plus visible per-action UAC and protected intent confirmation. One outstanding action, 25-second prompt, 60-second challenge, durable consumption. *Modified 2027-01-01: the device prompt is withdrawn by D29; the allowlist and the `fs.admin` grant stand in its place.* | A standing admin session, reusable token or tray-only approval permits unintended reuse or same-user forgery. |
+| P7-06 · Audit | Existing `tool_calls` and `audit_events` tables, journal implementation and separate device-authenticated maintenance audit route. Require acknowledged start. | A second audit system duplicates state. Local-only logging cannot guarantee a hosted row. If the new internal route is declined, keep privileged actions disabled. *Modified 2027-01-01: there is no approvals table after D29.* |
 | P7-07 · Bootstrap | Signed, administrator-installed protected launcher and recovery area. Keep unsigned closed beta isolated under D0b until an explicit migration. | Self-upgrading an unsigned, user-writable bootstrap supplies no trustworthy starting point. |
 | P7-08 · Signing roles | Hardware-backed Authenticode publisher key and independent offline Ed25519 release approval. Pin both and require explicit rotation. | A single online key or issuer name alone cannot independently establish release approval and publisher identity. No new cloud dependency. |
 | P7-09 · Release policy | Strict signed manifest and inventory, monotonic sequence, minimum safe version, separate channels, 10/50/100% cohorts, pinning and signed halt. | Version comparison alone cannot prevent stale releases, channel crossover or replay of withdrawn builds. |
@@ -170,4 +170,4 @@ Each recommendation below is **pending**, including the numerical limits. Approv
 | P7-12 · Recovery | Preauthorize one exact last-good fallback as part of installation. Keep the security floor and quarantine failed digests. Require signed external repair if no trusted local image survives. | Arbitrary downgrade, unsigned rescue or relying on the failed agent to undo its own update defeats the recovery boundary. |
 | P7-13 · Evidence | Allow fixture and user-mode testing now after design approval. Keep privileged installation and public release gated on clean-machine evidence. | Treating simulated elevation or temporary-directory swaps as production acceptance would overstate what this machine can verify. |
 
-**Owner response requested.** Approve P7-01 through P7-13 together or identify the IDs to revise. In particular, confirm the local-only scope, the new internal audit route, the signed migration boundary and per-action UAC. Until then the stub stays inactive and the installer stays unchanged.
+**Owner decision, 2027-01-01.** P7-01 through P7-13 are approved together, with the modification recorded under P7-05. Implementation is authorized under D28; the stub stays inactive until the plan reaches phase 3, and the installer stays unchanged until then.

@@ -199,7 +199,6 @@ export const deviceRoutes: FastifyPluginAsync<{
         args,
         actionId: randomUUID(),
         scopes: granted,
-        toolCallId: toolCallId ?? undefined,
         accountId: account.id,
       });
     } catch (error) {

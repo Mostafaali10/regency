@@ -55,11 +55,11 @@ it('uses only the server grant for this client and device', () => {
   expect(grantedPermissions([...rows, rows[2]!], 'a', 'pc')).toBeNull();
 });
 
-it('names the registered client and explains the local approval limits', () => {
+it('names the registered client and lists the permissions it was granted', () => {
   expect(registeredName('id', 'Notes')).toBe('Notes');
   expect(registeredName('id', ' ')).toBe('id');
   expect(permissions.write).toContain('overwrite');
   expect(permissions.write).toContain('append');
-  expect(permissions.write).toContain('one local click');
+  expect(permissions.write).toContain('inside the folders');
   expect(permissions.execute).toContain('outside the allowed folders');
 });
