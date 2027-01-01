@@ -17,7 +17,7 @@ public sealed record FileReadResult(
 /// File access. The path-root check is enforced here, on the device: the server may
 /// narrow the roots, never widen them (decision D6).
 /// </summary>
-public sealed class FsTools
+public sealed partial class FsTools
 {
     /// <summary>One file read may carry at most 1 MiB; a larger file returns E_RANGE_TOO_LARGE.</summary>
     public const int MaxReadBytes = 1024 * 1024;

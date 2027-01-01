@@ -128,8 +128,10 @@ it('uses only schema keywords the validator understands', () => {
   }
 });
 
-it('implements the seven original tools and move', () => {
+it('implements the seven original tools, move, and the Phase 2a filesystem set', () => {
   expect(ALL_TOOLS.filter(t => t.implemented).map(t => t.name).sort()).toEqual([
-    'fs_delete', 'fs_list', 'fs_move', 'fs_read', 'fs_write', 'get_system_info', 'run_command', 'search_files',
+    'fs_copy', 'fs_delete', 'fs_list', 'fs_mkdir', 'fs_move', 'fs_read', 'fs_read_binary', 'fs_read_text',
+    'fs_remove', 'fs_search', 'fs_stat', 'fs_write', 'fs_write_binary', 'fs_write_text', 'get_system_info',
+    'run_command', 'search_files',
   ]);
 });
