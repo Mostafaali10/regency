@@ -7,7 +7,7 @@ import { mutationReceipts, toolCalls } from '../db/schema.js';
 export type MutationClaim = {
   actionId: string;
   accountId: string;
-  clientId: string;
+  clientId: string | null;
   deviceId: string;
   tool: string;
   argsHash: Buffer;
@@ -73,9 +73,11 @@ export async function pruneReceipts(db: Database): Promise<void> {
 export async function reserveMutation(db: Database, claim: MutationClaim,
   argsShape: Record<string, string>): Promise<Reservation> {
   return db.transaction(async tx => {
+    // The receipt key is non-nullable. Only that key uses the legacy empty value.
+    const receiptClient = claim.clientId ?? '';
     const [won] = await tx
       .insert(mutationReceipts)
-      .values(claim)
+      .values({ ...claim, clientId: receiptClient })
       .onConflictDoNothing()
       .returning({ actionId: mutationReceipts.actionId });
 
@@ -108,7 +110,7 @@ export async function reserveMutation(db: Database, claim: MutationClaim,
 
     const same =
       row.accountId === claim.accountId &&
-      row.clientId === claim.clientId &&
+      row.clientId === receiptClient &&
       row.deviceId === claim.deviceId &&
       row.tool === claim.tool &&
       Buffer.from(row.argsHash).equals(claim.argsHash);
@@ -127,7 +129,7 @@ export async function saveReceipt(db: Pick<Database, "update">, claim: MutationC
       and(
         eq(mutationReceipts.actionId, claim.actionId),
         eq(mutationReceipts.accountId, claim.accountId),
-        eq(mutationReceipts.clientId, claim.clientId),
+        eq(mutationReceipts.clientId, claim.clientId ?? ''),
         eq(mutationReceipts.deviceId, claim.deviceId),
         eq(mutationReceipts.tool, claim.tool),
         eq(mutationReceipts.argsHash, claim.argsHash),

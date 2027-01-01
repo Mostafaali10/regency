@@ -118,10 +118,15 @@ The working directory check does not sandbox that program. A stolen client
 session with write or execute access can use that access without a second
 confirmation on the PC.
 
+A compromised server can dispatch writes and commands without any local
+authorization check. The agent does not independently verify the client's
+consent. An overwrite can destroy the previous contents of a file without
+calling fs_delete, so the delete approval offers no protection against it.
+
 Every mutation gets a tool_calls row before dispatch, including the client ID,
 device ID and timestamp. That row is the audit record for writes and commands.
 Neither produces a per-call approval row. A delete prompt also produces an
-approvals row with the local decision. Historical calls can lack a client ID.
+approvals row with the local decision. Historical calls and calls without a client identity have a null client ID.
 
 ## Change history
 

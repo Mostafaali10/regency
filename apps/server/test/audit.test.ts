@@ -614,7 +614,7 @@ describe('D09 mutation identity', () => {
   });
 
   async function call(key: unknown, overrides: {
-    name?: string; args?: object; client?: string; device?: string; account?: string; lose?: boolean; removeAudit?: boolean;
+    name?: string; args?: object; client?: string | null; device?: string; account?: string; lose?: boolean; removeAudit?: boolean;
   } = {}) {
     const endpoint = createJsonRpcHandler({
       config, database: database.db,
@@ -637,7 +637,7 @@ describe('D09 mutation identity', () => {
         name: overrides.name ?? 'fs_write', arguments: overrides.args ?? write, action_id: key,
       } }),
     }), { accountId: overrides.account ?? accountId, deviceId: overrides.device ?? DEVICE_ID,
-      clientId: overrides.client ?? 'test-client', scopes: [Scope.Write, Scope.Execute] });
+      clientId: overrides.client === null ? undefined : overrides.client ?? 'test-client', scopes: [Scope.Write, Scope.Execute] });
   }
 
   async function rows() {
@@ -706,6 +706,21 @@ describe('D09 mutation identity', () => {
       }
     }
     expect(await receipt()).toBeUndefined();
+  });
+
+  it('leaves the audit client null when absent and still binds retries to the original caller', async () => {
+    const key = randomUUID();
+    const device = randomUUID();
+    await database.db.insert(devices).values({
+      id: device, accountId, name: 'Local PC', keyAlg: 'ed25519',
+      publicKey: randomBytes(32), status: 'active',
+    });
+    expect((await call(key, { device, client: null })).status).toBe(200);
+    expect((await call(key, { device, client: null })).status).toBe(200);
+    expect((await call(key, { device, client: 'local-test-client' })).status).toBe(409);
+    const calls = await database.db.select({ clientId: toolCalls.clientId }).from(toolCalls)
+      .where(eq(toolCalls.deviceId, device));
+    expect(calls).toEqual([{ clientId: null }]);
   });
 
   it('D09 same id and args twice runs once, answers the first with the result and the retry with a receipt', async () => {

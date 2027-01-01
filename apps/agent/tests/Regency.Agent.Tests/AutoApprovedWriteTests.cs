@@ -7,9 +7,7 @@ using Regency.Agent.Journal;
 namespace Regency.Agent.Tests;
 
 /// <summary>
-/// The write the machine answered itself.
-///
-/// D19 only permits unattended data creation within the configured workspace.
+/// Legacy automatic tokens remain restricted to new workspace data.
 /// </summary>
 public sealed class AutoApprovedWriteTests : IDisposable
 {
@@ -48,12 +46,14 @@ public sealed class AutoApprovedWriteTests : IDisposable
         Assert.False(File.Exists(path));
     }
 
-    [Fact]
-    public async Task D06_AutomaticTokenNeverAllowsDeletion()
+    [Theory]
+    [InlineData("fs_delete")]
+    [InlineData("run_command")]
+    public async Task LegacyAutomaticTokensCannotDeleteOrExecute(string tool)
     {
         var path = Path.Combine(Workspace, "keep.txt");
         File.WriteAllText(path, "keep");
-        var outcome = await _dispatcher.ExecuteAsync("fs_delete", Args(new { path }),
+        var outcome = await _dispatcher.ExecuteAsync(tool, Args(new { path }),
             "delete", Token("delete", true), CancellationToken.None);
         Assert.Equal("E_APPROVAL_REQUIRED", outcome.ErrorCode);
         Assert.True(File.Exists(path));

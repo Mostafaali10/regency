@@ -440,7 +440,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             ? {
                 actionId,
                 accountId: caller.accountId,
-                clientId: caller.clientId ?? 'local-test-client',
+                clientId: caller.clientId ?? null,
                 deviceId: caller.deviceId,
                 tool: name,
                 argsHash: argsDigestOf(parsed.data as Record<string, unknown>),
