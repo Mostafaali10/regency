@@ -12,10 +12,13 @@ permissions:
   packages: write
 
 jobs:
-  images:
-    name: images
+  build:
+    name: build ${{ matrix.service }}
     runs-on: ubuntu-24.04
     strategy:
+      # A leg that fails must not cancel the other one mid-build. A cancelled leg can still have
+      # pushed its staging tag, and the publish job has to see both outcomes before it decides.
+      fail-fast: false
       matrix:
         include:
           - service: web
@@ -41,7 +44,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push
+      # Only the staging tag is pushed here. The commit and latest tags are created by the publish
+      # job below, and only once every service has built: a leg that pushes :sha by itself leaves a
+      # commit with one image published and the other missing, which is what happened to 1faac56e.
+      # The staging tag is keyed on the commit, so a retried run reuses it instead of adding another.
+      - name: Build and push the staging tag
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -49,8 +56,32 @@ jobs:
           push: true
           labels: org.opencontainers.image.revision=${{ github.sha }}
           build-args: REGENCY_BUILD_SHA=${{ github.sha }}
-          tags: |
-            ${{ steps.name.outputs.image }}:latest
-            ${{ steps.name.outputs.image }}:${{ github.sha }}
+          tags: ${{ steps.name.outputs.image }}:staging-${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  publish:
+    name: publish
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote both images, or neither
+        env:
+          IMAGE_PREFIX: ghcr.io/${{ github.repository }}-
+          RELEASE_SHA: ${{ github.sha }}
+          STAGING_SUFFIX: staging-${{ github.sha }}
+          SERVICES: web server
+        run: bash infra/scripts/promote-images.sh

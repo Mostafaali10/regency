@@ -233,6 +233,9 @@ jobs:
           bash infra/scripts/test-deploy-pin-sha.sh
           bash infra/scripts/test-deploy-migrations.sh
           bash infra/scripts/test-deploy-health.sh
+          # An image leg that fails must not leave the commit half-published, so the promote
+          # script is tested for the case where one of the two images never arrived.
+          bash infra/scripts/test-promote-images.sh
 
       - name: Build the server image
         id: server
