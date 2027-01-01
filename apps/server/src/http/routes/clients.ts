@@ -24,6 +24,12 @@ export function requestedClientScopes(value: unknown) {
   return [...scopes].sort();
 }
 
+function selectedDevice(query: unknown) {
+  const parsed = z.object({ device_id: z.uuid() }).safeParse(query);
+  if (!parsed.success) refuse(400, 'E_DEVICE_REQUIRED', 'A valid device_id is required.');
+  return parsed.data.device_id;
+}
+
 export type ClientOptions = {
   database: Database;
   config: Config;
@@ -42,19 +48,23 @@ export async function revokeClient(
   database: Database,
   authUserId: string,
   clientId: string,
+  deviceId: string,
 ): Promise<{ tokens: number; consents: number }> {
   return database.transaction(async tx => {
     const access = await tx
       .delete(authOauthAccessToken)
-      .where(and(eq(authOauthAccessToken.userId, authUserId), eq(authOauthAccessToken.clientId, clientId)))
+      .where(and(eq(authOauthAccessToken.userId, authUserId), eq(authOauthAccessToken.clientId, clientId),
+        eq(authOauthAccessToken.referenceId, deviceId)))
       .returning({ id: authOauthAccessToken.id });
     const refresh = await tx
       .delete(authOauthRefreshToken)
-      .where(and(eq(authOauthRefreshToken.userId, authUserId), eq(authOauthRefreshToken.clientId, clientId)))
+      .where(and(eq(authOauthRefreshToken.userId, authUserId), eq(authOauthRefreshToken.clientId, clientId),
+        eq(authOauthRefreshToken.referenceId, deviceId)))
       .returning({ id: authOauthRefreshToken.id });
     const consents = await tx
       .delete(authOauthConsent)
-      .where(and(eq(authOauthConsent.userId, authUserId), eq(authOauthConsent.clientId, clientId)))
+      .where(and(eq(authOauthConsent.userId, authUserId), eq(authOauthConsent.clientId, clientId),
+        eq(authOauthConsent.referenceId, deviceId)))
       .returning({ id: authOauthConsent.id });
     return { tokens: access.length + refresh.length, consents: consents.length };
   });
@@ -71,22 +81,33 @@ export async function setClientScopes(
   authUserId: string,
   clientId: string,
   scopes: string[],
+  deviceId: string,
 ): Promise<{ before: string[]; after: string[] } | null> {
   return database.transaction(async tx => {
     const [existing] = await tx
       .select({ id: authOauthConsent.id, scopes: authOauthConsent.scopes })
       .from(authOauthConsent)
-      .where(and(eq(authOauthConsent.userId, authUserId), eq(authOauthConsent.clientId, clientId)))
-      .limit(1);
+      .where(and(eq(authOauthConsent.userId, authUserId), eq(authOauthConsent.clientId, clientId),
+        eq(authOauthConsent.referenceId, deviceId)))
+      .limit(1).for('update');
     if (!existing) return null;
+    const allowed: string[] = requestedClientScopes(existing.scopes.filter(s => ['read', 'write', 'execute'].includes(s)));
+    if (scopes.some(scope => !allowed.includes(scope))) refuse(400, 'E_INVALID', 'New access needs consent.');
+    scopes = [...scopes, ...existing.scopes.filter(s => !['read', 'write', 'execute'].includes(s))];
     await tx
       .update(authOauthConsent)
       .set({ scopes, updatedAt: new Date() })
-      .where(and(eq(authOauthConsent.userId, authUserId), eq(authOauthConsent.clientId, clientId)));
-    await tx
-      .update(authOauthAccessToken)
-      .set({ scopes })
-      .where(and(eq(authOauthAccessToken.userId, authUserId), eq(authOauthAccessToken.clientId, clientId)));
+      .where(and(eq(authOauthConsent.userId, authUserId), eq(authOauthConsent.clientId, clientId),
+        eq(authOauthConsent.referenceId, deviceId)));
+    const tokens = await tx.select({ id: authOauthAccessToken.id, scopes: authOauthAccessToken.scopes })
+      .from(authOauthAccessToken)
+      .where(and(eq(authOauthAccessToken.userId, authUserId), eq(authOauthAccessToken.clientId, clientId),
+        eq(authOauthAccessToken.referenceId, deviceId))).for('update');
+    for (const token of tokens) {
+      await tx.update(authOauthAccessToken)
+        .set({ scopes: token.scopes.filter(scope => scopes.includes(scope)) })
+        .where(eq(authOauthAccessToken.id, token.id));
+    }
     return { before: existing.scopes ?? [], after: scopes };
   });
 }
@@ -124,11 +145,12 @@ export const clientRoutes: FastifyPluginAsync<ClientOptions> = async (app, optio
     if (!account) refuse(401, 'E_UNAUTHENTICATED', 'Sign-in required.');
     const authUserId = account.authUserId;
     if (!authUserId) refuse(404, 'E_NOT_FOUND', 'No such connection.');
+    const deviceId = selectedDevice(request.query);
     const { clientId } = request.params as { clientId: string };
     const scopes = requestedClientScopes((request.body as { scopes?: unknown } | undefined)?.scopes);
 
-    return authorized(database, account, request, { action: 'client.scopes', resourceId: clientId, scopes }, async tx => {
-      const change = await setClientScopes(database, authUserId, clientId, scopes);
+    return authorized(database, account, request, { action: 'client.scopes', resourceId: clientId, deviceId, scopes }, async tx => {
+      const change = await setClientScopes(tx, authUserId, clientId, scopes, deviceId);
       if (!change) refuse(404, 'E_NOT_FOUND', 'No such connection.');
       await tx.insert(auditEvents).values({
         accountId: account.id,
@@ -137,7 +159,7 @@ export const clientRoutes: FastifyPluginAsync<ClientOptions> = async (app, optio
         subjectType: 'client',
         subjectId: null,
         ip: sealIp(request.ip, config.keyRing),
-        meta: { clientId, before: change.before, after: change.after },
+        meta: { clientId, deviceId, before: change.before, after: change.after },
       });
       return { client_id: clientId, scopes: change.after };
     });
@@ -148,16 +170,18 @@ export const clientRoutes: FastifyPluginAsync<ClientOptions> = async (app, optio
     if (!account) refuse(401, 'E_UNAUTHENTICATED', 'Sign-in required.');
     const authUserId = account.authUserId;
     if (!authUserId) refuse(404, 'E_NOT_FOUND', 'No such connection.');
+    const deviceId = selectedDevice(request.query);
     const { clientId } = request.params as { clientId: string };
 
-    return authorized(database, account, request, { action: 'client.revoke', resourceId: clientId }, async tx => {
-      const { tokens, consents } = await revokeClient(database, authUserId, clientId);
+    return authorized(database, account, request, { action: 'client.revoke', resourceId: clientId, deviceId }, async tx => {
+      const { tokens, consents } = await revokeClient(tx, authUserId, clientId, deviceId);
       if (tokens === 0 && consents === 0) refuse(404, 'E_NOT_FOUND', 'No such connection.');
 
       await tx.insert(revocations).values({
         accountId: account.id,
         subjectType: 'client',
-        subjectId: clientId,
+        // A client revocation identifies one connection, including after a restore.
+        subjectId: JSON.stringify({ clientId, deviceId }),
         reason: 'client.revoked',
       });
       await tx.insert(auditEvents).values({
@@ -168,7 +192,7 @@ export const clientRoutes: FastifyPluginAsync<ClientOptions> = async (app, optio
         // A client id is the client's own identifier, not one of our uuids, so it rides in meta.
         subjectId: null,
         ip: sealIp(request.ip, config.keyRing),
-        meta: { clientId, tokens, consents },
+        meta: { clientId, deviceId, tokens, consents },
       });
       return { client_id: clientId, tokens, consents };
     });

@@ -14,6 +14,7 @@ export type DashboardDevice = {
   id: string;
   name: string;
   status: string;
+  scopes?: string[];
   /** Live socket right now, from the server; optional so an older payload still reads. */
   connected?: boolean;
   last_seen: string | null;

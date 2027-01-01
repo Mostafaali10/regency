@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { ConnectionsPanel } from "../../connections-panel";
 import ReadFilePanel from "../../read-file-panel";
 import { RefreshOnRestore } from "../../refresh-on-restore";
 import { notFound, redirect } from "next/navigation";
@@ -44,6 +45,8 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
         </p>
       </div>
 
+      {device.scopes && <p>Device permissions: {device.scopes.join(", ") || "None"}</p>}
+      <ConnectionsPanel device={{ id: device.id, name: device.name }} />
       <ReadFilePanel deviceId={device.id} />
 
       <p>

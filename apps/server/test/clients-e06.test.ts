@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { accounts, invitedEmails } from '../src/db/schema.js';
+import { accounts, invitedEmails, revocations } from '../src/db/schema.js';
 import {
   authOauthAccessToken,
   authOauthClient,
@@ -49,6 +49,7 @@ describe('E06: a connection can be revoked per client, which is what the consent
   it('lists the connection, refuses an unconfirmed revoke, and ends the tokens when it is done', async () => {
     const email = 'e06-' + Date.now() + '@example.test';
     const password = 'e06-password-123456';
+    const target = randomUUID();
     const clientId = 'connector-' + randomUUID();
     await database.db.insert(invitedEmails).values({ emailHash: hashEmail(email) }).onConflictDoNothing();
     await app.inject({
@@ -104,7 +105,7 @@ describe('E06: a connection can be revoked per client, which is what the consent
       id: randomUUID(),
       clientId,
       userId: user!.id,
-      referenceId: randomUUID(),
+      referenceId: target,
       scopes: ['read', 'write'],
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -114,6 +115,7 @@ describe('E06: a connection can be revoked per client, which is what the consent
       token: 'access-' + randomUUID(),
       clientId,
       userId: user!.id,
+      referenceId: target,
       scopes: ['read', 'write'],
       expiresAt: new Date(Date.now() + 3_600_000),
       createdAt: new Date(),
@@ -129,7 +131,7 @@ describe('E06: a connection can be revoked per client, which is what the consent
 
     const refused = await app.inject({
       method: 'POST',
-      url: '/api/clients/' + clientId + '/revoke',
+      url: '/api/clients/' + clientId + '/revoke?device_id=' + target,
       headers: { cookie, origin: config.PUBLIC_BASE_URL },
     });
     expect(refused.statusCode, refused.body).toBe(428);
@@ -139,7 +141,22 @@ describe('E06: a connection can be revoked per client, which is what the consent
       .where(and(eq(authOauthAccessToken.userId, user!.id), eq(authOauthAccessToken.clientId, clientId)));
     expect(stillThere).toHaveLength(1);
 
-    const outcome = await revokeClient(database.db, user!.id, clientId);
+    const headers = { cookie, origin: config.PUBLIC_BASE_URL };
+    const missing = await app.inject({ method: 'POST', url: '/api/clients/' + clientId + '/revoke', headers });
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json().code).toBe('E_DEVICE_REQUIRED');
+    const proof = await app.inject({ method: 'POST', url: '/api/step-up/sign-in', headers,
+      payload: { action: 'client.revoke', resourceId: clientId, deviceId: target } });
+    expect(proof.statusCode, proof.body).toBe(200);
+    const revoked = await app.inject({
+      method: 'POST', url: '/api/clients/' + clientId + '/revoke?device_id=' + target,
+      headers: { ...headers, 'x-regency-step-up': proof.json().proof },
+    });
+    expect(revoked.statusCode, revoked.body).toBe(200);
+    const outcome = revoked.json();
+    const subject = JSON.stringify({ clientId, deviceId: target });
+    const rows = await database.db.select().from(revocations).where(eq(revocations.subjectId, subject));
+    expect(rows).toHaveLength(1);
     expect(outcome.tokens).toBe(1);
     expect(outcome.consents).toBe(1);
 
@@ -156,6 +173,7 @@ describe('E06: a connection can be revoked per client, which is what the consent
   it('narrows what one connection may do, and brings its live token down with it', async () => {
     const email = 'e06-scopes-' + Date.now() + '@example.test';
     const password = 'e06-password-123456';
+    const target = randomUUID();
     const clientId = 'connector-' + randomUUID();
     await database.db.insert(invitedEmails).values({ emailHash: hashEmail(email) }).onConflictDoNothing();
     await app.inject({ method: 'POST', url: '/api/auth/sign-up/email', payload: { email, password, name: 'Scopes Owner' } });
@@ -192,7 +210,7 @@ describe('E06: a connection can be revoked per client, which is what the consent
       id: randomUUID(),
       clientId,
       userId: user!.id,
-      referenceId: randomUUID(),
+      referenceId: target,
       scopes: ['read', 'write'],
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -202,6 +220,7 @@ describe('E06: a connection can be revoked per client, which is what the consent
       token: 'access-' + randomUUID(),
       clientId,
       userId: user!.id,
+      referenceId: target,
       scopes: ['read', 'write'],
       expiresAt: new Date(Date.now() + 3_600_000),
       createdAt: new Date(),
@@ -211,7 +230,7 @@ describe('E06: a connection can be revoked per client, which is what the consent
     // Nothing changes without the passkey.
     const refused = await app.inject({
       method: 'PUT',
-      url: '/api/clients/' + clientId + '/scopes',
+      url: '/api/clients/' + clientId + '/scopes?device_id=' + target,
       headers: { cookie, origin: config.PUBLIC_BASE_URL },
       payload: { scopes: ['read'] },
     });
@@ -223,7 +242,7 @@ describe('E06: a connection can be revoked per client, which is what the consent
     expect(untouched!.scopes).toEqual(['read', 'write']);
 
     // The confirmed path: the consent row is what every call is filtered through, so it narrows.
-    const change = await setClientScopes(database.db, user!.id, clientId, ['read']);
+    const change = await setClientScopes(database.db, user!.id, clientId, ['read'], target);
     expect(change).toEqual({ before: ['read', 'write'], after: ['read'] });
 
     const [consentAfter] = await database.db
@@ -237,7 +256,38 @@ describe('E06: a connection can be revoked per client, which is what the consent
       .where(and(eq(authOauthAccessToken.userId, user!.id), eq(authOauthAccessToken.clientId, clientId)));
     expect(tokenAfter!.scopes).toEqual(['read']);
 
+    // A second consent for the same client is independent of the first device.
+    const deviceId = randomUUID();
+    await database.db.insert(authOauthConsent).values({
+      id: randomUUID(), clientId, userId: user!.id, referenceId: deviceId,
+      scopes: ['read', 'write', 'execute', 'profile'], createdAt: new Date(), updatedAt: new Date(),
+    });
+    await database.db.insert(authOauthAccessToken).values({
+      id: randomUUID(), token: randomUUID(), clientId, userId: user!.id, referenceId: deviceId,
+      scopes: ['read', 'write'], createdAt: new Date(), expiresAt: new Date(Date.now() + 3600000),
+    });
+    await setClientScopes(database.db, user!.id, clientId, ['read', 'execute'], deviceId);
+    const missing = await app.inject({
+      method: 'PUT', url: '/api/clients/' + clientId + '/scopes',
+      headers: { cookie, origin: config.PUBLIC_BASE_URL }, payload: { scopes: ['execute'] },
+    });
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json().code).toBe('E_DEVICE_REQUIRED');
+    const [narrowed] = await database.db.select().from(authOauthConsent)
+      .where(eq(authOauthConsent.referenceId, deviceId));
+    expect(narrowed!.scopes).toEqual(['read', 'execute', 'profile']);
+    const [limited] = await database.db.select().from(authOauthAccessToken)
+      .where(eq(authOauthAccessToken.referenceId, deviceId));
+    expect(limited!.scopes).toEqual(['read']);
+    await expect(setClientScopes(database.db, user!.id, clientId, ['read', 'write'], deviceId))
+      .rejects.toMatchObject({ statusCode: 400 });
+    expect(await revokeClient(database.db, user!.id, clientId, deviceId)).toEqual({ tokens: 1, consents: 1 });
+    const remaining = await database.db.select().from(authOauthConsent)
+      .where(eq(authOauthConsent.clientId, clientId));
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]!.scopes).toEqual(['read']);
+
     // An unknown connection is a 404, not a silent success.
-    expect(await setClientScopes(database.db, user!.id, 'no-such-client', ['read'])).toBeNull();
+    expect(await setClientScopes(database.db, user!.id, 'no-such-client', ['read'], target)).toBeNull();
   });
 });
