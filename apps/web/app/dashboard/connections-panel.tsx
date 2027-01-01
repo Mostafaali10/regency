@@ -156,7 +156,7 @@ export function ConnectionsPanel({ device }: { device?: { id: string; name: stri
               <button
                 type="button"
                 className="button secondary"
-                disabled={busy !== null}
+                disabled={busy !== null || !connection.device_id}
                 onClick={() => void revoke(connection)}
               >
                 {busy === connection.client_id ? "Updating…" : "Revoke"}
