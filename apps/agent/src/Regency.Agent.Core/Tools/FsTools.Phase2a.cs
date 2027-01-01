@@ -124,6 +124,18 @@ public sealed partial class FsTools
             return "E_BAD_ARGS";
         }
 
+        // A directory copied into itself walks forever: every file it writes appears in the source
+        // it is still enumerating. Refused before anything is created.
+        if (isDirectory)
+        {
+            var boundary = Path.TrimEndingDirectorySeparator(source) + Path.DirectorySeparatorChar;
+            if ((Path.TrimEndingDirectorySeparator(target) + Path.DirectorySeparatorChar)
+                .StartsWith(boundary, StringComparison.OrdinalIgnoreCase))
+            {
+                return "E_PATH_DENIED";
+            }
+        }
+
         var parent = Path.GetDirectoryName(target);
         if (parent is null || !IsWithinRoots(parent, out var resolvedParent) || EscapesThroughALink(resolvedParent))
         {
