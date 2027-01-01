@@ -29,11 +29,16 @@ internal static class Enrollment
         finally { Marshal.FreeHGlobal(buffer); }
     }
 
-    internal static void Create(Guid device)
+    internal static void Create(Guid device, string agentPath)
     {
         using var identity = WindowsIdentity.GetCurrent();
         if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator) || identity.IsSystem)
             throw new UnauthorizedAccessException();
+        // The broker refuses any caller that is not this image, so it is recorded once, here, and
+        // never guessed later. A relative path or a non-exe is a caller mistake, not a default.
+        if (string.IsNullOrWhiteSpace(agentPath) || !Path.IsPathFullyQualified(agentPath) ||
+            !Path.GetFileName(agentPath).EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("The agent image path must be a fully qualified .exe.", nameof(agentPath));
         var sid = identity.User!;
         var logon = Logon(identity);
         var acl = new RegistrySecurity();
@@ -53,7 +58,13 @@ internal static class Enrollment
             root.SetValue("Device", device.ToString());
             root.SetValue("User", sid.Value);
             root.SetValue("Logon", logon.Value);
-            root.SetValue("ApprovedActions", Array.Empty<string>(), RegistryValueKind.MultiString);
+            root.SetValue("AgentPath", Path.GetFullPath(agentPath));
+            // Re-running enrollment for the same device keeps the approvals a person already
+            // granted. A different device starts with none.
+            string[] keep = root.GetValue("Device") as string == device.ToString()
+                ? root.GetValue("ApprovedActions") as string[] ?? []
+                : [];
+            root.SetValue("ApprovedActions", keep, RegistryValueKind.MultiString);
             root.SetValue("ClientKey", ProtectedData.Protect(secret, enrollment.ToByteArray(), DataProtectionScope.CurrentUser));
             using var restricted = root.CreateSubKey("System");
             restricted.SetValue("ServiceKey", ProtectedData.Protect(secret, enrollment.ToByteArray(), DataProtectionScope.LocalMachine));
