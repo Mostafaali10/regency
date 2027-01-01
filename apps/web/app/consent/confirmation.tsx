@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 export type ConfirmationProps = {
   client: string;
   device: string;
-  permissions: string[];
+  permissions: string[] | null;
   onContinue: () => void;
 };
 
@@ -20,7 +20,9 @@ export function Confirmation({ client, device, permissions, onContinue }: Confir
       <h1>Client connected</h1>
       <p role="status"><strong>{client}</strong> is connected to <strong>{device}</strong>.</p>
       <h2>Permissions granted</h2>
-      <ul>{permissions.map(label => <li key={label}>{label}</li>)}</ul>
+      {permissions
+        ? <ul>{permissions.map(label => <li key={label}>{label}</li>)}</ul>
+        : <p>Could not verify permissions. Check the dashboard for this connection.</p>}
       <p>Returning to {client} in a few seconds to finish connecting.</p>
       <div className="doc-actions">
         <button className="button" type="button" onClick={onContinue}>Continue now</button>

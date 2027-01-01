@@ -183,6 +183,17 @@ async function issue(toolScopes: string, address = primaryEmail) {
   const code = location.searchParams.get('code');
   expect(code).toBeTruthy();
 
+  const client = await app.inject({
+    method: 'GET', url: '/api/auth/oauth2/public-client?client_id=' + encodeURIComponent(clientId),
+    headers: { cookie: cookies.header() },
+  });
+  expect(client.json().client_name).toBe('round trip');
+  const grants = await app.inject({ method: 'GET', url: '/api/clients', headers: { cookie: cookies.header() } });
+  expect(grants.json()).toContainEqual(expect.objectContaining({
+    client_id: clientId, device_id: selected, name: 'round trip',
+    scopes: scope.replace(' execute', '').split(' '),
+  }));
+
   const token = await app.inject({
     method: 'POST',
     url: '/api/auth/oauth2/token',

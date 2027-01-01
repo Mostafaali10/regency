@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
+import { grantedPermissions, permissions, registeredName } from './permissions';
 import { Confirmation } from './confirmation';
 
 let effect: () => () => void;
@@ -41,4 +42,24 @@ it('continues after six seconds and cancels the redirect on unmount', () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
   }
+});
+
+it('uses only the server grant for this client and device', () => {
+  const rows = [
+    { client_id: 'a', device_id: 'other', scopes: ['execute'] },
+    { client_id: 'b', device_id: 'pc', scopes: ['write'] },
+    { client_id: 'a', device_id: 'pc', scopes: ['read'] },
+  ];
+  expect(grantedPermissions(rows, 'a', 'pc')).toEqual(['Read files']);
+  expect(grantedPermissions(rows, 'a', 'unknown')).toBeNull();
+  expect(grantedPermissions([...rows, rows[2]!], 'a', 'pc')).toBeNull();
+});
+
+it('names the registered client and explains the local approval limits', () => {
+  expect(registeredName('id', 'Notes')).toBe('Notes');
+  expect(registeredName('id', ' ')).toBe('id');
+  expect(permissions.write).toContain('overwrite');
+  expect(permissions.write).toContain('append');
+  expect(permissions.write).toContain('one local click');
+  expect(permissions.execute).toContain('outside the allowed folders');
 });
