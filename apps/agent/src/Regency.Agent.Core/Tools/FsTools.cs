@@ -325,6 +325,14 @@ public sealed partial class FsTools
             return (false, "E_PATH_DENIED", null);
         }
 
+        // A root is the boundary itself, not a thing inside it. Quarantining one would take the
+        // user's whole folder in a single call, so it is refused here.
+        var boundary = Path.TrimEndingDirectorySeparator(resolved);
+        if (_roots.Any(root => string.Equals(Path.TrimEndingDirectorySeparator(root), boundary, StringComparison.OrdinalIgnoreCase)))
+        {
+            return (false, "E_PATH_DENIED", null);
+        }
+
         var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(resolved));
         using var parentPins = parent is null ? null : PinChain(parent, false);
         if (parentPins is null || !IsAllowed(resolved, out _)) return (false, "E_PATH_DENIED", null);

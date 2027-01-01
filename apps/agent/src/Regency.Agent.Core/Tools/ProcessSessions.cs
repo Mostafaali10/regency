@@ -245,8 +245,7 @@ public sealed class ProcessSessions : IDisposable
             return "E_NOT_FOUND";
         }
 
-        session.Kill(string.Equals(signal, "terminate", StringComparison.OrdinalIgnoreCase));
-        return null;
+        return session.Kill(string.Equals(signal, "terminate", StringComparison.OrdinalIgnoreCase)) ? null : "E_KILL_FAILED";
     }
 
     /// <summary>Forgets a session. A program that is still running is killed first unless forced.</summary>
@@ -504,19 +503,23 @@ public sealed class ProcessSessions : IDisposable
             }
         }
 
-        public void Kill(bool gentle)
+        public bool Kill(bool gentle)
         {
             try
             {
                 if (_process.HasExited)
                 {
-                    return;
+                    return true;
                 }
 
                 _process.Kill(entireProcessTree: true);
+                // Killing is a request. The answer is whether it exited, and a process that is
+                // still alive must never be reported as killed.
+                return _process.WaitForExit(5000);
             }
             catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
             {
+                return false;
             }
         }
 
