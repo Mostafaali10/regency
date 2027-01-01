@@ -25,6 +25,7 @@ internal sealed class BrokerHost : ServiceBase
         var device = Guid.Parse((string)root.GetValue("Device")!);
         var user = new SecurityIdentifier((string)root.GetValue("User")!);
         var logon = new SecurityIdentifier((string)root.GetValue("Logon")!);
+        var agentPath = root.GetValue("AgentPath") as string;
         using var system = root.OpenSubKey("System") ?? throw new UnauthorizedAccessException();
         var secret = ProtectedData.Unprotect((byte[])system.GetValue("ServiceKey")!, enrollment.ToByteArray(), DataProtectionScope.LocalMachine);
         var acl = BrokerPolicy.PipeAcl(service, logon);
@@ -43,7 +44,7 @@ internal sealed class BrokerHost : ServiceBase
                     await pipe.WaitForConnectionAsync(_stop.Token);
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                     deadline.CancelAfter(TimeSpan.FromSeconds(10));
-                    try { await Serve(pipe, secret, device, enrollment, user, logon, journal, deadline.Token); }
+                    try { await Serve(pipe, secret, device, enrollment, user, logon, agentPath, journal, deadline.Token); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException
                         or InvalidDataException or JsonException or OperationCanceledException) { pipe.Close(); }
                 }
@@ -54,7 +55,8 @@ internal sealed class BrokerHost : ServiceBase
     }
 
     internal static Task Serve(NamedPipeServerStream pipe, byte[] secret, Guid device, Guid enrollment,
-        SecurityIdentifier user, SecurityIdentifier logon, ActionJournal journal, CancellationToken ct)
+        SecurityIdentifier user, SecurityIdentifier logon, string? agentPath, ActionJournal journal,
+        CancellationToken ct, Func<int, string?>? imageOf = null)
     {
         bool Verify()
         {
@@ -65,7 +67,12 @@ internal sealed class BrokerHost : ServiceBase
                 ok = peer?.User == user && !new WindowsPrincipal(peer!).IsInRole(WindowsBuiltInRole.Administrator)
                     && Enrollment.Logon(peer!) == logon;
             });
-            return ok;
+            if (!ok) return false;
+            // The pipe is writable by this whole logon session, so the session is not an identity.
+            // The caller must be the agent image recorded at enrollment; anything unreadable,
+            // unrecorded or different is a refusal.
+            var image = (imageOf ?? PeerImage.Resolve)(PeerImage.ClientProcessId(pipe));
+            return PeerImage.Allowed(image, agentPath);
         }
         return BrokerProtocol.Serve(pipe, secret, Verify, request =>
         {
