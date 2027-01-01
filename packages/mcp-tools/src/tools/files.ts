@@ -28,9 +28,9 @@ export const FS_STAT = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_PATH_DENIED', 'E_FILE_UNREADABLE'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const FS_LIST = {
@@ -80,9 +80,9 @@ export const FS_READ_TEXT = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_PATH_DENIED', 'E_NOT_FOUND', 'E_RANGE_TOO_LARGE', 'E_NOT_TEXT'],
   class: 'R',
-  implemented: false,
+  implemented: true,
   aliasOf: 'fs_read',
 } as const satisfies ToolDefinition;
 
@@ -106,9 +106,9 @@ export const FS_READ_BINARY = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_PATH_DENIED', 'E_NOT_FOUND', 'E_RANGE_TOO_LARGE'],
   class: 'R',
-  implemented: false,
+  implemented: true,
   aliasOf: 'fs_read',
 } as const satisfies ToolDefinition;
 
@@ -135,9 +135,9 @@ export const FS_WRITE_TEXT = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_PATH_DENIED', 'E_EXISTS', 'E_TOO_LARGE'],
   class: 'M',
-  implemented: false,
+  implemented: true,
   aliasOf: 'fs_write',
 } as const satisfies ToolDefinition;
 
@@ -163,9 +163,9 @@ export const FS_WRITE_BINARY = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_PATH_DENIED', 'E_EXISTS', 'E_RANGE_TOO_LARGE', 'E_BAD_ARGS'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const FS_MKDIR = {
@@ -188,9 +188,9 @@ export const FS_MKDIR = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_PATH_DENIED', 'E_EXISTS', 'E_NOT_FOUND'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const FS_MOVE = {
@@ -242,9 +242,9 @@ export const FS_COPY = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_PATH_DENIED', 'E_NOT_FOUND', 'E_EXISTS', 'E_BAD_ARGS'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const FS_REMOVE = {
@@ -268,9 +268,9 @@ export const FS_REMOVE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_PATH_DENIED', 'E_NOT_FOUND'],
   class: 'M',
-  implemented: false,
+  implemented: true,
   aliasOf: 'fs_delete',
 } as const satisfies ToolDefinition;
 
@@ -297,9 +297,9 @@ export const FS_SEARCH = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_PATH_DENIED', 'E_NOT_FOUND'],
   class: 'R',
-  implemented: false,
+  implemented: true,
   aliasOf: 'search_files',
 } as const satisfies ToolDefinition;
 

@@ -21,7 +21,7 @@ public sealed record ToolOutcome(bool Ok, object? Result, string? ErrorCode, str
 /// credential and the device grant decided the call before it arrived, and the journal is what
 /// stops the same action id running twice.
 /// </summary>
-public sealed class ToolDispatcher
+public sealed partial class ToolDispatcher
 {
     private delegate Task<ToolOutcome> ToolHandler(JsonElement args, string actionId,
         System.Diagnostics.Stopwatch started, CancellationToken token);
@@ -58,6 +58,15 @@ public sealed class ToolDispatcher
             ["fs_delete"] = (a, _, timer, ct) => Task.FromResult(Delete(a, timer, ct)),
             ["fs_move"] = (a, _, timer, ct) => Task.FromResult(Move(a, timer, ct)),
             ["run_command"] = RunCommandAsync,
+            ["fs_stat"] = (a, actionId, timer, ct) => Task.FromResult(FsStat(a, timer)),
+            ["fs_read_text"] = FsReadTextAsync,
+            ["fs_read_binary"] = FsReadBinaryAsync,
+            ["fs_write_text"] = FsWriteTextAsync,
+            ["fs_write_binary"] = FsWriteBinaryAsync,
+            ["fs_mkdir"] = (a, actionId, timer, ct) => Task.FromResult(FsMkdir(a, timer)),
+            ["fs_copy"] = (a, actionId, timer, ct) => Task.FromResult(FsCopy(a, timer, ct)),
+            ["fs_remove"] = (a, actionId, timer, ct) => Task.FromResult(FsRemove(a, timer, ct)),
+            ["fs_search"] = (a, actionId, timer, ct) => Task.FromResult(FsSearch(a, timer, ct)),
         };
     }
 
