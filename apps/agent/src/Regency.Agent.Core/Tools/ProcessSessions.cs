@@ -20,6 +20,7 @@ public sealed record ProcessSessionInfo(
 /// </summary>
 public sealed record ProcessChunk(
     string Text,
+    string Stderr,
     long NextOffset,
     long Dropped,
     bool Truncated,
@@ -44,13 +45,12 @@ public sealed class ProcessSessions : IDisposable
     private readonly object _gate = new();
     private readonly Dictionary<string, Session> _sessions = new(StringComparer.Ordinal);
     private readonly Func<string, bool> _allowedDirectory;
-    private readonly Action<string, string, long>? _journal;
+    private Timer? _expiry;
     private bool _disposed;
 
-    public ProcessSessions(Func<string, bool> allowedDirectory, Action<string, string, long>? journal = null)
+    public ProcessSessions(Func<string, bool> allowedDirectory)
     {
         _allowedDirectory = allowedDirectory ?? throw new ArgumentNullException(nameof(allowedDirectory));
-        _journal = journal;
     }
 
     /// <summary>
@@ -104,6 +104,7 @@ public sealed class ProcessSessions : IDisposable
 
             var session = new Session(process);
             _sessions[session.Id] = session;
+            _expiry ??= new Timer(_ => { lock (_gate) Sweep(); }, null, IdleExpiry, TimeSpan.FromMinutes(1));
 
             session.Pump(process.StandardOutput, session.Stdout, () => session.OutClosed = true);
             session.Pump(process.StandardError, session.Stderr, () => session.ErrClosed = true);
@@ -279,7 +280,7 @@ public sealed class ProcessSessions : IDisposable
         }
     }
 
-    /// <summary>Expires idle sessions. Called on every entry point, so a quiet agent still expires.</summary>
+    /// <summary>Expires idle sessions when accessed or on the timer when the agent is quiet.</summary>
     private void Sweep()
     {
         var now = DateTime.UtcNow;
@@ -293,7 +294,11 @@ public sealed class ProcessSessions : IDisposable
             session.Kill(false);
             session.Dispose();
             _sessions.Remove(id);
-            _journal?.Invoke("process_expired", id, 0);
+        }
+        if (_sessions.Count == 0)
+        {
+            _expiry?.Dispose();
+            _expiry = null;
         }
     }
 
@@ -315,6 +320,7 @@ public sealed class ProcessSessions : IDisposable
             }
 
             _sessions.Clear();
+            _expiry?.Dispose();
         }
     }
 
@@ -432,9 +438,13 @@ public sealed class ProcessSessions : IDisposable
             bool running;
             int? exitCode;
 
+            string stderr;
+            long next;
             lock (_streamGate)
             {
                 dropped = _droppedOut;
+                next = dropped + _stdout.Length;
+                stderr = _stderr.ToString();
                 var start = (int)Math.Clamp(offset - dropped, 0, _stdout.Length);
                 text = _stdout.ToString(start, _stdout.Length - start);
             }
@@ -442,7 +452,7 @@ public sealed class ProcessSessions : IDisposable
             running = Running;
             exitCode = running ? null : SafeExitCode();
 
-            return new ProcessChunk(text, dropped + _stdout.Length, dropped, dropped > offset, running, exitCode);
+            return new ProcessChunk(text, stderr, next, dropped, dropped > offset, running, exitCode);
         }
 
         private int? SafeExitCode()

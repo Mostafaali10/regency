@@ -239,8 +239,9 @@ internal sealed class TrayContext : ApplicationContext
         var token = _channelCancellation.Token;
         _channelTask = Task.Run(async () =>
         {
-            await client.RunAsync(token).ConfigureAwait(false);
-            await client.DisposeAsync().ConfigureAwait(false);
+            using (dispatcher)
+            await using (client)
+                await client.RunAsync(token).ConfigureAwait(false);
         }, CancellationToken.None);
     }
 

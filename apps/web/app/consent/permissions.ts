@@ -6,8 +6,8 @@
  * the privileged broker only when the machine itself carries the `fs.admin` grant.
  */
 export const permissions: Record<string, string> = {
-  'devices.read': 'Read files',
-  'devices.control': 'Read, create, overwrite, append, move and delete files, inside the folders the agent is allowed to reach, and run programs. Programs have the Windows account’s rights, including outside the allowed folders. Privileged actions need the machine to carry the fs.admin grant as well.',
+  'devices.read': 'Read files in allowed folders, view screenshots and window controls, and read clipboard text, process output, device details and account checkpoints.',
+  'devices.control': 'Includes read access to files, screenshots, the clipboard, process output and account checkpoints. Control the mouse and keyboard, change the clipboard, save checkpoints and reserve devices. Create, overwrite, append, move and delete files inside the folders the agent is allowed to reach, and run programs. Programs have the Windows account’s rights, including outside the allowed folders. Privileged actions need the machine to carry the fs.admin grant as well.',
   openid: 'Identify your account',
   profile: 'View your profile',
   email: 'View your email address',

@@ -11,8 +11,8 @@ import { sendWithStepUp, stepUpMessage } from "./passkey-client";
  * covers changing files and running programs together, as YourHand's does.
  */
 const CLIENT_SCOPES: { scope: string; label: string }[] = [
-  { scope: "devices.read", label: "read" },
-  { scope: "devices.control", label: "change files and run programs" },
+  { scope: "devices.read", label: "read files, desktop, clipboard, process output and checkpoints" },
+  { scope: "devices.control", label: "control the desktop, change files and run programs" },
 ];
 
 type Connection = {

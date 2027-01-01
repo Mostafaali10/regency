@@ -10,10 +10,7 @@ namespace Regency.Agent.Core.Tools;
 /// </summary>
 public sealed partial class ToolDispatcher
 {
-    private ProcessSessions Sessions => _sessionStore ??= new ProcessSessions(
-        directory => _fs.IsAllowed(directory, out _));
-
-    private ProcessSessions? _sessionStore;
+    private readonly ProcessSessions Sessions;
 
     private static string DefaultDirectory() => Environment.CurrentDirectory;
 
@@ -208,6 +205,7 @@ public sealed partial class ToolDispatcher
             {
                 session_id = sessionId,
                 stdout = chunk.Text,
+                stderr = chunk.Stderr,
                 next_offset = chunk.NextOffset,
                 dropped = chunk.Dropped,
                 truncated = chunk.Truncated,

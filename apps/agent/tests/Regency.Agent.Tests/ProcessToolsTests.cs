@@ -26,10 +26,76 @@ public sealed class ProcessToolsTests : IDisposable
 
     public void Dispose()
     {
+        _dispatcher.Dispose();
         TryDelete(_root);
     }
 
     private static JsonElement Args(object value) => JsonSerializer.SerializeToElement(value);
+
+    [Fact]
+    public async Task DispatcherEnforcesCatalogueSizeAndReportsHostResources()
+    {
+        var info = Result(await Call("get_system_info", new { }));
+        Assert.True(info.GetProperty("memory_bytes").GetInt64() > 0);
+        Assert.False(string.IsNullOrEmpty(info.GetProperty("cpu").GetString()));
+        Assert.Equal("E_RANGE_TOO_LARGE", (await Call("ping_device", new { device = new string('x', 1048577) })).ErrorCode);
+    }
+
+    [Fact]
+    public async Task BridgeUsesManagedSessionsOnly()
+    {
+        var start = await Call("start_process", new { command = "cmd /q", shell = "cmd" });
+        var pid = Result(start).GetProperty("pid").GetInt32();
+        Assert.True((await Call("interact_with_process", new { pid, input = "echo hello\r\nexit\r\n" })).Ok);
+        var read = await Call("read_process_output", new { pid, timeout_ms = 3000 });
+        Assert.Contains("hello", Result(read).GetProperty("text").GetString());
+        Assert.Equal("E_NOT_FOUND", (await Call("read_process_output", new { pid = -1 })).ErrorCode);
+        Assert.Equal("E_NOT_FOUND", (await Call("interact_with_process", new { pid = -1, input = "x" })).ErrorCode);
+    }
+
+    [Fact]
+    public async Task BridgeRespectsRootsAndCatalogue()
+    {
+        var path = Path.Combine(_root, "data.txt");
+        Assert.True((await Call("write_file", new { path, content = "abc" })).Ok);
+        Assert.True((await Call("write_file", new { path, content = "d", mode = "append" })).Ok);
+        Assert.Equal("bc", Result(await Call("read_file", new { path, offset = 1, length = 2 })).GetProperty("text").GetString());
+        Assert.Contains("abcd", Result(await Call("read_multiple_files", new { paths = new[] { path } })).GetRawText());
+        Assert.Equal("E_RANGE_TOO_LARGE", (await Call("read_multiple_files", new { paths = Enumerable.Repeat(path, 9) })).ErrorCode);
+        File.WriteAllText(path, new string('a', 256 * 1024 + 1));
+        Assert.Equal("E_RANGE_TOO_LARGE", (await Call("read_multiple_files", new { paths = new[] { path } })).ErrorCode);
+        Assert.Contains("data.txt", Result(await Call("list_directory", new { path = _root })).GetRawText());
+        Assert.Equal("E_PATH_DENIED", (await Call("read_file", new { path = Path.GetTempPath() })).ErrorCode);
+        Assert.Contains("read_file", Result(await Call("list_device_tools", new { })).GetRawText());
+        Assert.True((await Call("call_device_tool", new { tool = "get_config" })).Ok);
+        foreach (var tool in new[] { "windows_admin", "call_device_tool", "unknown" })
+            Assert.Equal("E_UNKNOWN_TOOL", (await Call("call_device_tool", new { tool })).ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("ping_device")]
+    [InlineData("get_config")]
+    [InlineData("session_state")]
+    [InlineData("computer_doctor")]
+    [InlineData("list_devices")]
+    [InlineData("checkpoint_save")]
+    [InlineData("checkpoint_get")]
+    [InlineData("checkpoint_list")]
+    [InlineData("device_lock_status")]
+    [InlineData("acquire_device_lock")]
+    [InlineData("release_device_lock")]
+    public async Task DeviceRespondsWithoutRetainingTaskContent(string tool)
+    {
+        var response = await Call(tool, new { });
+        Assert.True(response.Ok);
+        Assert.NotNull(response.Result);
+    }
+
+    [Fact]
+    public async Task OfficeRefusesUnknownApplications()
+    {
+        Assert.Equal("E_BAD_ARGS", (await Call("office_probe", new { application = "unknown" })).ErrorCode);
+    }
 
     private Task<ToolOutcome> Call(string tool, object args) =>
         _dispatcher.ExecuteAsync(tool, Args(args), $"action-{Interlocked.Increment(ref _action)}", CancellationToken.None);

@@ -104,3 +104,10 @@ agents in parallel. The response reports `stop: acknowledged` or `stop: offline`
 when no agent was connected. A missing acknowledgement from a connected agent
 returns HTTP 504 with `E_STOP_UNCONFIRMED` and drops the socket. Access stays
 blocked. Check that machine directly before assuming its work stopped.
+
+## Task state
+
+The server stores task checkpoints and advisory device locks in PostgreSQL under the signed-in account (D31).
+Save a new task with `expected_revision` zero. Each save increments the revision. A stale revision returns
+`E_EXISTS`. Only the matching task can release its marker. Markers never block commands.
+The device acknowledges calls and journals mutation IDs without receiving checkpoint content.

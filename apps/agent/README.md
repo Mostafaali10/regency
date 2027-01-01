@@ -8,8 +8,8 @@
 | `Regency.Agent` | Host, tray, config, WebSocket client | The signed-in user |
 | `Regency.Agent.Core` | Tools: files, exec, processes, system info | The signed-in user |
 | `Regency.Agent.Journal` | Guarded-action journal: hash, fsync, fail-closed | The signed-in user |
-| `Regency.Agent.Native` | UI automation and CDP | The signed-in user |
-| `Regency.PrivilegedService` | Privileged broker over a named pipe | LocalSystem, opt-in |
+| `Regency.Agent.Native` | Windows desktop tools. CDP is planned for Phase 3. | The signed-in user |
+| `Regency.PrivilegedService` | Named pipe placeholder. No privileged operations are implemented. | Planned opt-in LocalSystem service |
 
 ## No prompt, and the journal that replaces it
 Nothing on this machine asks a person before a tool runs (D29). The token's scope, the client's
@@ -21,6 +21,13 @@ request carrying an id the journal already holds is refused with `E_ACTION_REPLA
 reply can be retried without the action running twice. An entry still reserved when the process
 stopped is marked Unknown on the next start, not Failed: nobody can say whether it ran, and the id
 is never replayed.
+
+## Desktop access
+
+Read access includes screen capture, window inspection, UI Automation and clipboard text.
+Control adds keyboard, pointer, clipboard changes, launch and batch actions. The agent checks for
+an unlocked session before input. A preview is valid for one mapped action within 30 seconds.
+Screenshots travel as MCP image blocks. The server does not persist them.
 
 ## Install
 - Per-user, under the user profile. Never Program Files, never a machine-wide service.

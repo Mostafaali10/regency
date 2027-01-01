@@ -128,11 +128,14 @@ it('uses only schema keywords the validator understands', () => {
   }
 });
 
-it('implements the seven original tools, move, the Phase 2a filesystem set and the Phase 2b process set', () => {
+it('implements exactly the catalogue through Phase 2e', () => {
   expect(ALL_TOOLS.filter(t => t.implemented).map(t => t.name).sort()).toEqual([
+    'native_call', 'native_batch', 'desktop_batch', 'click_preview', 'semantic_batch', 'focus_window', 'ui_invoke', 'ui_set_value', 'mouse', 'scroll', 'hotkey', 'type_text', 'clipboard_set', 'launch_app', 'ui_click', 'ui_type',
+    'observe_desktop', 'semantic_snapshot', 'screenshot', 'list_windows', 'foreground_window', 'ui_tree', 'ui_find', 'clipboard_get', 'wait_window',
     'exec_command', 'fs_copy', 'fs_delete', 'fs_list', 'fs_mkdir', 'fs_move', 'fs_read', 'fs_read_binary',
     'fs_read_text', 'fs_remove', 'fs_search', 'fs_stat', 'fs_write', 'fs_write_binary', 'fs_write_text',
     'get_system_info', 'process_close_stdin', 'process_forget', 'process_kill', 'process_read',
     'process_sessions', 'process_start', 'process_write', 'run_command', 'search_files',
-  ]);
+    'list_devices', 'checkpoint_save', 'checkpoint_get', 'checkpoint_list', 'device_lock_status', 'acquire_device_lock', 'release_device_lock', 'ping_device', 'office_probe', 'session_state', 'computer_doctor', 'list_device_tools', 'call_device_tool', 'start_process', 'interact_with_process', 'read_process_output', 'list_directory', 'read_file', 'read_multiple_files', 'write_file', 'get_config',
+  ].sort());
 });

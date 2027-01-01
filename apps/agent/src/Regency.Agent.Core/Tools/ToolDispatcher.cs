@@ -21,8 +21,9 @@ public sealed record ToolOutcome(bool Ok, object? Result, string? ErrorCode, str
 /// credential and the device grant decided the call before it arrived, and the journal is what
 /// stops the same action id running twice.
 /// </summary>
-public sealed partial class ToolDispatcher
+public sealed partial class ToolDispatcher : IDisposable
 {
+    public void Dispose() => Sessions.Dispose();
     private delegate Task<ToolOutcome> ToolHandler(JsonElement args, string actionId,
         System.Diagnostics.Stopwatch started, CancellationToken token);
     private readonly Dictionary<string, ToolHandler> _handlers;
@@ -42,8 +43,10 @@ public sealed partial class ToolDispatcher
         string? agentVersion = null)
     {
         _fs = fs ?? throw new ArgumentNullException(nameof(fs));
+        _desktop = new Regency.Agent.Native.Desktop { AllowedPath = path => _fs.IsAllowed(path, out _) };
         _journal = journal;
         _exec = new ExecTools(_fs);
+        Sessions = new ProcessSessions(directory => _fs.IsAllowed(directory, out _));
         _search = new SearchTools(_fs);
         _agentVersion = agentVersion;
         _quarantineDirectory = quarantineDirectory
@@ -75,7 +78,28 @@ public sealed partial class ToolDispatcher
             ["process_kill"] = (a, actionId, timer, ct) => Task.FromResult(ProcessKill(a, timer)),
             ["process_close_stdin"] = (a, actionId, timer, ct) => Task.FromResult(ProcessCloseStdin(a, timer)),
             ["process_forget"] = (a, actionId, timer, ct) => Task.FromResult(ProcessForget(a, timer)),
+            ["ping_device"] = (_, _, t, _) => Done(new { pong = true }, t),
+            ["session_state"] = (_, _, t, _) => Done(SessionState(), t),
+            ["computer_doctor"] = (_, _, t, _) => Done(new { session = SessionState(), os = Environment.OSVersion.VersionString,
+                background = true, native_helper = true, cdp = false }, t),
+            ["office_probe"] = (a, _, t, _) => Task.FromResult(Office.OfficeProbe.Run(OptionalString(a, "application") ?? "all", t)),
+            ["list_device_tools"] = (_, _, t, _) => Done(new { tools = HandledTools.Where(BridgeTarget).Order().ToArray() }, t),
+            ["call_device_tool"] = CallDeviceTool,
+            ["get_config"] = (_, _, t, _) => Done(new { allowed_directories = _fs.Roots, max_read_bytes = FsTools.MaxReadBytes }, t),
+            ["start_process"] = BridgeStart,
+            ["interact_with_process"] = (a, _, t, ct) => BridgeOutput(a, true, t, ct),
+            ["read_process_output"] = (a, _, t, ct) => BridgeOutput(a, false, t, ct),
+            ["read_file"] = BridgeRead,
+            ["read_multiple_files"] = BridgeReadMany,
+            ["list_directory"] = (a, _, t, _) => Task.FromResult(List(a, t, 10)),
+            ["write_file"] = BridgeWrite,
         };
+        foreach (var name in AccountTools)
+            _handlers[name] = (_, _, t, _) => Done(new { acknowledged = true }, t);
+        foreach (var name in new[] { "observe_desktop", "semantic_snapshot", "screenshot", "list_windows", "foreground_window", "ui_tree", "ui_find", "clipboard_get", "wait_window" })
+            _handlers[name] = (a, _, t, ct) => DesktopCall(name, a, t, ct);
+        foreach (var name in new[] { "native_call", "native_batch", "desktop_batch", "click_preview", "semantic_batch", "focus_window", "ui_invoke", "ui_set_value", "mouse", "scroll", "hotkey", "type_text", "clipboard_set", "launch_app", "ui_click", "ui_type" })
+            _handlers[name] = (a, _, t, ct) => DesktopCall(name, a, t, ct);
     }
 
     /// <summary>Tools that change the machine, and therefore have to be journaled before they run.</summary>
@@ -91,6 +115,11 @@ public sealed partial class ToolDispatcher
 
         if (!_handlers.TryGetValue(tool, out var handler) || !ToolCatalogue.All[tool].Implemented)
             return ToolOutcome.Failed("E_UNKNOWN_TOOL", $"There is no tool named '{tool}'.", started.ElapsedMilliseconds);
+
+        if (args.ValueKind != JsonValueKind.Object)
+            return ToolOutcome.Failed("E_BAD_ARGS", "Expected an object.", started.ElapsedMilliseconds);
+        if (System.Text.Encoding.UTF8.GetByteCount(args.GetRawText()) > ToolCatalogue.All[tool].MaxPayloadBytes)
+            return ToolOutcome.Failed("E_RANGE_TOO_LARGE", Describe("E_RANGE_TOO_LARGE"), started.ElapsedMilliseconds);
 
         // Reserve first, and let a refusal stop the call. The reservation is the proof that this
         // action id had not already run, and it reaches the disk before anything is touched: a
@@ -350,7 +379,7 @@ public sealed partial class ToolDispatcher
             started.ElapsedMilliseconds);
     }
 
-    private ToolOutcome List(JsonElement args, System.Diagnostics.Stopwatch started)
+    private ToolOutcome List(JsonElement args, System.Diagnostics.Stopwatch started, int maxDepth = 3)
     {
         var path = RequiredString(args, "path");
         if (path is null)
@@ -360,8 +389,8 @@ public sealed partial class ToolDispatcher
 
         var limit = Math.Clamp(OptionalInt(args, "limit") ?? 200, 1, 500);
 
-        // The catalogue allows three levels. Deeper than that is a walk, and a walk is search_files.
-        var depth = Math.Clamp(OptionalInt(args, "depth") ?? 1, 1, 3);
+        // fs_list allows three levels and list_directory allows ten.
+        var depth = Math.Clamp(OptionalInt(args, "depth") ?? 1, 1, maxDepth);
 
         if (!_fs.IsAllowed(path, out var resolved))
         {
@@ -488,6 +517,8 @@ public sealed partial class ToolDispatcher
             runtime = Environment.Version.ToString(),
             agent_version = _agentVersion,
             processors = Environment.ProcessorCount,
+            cpu = Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(),
+            memory_bytes = new Microsoft.VisualBasic.Devices.ComputerInfo().TotalPhysicalMemory,
             uptime_seconds = Environment.TickCount64 / 1000,
             free_disk_bytes = freeDisk,
             total_disk_bytes = totalDisk,

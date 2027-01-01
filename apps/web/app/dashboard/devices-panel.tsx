@@ -27,18 +27,18 @@ type Device = {
 const SCOPE_LABELS: { scope: string; label: string; hint: string }[] = [
   {
     scope: "devices.read",
-    label: "read files",
-    hint: "Read text files in the folders this machine allows.",
+    label: "read files and view the desktop",
+    hint: "Read allowed files, screenshots, window controls, clipboard text, process output and account checkpoints.",
   },
   {
     scope: "devices.control",
-    label: "change files and run programs",
-    hint: "Create, overwrite, move and delete files, and run programs. Includes reading.",
+    label: "control the desktop, change files and run programs",
+    hint: "Includes reading, mouse and keyboard control, clipboard changes, task checkpoints and reservations.",
   },
   {
     scope: "fs.admin",
     label: "privileged actions",
-    hint: "Let the privileged service run the actions it allows on this machine, such as starting a service or an elevated program. Needs change files and run programs too.",
+    hint: "Reserved for the optional privileged service. This agent does not yet support privileged actions.",
   },
 ];
 

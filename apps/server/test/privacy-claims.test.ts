@@ -59,14 +59,16 @@ describe('R28 the privacy page against the schema', () => {
     expect(names).not.toContain('token');
   });
 
-  it('has no table that could hold what came off a machine', async () => {
+  it('allows only the D31 checkpoint content column and advisory lock identifiers', async () => {
     const result = await database.db.execute<{ table_name: string; column_name: string }>(sql`
       select table_name, column_name from information_schema.columns
       where table_schema = 'public'
         and column_name in ('content', 'body', 'stdout', 'stderr', 'output', 'payload', 'file_content')
       order by table_name, column_name
     `);
-    expect(result.rows).toEqual([]);
+    expect(result.rows).toEqual([{ table_name: 'task_checkpoints', column_name: 'content' }]);
+    expect(await columns('task_checkpoints')).toEqual(['account_id', 'task_id', 'revision', 'content']);
+    expect(await columns('device_locks')).toEqual(['account_id', 'device_id', 'task_id']);
   });
 
   
