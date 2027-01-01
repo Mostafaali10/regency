@@ -67,6 +67,14 @@ public sealed partial class ToolDispatcher
             ["fs_copy"] = (a, actionId, timer, ct) => Task.FromResult(FsCopy(a, timer, ct)),
             ["fs_remove"] = (a, actionId, timer, ct) => Task.FromResult(FsRemove(a, timer, ct)),
             ["fs_search"] = (a, actionId, timer, ct) => Task.FromResult(FsSearch(a, timer, ct)),
+            ["exec_command"] = ExecCommandAsync,
+            ["process_start"] = (a, actionId, timer, ct) => Task.FromResult(ProcessStart(a, timer)),
+            ["process_sessions"] = (a, actionId, timer, ct) => Task.FromResult(ProcessSessionsList(timer)),
+            ["process_read"] = (a, actionId, timer, ct) => Task.FromResult(ProcessRead(a, timer)),
+            ["process_write"] = (a, actionId, timer, ct) => Task.FromResult(ProcessWrite(a, timer)),
+            ["process_kill"] = (a, actionId, timer, ct) => Task.FromResult(ProcessKill(a, timer)),
+            ["process_close_stdin"] = (a, actionId, timer, ct) => Task.FromResult(ProcessCloseStdin(a, timer)),
+            ["process_forget"] = (a, actionId, timer, ct) => Task.FromResult(ProcessForget(a, timer)),
         };
     }
 
