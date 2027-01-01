@@ -66,7 +66,7 @@ export function Session() {
             {tick >= 50 && <div className="calls">
               <div><b>Regency</b><small>3 tool calls</small></div>
               <div>Check folder <span>{tick < 60 ? <i className="spinner" /> : "✓ 84 ms"}</span></div>
-              <div>Run command <span>{executed ? '✓ ' + [346,1850,212,458][index] + ' ms' : approved ? <><i className="spinner" /> Running</> : 'Pending approval'}</span></div>
+              <div>Run command <span>{executed ? '✓ ' + [346,1850,212,458][index] + ' ms' : approved ? <><i className="spinner" /> Running</> : 'Queued'}</span></div>
               {executed && <div>Verify result <span>{done ? '✓ 92 ms' : <><i className="spinner" /> Checking</>}</span></div>}
             </div>}
             {done && <p>{item.result}</p>}
@@ -79,9 +79,9 @@ export function Session() {
           <div className="inside">
             <code>PS C:\\{item.path}&gt; </code>
             {tick >= 60 && !approved && <div className="permit">
-              <small>Approval preview · On this PC</small>
+              <small>On this PC · checking the path</small>
               <code>{item.command}</code>
-              <span className={tick >= 84 ? 'tap' : ''}>Approve once</span>
+              <span className={tick >= 84 ? 'tap' : ''}>Inside your folders</span>
             </div>}
             {approved && <code><em>{item.command.split(' ')[0]!.slice(0, tick - 94)}</em>{item.command.slice(item.command.indexOf(' '), tick - 94)}{done ? '' : '▏'}</code>}
             {tick >= 125 && <div className="command-output"><code>{['12 matches · *.pdf','Store.Tests · net8.0','api.log · timeout','old-build.zip · 48 MB'][index]}</code></div>}
@@ -89,7 +89,7 @@ export function Session() {
             {done && <p>✓ {item.result}</p>}
           </div>
           <div className="stats">
-            <div><b>{Number(approved)}</b>Approved</div>
+            <div><b>{Number(approved)}</b>Started</div>
             <div><b>{Number(executed)}</b>Commands</div>
             <div><b>{Math.round(progress * item.count)}</b>{item.unit}</div>
           </div>
@@ -112,7 +112,7 @@ const stages = [
   ['Install the agent', 'Download the Windows package, verify its checksum and follow the installation guide.'],
   ['Link your Windows PC', 'Choose Link this PC in the tray, confirm on the computer and approve it in the dashboard.'],
   ['Connect your AI client', 'Add the MCP address and choose your computer and permissions.'],
-  ['Start chatting', 'Ask for a list of files in an allowed folder. Review sensitive requests on the PC.'],
+  ['Start chatting', 'Ask for a list of files in an allowed folder, then follow what ran in the activity list.'],
 ] as const;
 
 export function Setup() {

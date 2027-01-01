@@ -459,7 +459,7 @@ describe('D09 mutation identity', () => {
         async request(device, message) {
           effects.push(device + '/' + message.actionId);
           if (overrides.removeAudit) {
-            await database.db.delete(toolCalls).where(eq(toolCalls.id, message.toolCallId!));
+            await database.db.delete(toolCalls).where(eq(toolCalls.accountId, accountId));
           }
           if (overrides.lose) throw Object.assign(new Error('agent channel dropped'), { code: 'E_DEVICE_OFFLINE' });
           return { ok: true, result: { path: write.path, bytes_written: 8 }, elapsed_ms: 1 };

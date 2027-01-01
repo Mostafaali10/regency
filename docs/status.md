@@ -1,5 +1,33 @@
 # Component status
 
+### Phase 1 — the generated catalogue, `fs_move` and no per-call approval
+
+PR #74 merged as `70652a0`, with `PROTOCOL_VERSION` at 2. The 96-tool catalogue in
+`packages/mcp-tools` is compiled into the agent as `ToolCatalogue.g.cs`, and the agent advertises
+the eight tools it implements in `hello.capabilities`; the other 88 are in the catalogue with
+`Implemented = false`. `tools/list` offers a tool only when the definition is implemented, the
+caller's scope reaches it and the device advertised it, and a call to a tool the machine does not
+have is refused before it reaches the socket. An agent from before the catalogue advertises
+nothing and keeps the seven original tools. `fs_move` is implemented end to end: the definition,
+the dispatcher, same-volume moves inside one root, `create_parents`, no replacement of an existing
+destination, journaled like every other mutation. Held by `ToolDispatcherTests.cs`,
+`test/channel.test.ts` and `test/dispatch.test.ts`.
+
+D29 removes per-call device approval from all 96 tools, and this branch is that change.
+`requiresApproval` is gone from the catalogue; migration `0019_drop_approvals` drops the
+`approvals` table and `tool_calls.decision`; the four `E_APPROVAL_*` codes are gone;
+`approval_pending` and `approval_result` leave `MessageType`, and the channel parses and ignores
+them for one release so an installed agent is not cut off; the agent's prompt, `ApprovalPolicy`,
+`ApprovalSummary` and `ApprovalForm` are deleted; `PROTOCOL_VERSION` is 3.
+
+What authorises a call now is the token's scope intersected with the client's consent row for the
+device and the device grant, plus the account's stop switch. On the machine the checks that remain
+are the file roots, the working-directory check, the journal's replay refusal and each tool's own
+caps. A stolen client session that carries write or execute access can act with no local click,
+and a compromised server can dispatch any tool the device grant allows; D29 records that trade.
+The entries below that describe a prompt, an `approvals` row or an `E_APPROVAL_*` code are
+history; where one still reads as today's behaviour it is marked removed.
+
 ### R23 — page the operator waitlist
 
 The operator view fetches 25 records at a time. The server bounds pages at
@@ -114,6 +142,9 @@ value before retrying. The migration never rewrites existing data.
 | `tool_calls.decision` | requested, not_required, approved, denied | Yes |
 | `tool_calls.outcome` | running, ok, failed, unknown | Yes |
 | `approvals.decision` | approved, denied, expired, auto | Yes |
+
+Migration `0019_drop_approvals` (D29) later drops two of these eight checks with their
+columns: `tool_calls.decision` and `approvals.decision`.
 
 On isolated PostgreSQL 16.16, `pnpm --filter @regency/server exec vitest run test/state-check-constraints.test.ts`
 went from 11 failures and 36 passes on `7bba1fd` to 47/47. The tests cover
@@ -504,11 +535,12 @@ descendants even on ordinary parent exit. File writes and cross-volume
 quarantine copies check cancellation before replacement or source removal.
 A stop cannot undo a committed change or roll back a deletion already underway.
 
-Local tests in `pairing.test.ts` and `ChannelApprovalTests.cs` cover pending
-calls, prompt cancellation, resume proof reuse, mismatched and missing
-acknowledgements, staged append cancellation and process-tree exit. One
+Local tests in `pairing.test.ts` and, at the time, `ChannelApprovalTests.cs`
+covered pending calls, prompt cancellation, resume proof reuse, mismatched and
+missing acknowledgements, staged append cancellation and process-tree exit. One
 Windows run measured 21 ms from revoke to acknowledgement with both processes
-gone. Timing depends on the machine. Prompt tests use a simulated approval UI.
+gone. Timing depends on the machine. D29 deleted `ChannelApprovalTests.cs` with
+the prompt it tested.
 
 ### R22 — download complete audit exports across pages
 
@@ -526,14 +558,15 @@ The agent does not provision this folder. Only new UTF-8 `.txt` files directly
 inside it qualify for unattended creation. Use a simple name beginning with an
 ASCII letter or digit, followed by letters, digits, spaces, underscores or
 hyphens. The name including extension is limited to 128 characters. The agent
-rejects device names and binary control characters for automatic approval.
+rejects device names and binary control characters on this path.
 
 The beta quota is 256 files and 10 MiB total, counting existing files.
-Subdirectories and reparse entries disable automatic approval. The agent
-serializes unattended writes in process, recounts before the create-only move
-and never replaces a file on an automatic token. This is an approval threshold.
-It does not limit other applications or explicitly approved writes. All other
-permitted writes require a local prompt. Locked sessions refuse these calls.
+Subdirectories and reparse entries do not qualify. The agent serializes
+unattended writes in process, recounts before the create-only move and never
+replaces a file on this path. This is a path rule, not an approval
+step. It does not limit other applications or writes elsewhere in the roots.
+Under D29 every other permitted write runs with no prompt, and a create that
+fails this rule answers `E_PATH_DENIED`.
 
 D07 rejects alternate streams, multiple hard links and reparse components.
 The agent verifies opened file handles before reading or copying. D08 holds
@@ -586,10 +619,10 @@ executed).
 | Error responses | implemented | One handler for everything unhandled: 5xx logs the error and answers `{code:'E_INTERNAL'}` with no message, 4xx keeps the code and message. Tested against a database that refuses every connection, so the body is proven not to carry SQL, parameters or driver text |
 | Cookie parsing | implemented | A cookie value that cannot be decoded is skipped rather than thrown, so a corrupt or hostile cookie costs a 401 instead of a 500 |
 | `POST /mcp` | implemented and verified with a real client | JSON-RPC 2.0 over POST: `initialize`, `tools/list`, `tools/call`. An OAuth access token is verified by `requireMcpAuth` (signature against the auth server's JWKS, issuer, expiry, audience naming this endpoint) before a line of JSON-RPC runs, then mapped to the person's own device and the scopes the token carries; a token that asked for no tool scope gets read and no more. The development token still answers outside production. Verified end to end on 2026-12-24: Claude connected as a custom connector, listed tools, and a call ran on a real paired machine |
-| Approval refusal states | implemented | The four the plan names in 4.6(a) each have their own test: `E_APPROVAL_REQUIRED` (no token at all), `E_APPROVAL_EXPIRED` (a token past its window), `E_APPROVAL_MISMATCH` (a fresh token minted for a different action), and `E_NO_INTERACTIVE_SESSION` (nobody at the machine to ask). Reading needs no approval, and that is covered in the same suite |
+| Approval refusal states | removed (D29) | The four codes the plan named in 4.6(a) went with the prompt that raised them. `E_NO_INTERACTIVE_SESSION` stays in the protocol error table for compatibility and nothing emits it. A call is refused before dispatch for a scope the token does not carry (`E_SCOPE_DENIED`) or a device that is offline, paused or revoked (`E_DEVICE_OFFLINE`) |
 | Device grant | implemented | `device_accounts.scope` is read on every MCP call and is the ceiling: a token cannot widen what the machine's owner allowed. `PUT /api/devices/:id/scopes` changes it from the dashboard, write and execute imply read, and the change writes a `device.scopes_changed` audit row. 5 cases in `test/device-scopes.test.ts` and 1 in `test/pairing.test.ts` |
 | Tool call trail | implemented | Every `tools/call` opens a `tool_calls` row before the request leaves the server and closes it with the outcome, the error code and the duration. `audit_events` gets one `tool.call` per call, and one `tool.refused` for a call the credential may not make. Arguments are stored as a shape and a digest, never as values: the path a call touched is not in the database. A failed audit write is logged and never fails the call. 6 cases in `test/audit.test.ts` |
-| Approval trail | implemented | The device's `approval_pending` writes an `approvals` row and an `approval.requested` event; its `approval_result` writes the decision and an `approval.approved`/`denied`/`expired` event; the row is consumed when the result it authorised is relayed. The device can answer before the insert lands, so the write is awaited rather than assumed. Proven in the same suite |
+| Approval trail | removed (D29) | There is no approval row to write. `0019_drop_approvals` dropped the table, and `approval_pending` and `approval_result` are parsed and ignored. What records a call is `tool_calls` and `audit_events`, above |
 | Agent channel through the tunnel | implemented | `mcp.wolfx.store` routes `/api`, `/mcp`, `/agent-ws` and `/.well-known` to the server and everything else to the dashboard. Before this, `/agent-ws` fell through to the dashboard and no agent could connect at all: the OAuth connector completed and every tool call answered `E_DEVICE_OFFLINE`. Verified with a real paired device answering `get_system_info` |
 | Invitation rule | tested locally | D23 admits members, operator invitations and valid personal invite redemptions. A session alone cannot access the dashboard or grant device consent. See R05 for HTTP tests and the limits of provider coverage. |
 | Personal invite links | written, never executed | Every account has one code (`accounts.invite_code`, minted on first read, backfilled by migration 0014). `GET /api/me` answers with the code, how many people it has admitted and the cap, and the dashboard header shows "Invite friends (n of 5)" in the account menu with the link and a copy button. The link is `https://<dashboard host>/join/<code>`, built from the browser's own origin because the join page is on the site and the API is a different host. `test/invites-signup.test.ts` covers the code, the count and the copy source; nothing has been rendered in a browser |
@@ -606,14 +639,15 @@ executed).
 | Device key | implemented | Ed25519 generated on the machine, seed sealed with DPAPI (current user) into `device.key`. A sealed file that will not open (copied from another PC or user) is replaced and the machine pairs again. 4 xunit cases in `DeviceKeyTests` |
 | Agent pairing flow | implemented | The window opens the browser for Google sign-in, receives the loopback redirect, shows the account email, and sends the public key only after the person clicks confirm. No code is typed and nothing is shown by the site for copying |
 | Agent channel client | implemented | Dials out to `/agent-ws`, signs the challenge nonce, sends `hello` after `auth_ok`, heartbeats every 25s, and reconnects with backoff. Verified against the running server with a real device row: state reached Connected and the server recorded `last_seen` and the agent version |
-| Local approval window | implemented | The agent can approve eligible new workspace text files automatically under D19 (see Batch 4). The trail records `auto`. Other writes, deletes, commands and privileged actions require local confirmation. A locked or noninteractive session cannot answer a prompt. |
-| `fs_write`, `fs_delete`, `run_command` | implemented | Reachable through the channel with an approval (above), except eligible data workspace creates (D19). `fs_write` creates, overwrites or appends inside the roots; `fs_delete` quarantines; `run_command` executes as described in `ExecTools` |
+| Local approval window | removed (D29) | Nothing on the machine asks a person before a tool runs. The dispatcher checks the tool is implemented and in the catalogue, reserves the action in the journal when the tool changes the machine, and runs it. The path roots, the working-directory check and each tool's caps are the machine's own limits |
+| `fs_write`, `fs_delete`, `run_command` | implemented | Reachable through the channel when the token's scope, the client's consent row and the device grant allow them, with no local prompt (D29). `fs_write` creates, overwrites or appends inside the roots; `fs_delete` quarantines; `run_command` executes as described in `ExecTools` |
+| `fs_move` | implemented | Moves or renames a file or folder inside one root to a destination inside the same root, on one volume, with `create_parents` on request. It never replaces an existing destination, and it is journaled like every other mutation. Phase 1 built it end to end; the capability gate means only an agent that advertises it is offered it |
 | `search_files`, `fs_list` depth | implemented | `search_files` matches a name or a regular expression inside text files under a root, returns the line and an excerpt, and is bounded by a result count, a 10-second budget and a 12-level depth. `fs_list` lists 1 to 3 levels breadth-first. Both are read-only and need no approval, which is why the caps are enforced on the device |
 | `fs_read` ranges | implemented | One call carries at most 1 MiB. A file that fits comes back whole with its sha256 and its total size. A larger one is refused with `E_RANGE_TOO_LARGE` and the total size, so the caller knows to ask for windows; with `offset` it gets up to `max_bytes` from there. Every range carries the whole file's digest and total, not the chunk's, so ranges that reassemble can be proved to be the same file. Two xunit cases: a file over the cap is refused whole and then read back in two ranges that equal the original bytes, and an offset past the end is refused |
 | Dashboard file read | implemented | `POST /api/devices/:id/read` takes the dashboard session, refuses a device the account does not own with 404 and a missing session with 401, checks the machine's grant with the same mapping the MCP path uses, and sends `fs_read` down the same channel and the same tool. The device page has a path box that shows the text, the byte count and how long the round trip took. 3 vitest cases in `test/device-read.test.ts`; the live timing on a real machine has not been measured from the page yet |
 | `get_system_info` | implemented | The fields the catalogue promises: host, OS, architecture, runtime version, agent version, processor count, uptime, free and total disk |
 | Device waiting for approval | implemented | A pending machine is closed with 4402 instead of 4401, so the agent keeps asking every 30 seconds and shows "waiting for approval in the dashboard" instead of deciding it was unlinked and stopping. The tray starts the channel after a pending pairing; the test approves the device and then connects it |
-| Agent tool tests | implemented | The Windows suite covers the D19 text-only workspace and quota, local approval for other writes, cancellation, command trees, journal concurrency, path guards and channel disconnects. |
+| Agent tool tests | implemented | The Windows suite covers the D19 text-only workspace and quota, the journal's replay refusal, cancellation, command trees, journal concurrency, path guards and channel disconnects. |
 | ActionJournal | implemented | Reserve/commit/fail/query with fsync. The reservation creates its file with CreateNew, so a second caller for the same action id is refused instead of overwriting the first. 7 xunit tests, including sixteen concurrent reservations. An action still reserved when the process stopped is marked Unknown on the next start, not Failed: nobody can say whether it ran, and the id is never replayed |
 | `FsTools` path check | implemented | Every path is resolved and checked against the roots before it is opened or created, and a path that leaves them through a link is refused. The check does not stop at the path: reads, writes and the content search re-check the final path of the handle they actually opened (`GetFinalPathNameByHandle`), `fs_list` proves each directory it walks through a handle before reading its names, and a file symlink inside a root is never read through. A write is written beside the target and moved into place, so a cancel cannot leave a truncated file, and a delete moves the file into a quarantine folder instead of destroying it. A call cancelled before it runs changes nothing: the dispatcher checks the token before any changing tool starts |
 | `ExecTools` | implemented | Runs the program with an argument list and no shell, so nothing in an argument can become a second command; both streams are capped at 64 KB, the process tree is killed on timeout, and a working directory outside the roots is refused before anything starts |
@@ -625,7 +659,7 @@ executed).
 | `infra/scripts/check-backup-remote.sh` | implemented | Proves the off-box target before a nightly run trusts it: writes a probe, reads it back byte for byte, deletes it, and checks the `pg_dump` major against the server. CI runs it against rclone's local backend and asserts it exits 64 when no remote is set. The provider-specific part is the rclone config, which `docs/backup.md` covers along with the restore drill |
 | `infra/scripts/test-backup-restore.sh` | implemented | Passed end to end on a real PostgreSQL 16.13, and it now drives `backup.sh` and `restore.sh` themselves rather than a parallel copy of their commands |
 | CI (`ci.yml`) | implemented | Running on GitHub since 2026-12-21. The node job reaches the database checks; the restore step is the one that failed and was fixed |
-| Channel rules | implemented | 2 vitest cases on the agent channel itself: a call to a device with no socket is refused with `E_DEVICE_OFFLINE`, and the fifth open call on one device is refused with `E_DEVICE_BUSY` instead of queueing, because a person can only read so many prompts at once |
+| Channel rules | implemented | 2 vitest cases on the agent channel itself: a call to a device with no socket is refused with `E_DEVICE_OFFLINE`, and the fifth open call on one device is refused with `E_DEVICE_BUSY` instead of queueing, because five open calls on one machine is the cap |
 | `tests/isolation` | implemented | The release gate, run as a named step in the CI `node` job against the same PostgreSQL, so a run where it fails cannot be called green |
 
 ## Known gaps that are decisions, not bugs
@@ -664,25 +698,29 @@ executed).
   generated schema pointing the client-resource foreign key at the resource row id instead of its
   identifier, which made every registration fail. Both are fixed, and `LOG_LEVEL=silent` now
   reaches better-auth's own logger, so the suite prints nothing it does not mean.
-- `tool_calls.decision` is a summary derived from the outcome: `approved` when a mutating call
-  succeeded, `denied` on `E_APPROVAL_REQUIRED`. The `approvals` row is the record of the local
-  decision, including automatic approvals. A call that times out while a prompt is open leaves `decision` at
-  `requested` and its approval row unconsumed.
+- `tool_calls.decision` and the `approvals` row it summarised are gone (D29, migration
+  `0019_drop_approvals`). A call's record is its `tool_calls` row and its `audit_events` rows:
+  outcome, error code, duration, and the shape and digest of its arguments.
 - A client that registers without naming scopes now registers with `read write execute` as
   well, because a connector that asked for the defaults got a token with no tool scope and was
   refused at every call (A01, `oauth-default-scopes.test.ts`). What a token may actually do is
   still the intersection of what it asked for, what the person consented to on a named device, and
-  that device's grant, and only D19 workspace creates qualify for automatic approval. Per-connector
-  grants (this client may write, that one may not) were the follow-up; E06 built the per-client
-  question of what the consent screen may promise before they exist. Per-client scopes are now
-  settable: the Connections panel narrows a connection's consent row (`PUT /api/clients/:clientId/scopes`),
-  the row every call is filtered through, and rewrites its live access tokens to match.
+  that device's grant, and nothing on the machine asks a person before a call runs (D29).
+  Per-connector grants (this client may write, that one may not) were the follow-up; E06 built the
+  per-client question of what the consent screen may promise before they exist. Per-client scopes
+  are now settable: the Connections panel narrows a connection's consent row
+  (`PUT /api/clients/:clientId/scopes`), the row every call is filtered through, and rewrites its
+  live access tokens to match.
 - The device grant has a switch on the dashboard: each machine lists read, change files and run
   programs, and changing one is a passkey step-up (`PUT /api/devices/:id/scopes`). Read stays shown
   as on and fixed while either of the others is on, because the server implies it.
-- `InteractiveSession` was measured on a locked machine on 2026-12-24 by running the agent's own code from a probe project: with LogonUI in the session it answered false, and the channel refuses with `E_NO_INTERACTIVE_SESSION`. The same measurement is why the check is what it is: `OpenInputDesktop` kept returning the session's `Default` desktop while the machine was locked, so the input desktop alone would have opened a prompt nobody could see. The lock-screen process is the signal that actually changes.
-- `approvals.session_id` is never filled: the MCP path authenticates with an access token, not a
-  dashboard session, so there is no session to point at.
+- `InteractiveSession` was measured on a locked machine on 2026-12-24 by running the agent's own
+  code from a probe project: with LogonUI in the session it answered false, and the channel
+  refused with `E_NO_INTERACTIVE_SESSION`. The same measurement is why the check was what it was:
+  `OpenInputDesktop` kept returning the session's `Default` desktop while the machine was locked,
+  so the input desktop alone would have opened a prompt nobody could see. The lock-screen process
+  is the signal that actually changes. D29 removed the prompt, so nothing calls the check now:
+  `InteractiveSession.cs` stays in the tree with no caller.
 - Nothing renders the trail yet. The dashboard timeline the plan asks for is not built, so these
   rows are readable only from the database.
 - Optional fields on the wire are `nullish`, not `optional`. The agent writes an absent field as
@@ -779,8 +817,8 @@ the model that asked. A retry of the same action id is answered from the stored 
 which holds `action_id`, `outcome` and an error code and no output at all: the server cannot both
 store nothing and replay it. When the receipt could not be committed, the call reports
 `E_ACTION_UNKNOWN` rather than success, because a retry that cannot find a receipt would otherwise
-have nothing to deduplicate on. A refusal the device stated, such as a denied approval or a scope
-that does not reach, comes back with its own code and message. `test/audit.test.ts` (D09) holds
+have nothing to deduplicate on. A refusal the device stated, such as a path outside its roots or
+a repeated action id, comes back with its own code and message. `test/audit.test.ts` (D09) holds
 the first, the third and the fourth.
 
 ### R26a — bound Docker logs for all four Compose services

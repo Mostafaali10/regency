@@ -66,7 +66,7 @@ function Remote() {
         <ul className="benefits">
           <li><b>Work with your own files</b>Choose the folders the agent can reach.</li>
           <li><b>Ask from your phone</b>Use a mobile client with your connector enabled.</li>
-          <li><b>Keep control on the PC</b>Commands wait for approval on that machine.</li>
+          <li><b>Keep control on the PC</b>Commands run only inside the folders the agent may reach.</li>
           <li><b>Stop access anywhere</b>Pause requests across your devices from the dashboard.</li>
         </ul>
         <div className="row"><a href="/download" className="button">Get the agent ↓</a><a href="/dashboard">Manage devices ↗</a></div>
@@ -101,7 +101,7 @@ function Examples() {
         <article className="tile"><div className="mini disk">
           <div>Local disk · 100 GB <strong className="capacity" aria-label="77 percent used" /></div><div className="meter"><i /></div>
           <div>System <small>49 GB</small></div><div>Projects <small>28 GB</small></div><div>Old builds <small>18 GB → 0 GB</small></div>
-        </div><h3>Troubleshooting</h3><p>Identify large archives before approving a cleanup.</p></article>
+        </div><h3>Troubleshooting</h3><p>Identify large archives before a cleanup.</p></article>
       </div>
     </section>
   );
@@ -121,7 +121,7 @@ export function Tour() {
       <section className="chapter reveal" id="security">
         <div className="chapter-head"><span className="eyebrow">Security</span><h2>You set the limits</h2></div>
         <div className="facts">
-          <div><b>On your PC</b>Approve commands, replacements and deletions locally.</div>
+          <div><b>On your PC</b>Work stays inside the folders you allow.</div>
           <div><b>In your account</b>Limit access separately for each device and client.</div>
           <div><b>In the audit trail</b>Review tool names and outcomes. Regency stores no command output.</div>
         </div>

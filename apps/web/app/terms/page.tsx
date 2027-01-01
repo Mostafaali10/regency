@@ -18,9 +18,9 @@ export default function TermsPage() {
       <div className="panel">
         <p className="muted">
           Regency is a control layer between an AI client you choose and a Windows PC you own. The
-          AI decides what to do; Regency carries the action out on your machine, and only after the
-          machine approves it. Regency is not the AI, and it does not choose what your assistant
-          asks for.
+          AI decides what to do; Regency carries the action out on your machine, and only when the
+          access you granted allows it. Regency is not the AI, and it does not choose what your
+          assistant asks for.
         </p>
       </div>
 
@@ -38,8 +38,9 @@ export default function TermsPage() {
         <ul className="muted">
           <li>Use it on machines you own or are allowed to control.</li>
           <li>
-            Read the approval before you give it. An approval is produced at your machine, and it is
-            what lets a write, a delete or a command run.
+            Decide what each client may do before you connect it. A write, a delete or a command runs
+            because you granted that client access to that machine, not because someone clicked at
+            the keyboard.
           </li>
           <li>Keep the machine and its Windows account safe: the agent runs with your rights.</li>
           <li>

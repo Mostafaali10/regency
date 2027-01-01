@@ -1,7 +1,7 @@
 export const permissions: Record<string, string> = {
   read: 'Read files',
-  write: 'Read, create, overwrite and append files without a local prompt. Each delete requires one local click on the PC.',
-  execute: 'Read files and run programs without a local prompt. Programs have the Windows account’s rights, including outside the allowed folders.',
+  write: 'Read, create, overwrite, append, move and delete files, inside the folders the agent is allowed to reach.',
+  execute: 'Read files and run programs. Programs have the Windows account’s rights, including outside the allowed folders.',
   openid: 'Identify your account',
   profile: 'View your profile',
   email: 'View your email address',

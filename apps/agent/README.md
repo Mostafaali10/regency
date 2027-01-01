@@ -1,22 +1,26 @@
 # apps/agent - the Windows agent
 
-.NET 10 LTS. Installs per-user, starts at login, shows a tray icon, dials out to the server, executes tools, and asks the local user before anything that changes the machine.
+.NET 10 LTS. Installs per-user, starts at login, shows a tray icon, dials out to the server, executes tools, and journals every change before it makes it.
 
 ## Projects
 | Project | Job | Runs as |
 |---|---|---|
-| `Regency.Agent` | Host, tray, config, WebSocket client, approval UI | The signed-in user |
+| `Regency.Agent` | Host, tray, config, WebSocket client | The signed-in user |
 | `Regency.Agent.Core` | Tools: files, exec, processes, system info | The signed-in user |
 | `Regency.Agent.Journal` | Guarded-action journal: hash, fsync, fail-closed | The signed-in user |
 | `Regency.Agent.Native` | UI automation and CDP | The signed-in user |
 | `Regency.PrivilegedService` | Privileged broker over a named pipe | LocalSystem, opt-in |
 
-## The approval flow (never bypass)
-1. A mutating request arrives with an id and nonce.
-2. The agent shows a local prompt: tool name, target path or the exact command line, and one plain sentence.
-3. The user approves. The approval is bound to that id and nonce, valid 60 seconds.
-4. No interactive session or a locked workstation means no approval - the call fails with `E_NO_INTERACTIVE_SESSION`.
-5. The journal reserves the action before any side effect. After a crash, an in-progress entry fails closed.
+## No prompt, and the journal that replaces it
+Nothing on this machine asks a person before a tool runs (D29). The token's scope, the client's
+consent and the device grant are checked on the server before a request is sent here. What this
+side enforces is its own file roots, the working-directory check and each tool's caps.
+
+The journal reserves the action before any side effect, keyed by `action_id`, with fsync. A second
+request carrying an id the journal already holds is refused with `E_ACTION_REPLAYED`, so a lost
+reply can be retried without the action running twice. An entry still reserved when the process
+stopped is marked Unknown on the next start, not Failed: nobody can say whether it ran, and the id
+is never replayed.
 
 ## Install
 - Per-user, under the user profile. Never Program Files, never a machine-wide service.
