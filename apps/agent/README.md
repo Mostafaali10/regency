@@ -22,6 +22,13 @@ reply can be retried without the action running twice. An entry still reserved w
 stopped is marked Unknown on the next start, not Failed: nobody can say whether it ran, and the id
 is never replayed.
 
+## Desktop access
+
+Read access includes screen capture, window inspection, UI Automation and clipboard text.
+Control adds keyboard, pointer, clipboard changes, launch and batch actions. The agent checks for
+an unlocked session before input. A preview is valid for one mapped action within 30 seconds.
+Screenshots travel as MCP image blocks. The server does not persist them.
+
 ## Install
 - Per-user, under the user profile. Never Program Files, never a machine-wide service.
 - Velopack for packaging and updates; the updater refuses any package not signed by our key once a certificate exists.

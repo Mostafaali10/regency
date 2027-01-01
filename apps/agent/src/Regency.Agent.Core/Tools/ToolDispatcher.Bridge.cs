@@ -15,7 +15,7 @@ public sealed partial class ToolDispatcher
     private static object SessionState()
     {
         var available = Channel.InteractiveSession.IsAvailable(out var desktop);
-        return new { locked = !available, desktop, native_input = false };
+        return new { locked = !available, desktop, native_input = available };
     }
 
     private static bool BridgeTarget(string name) =>
@@ -36,12 +36,21 @@ public sealed partial class ToolDispatcher
         return handler(nested, action, timer, ct);
     }
 
-    private Task<ToolOutcome> BridgeStart(JsonElement args, string action, Stopwatch timer, CancellationToken ct)
+    private async Task<ToolOutcome> BridgeStart(JsonElement args, string action, Stopwatch timer, CancellationToken ct)
     {
         var start = Sessions.Start(null, [], RequiredString(args, "command"), OptionalString(args, "shell"),
             _fs.Roots[0], true, false);
-        return start.Session is { } session ? Done(new { pid = session.Pid, session_id = session.SessionId }, timer)
-            : Task.FromResult(ToolOutcome.Failed(start.ErrorCode!, Describe(start.ErrorCode), timer.ElapsedMilliseconds));
+        if (start.Session is not { } session)
+            return ToolOutcome.Failed(start.ErrorCode!, Describe(start.ErrorCode), timer.ElapsedMilliseconds);
+        var timeout = Math.Clamp(OptionalInt(args, "timeout_ms") ?? 0, 0, 120000);
+        var chunk = Sessions.Read(session.SessionId, 0).Chunk;
+        while (chunk is { Running: true, Text.Length: 0 } && timer.ElapsedMilliseconds < timeout)
+        {
+            await Task.Delay(20, ct);
+            chunk = Sessions.Read(session.SessionId, 0).Chunk;
+        }
+        return await Done(new { pid = session.Pid, session_id = session.SessionId, text = chunk?.Text,
+            stderr = chunk?.Stderr, running = chunk?.Running, duration_ms = timer.ElapsedMilliseconds }, timer);
     }
 
     private async Task<ToolOutcome> BridgeOutput(JsonElement args, bool write, Stopwatch timer, CancellationToken ct)
@@ -65,7 +74,9 @@ public sealed partial class ToolDispatcher
         {
             var chunk = Sessions.Read(id, offset).Chunk;
             if (chunk is null) return ToolOutcome.Failed("E_NOT_FOUND", "Session ended.", timer.ElapsedMilliseconds);
-            if (!chunk.Running || chunk.Text.Length > 0 || timer.ElapsedMilliseconds >= timeout)
+            var ready = chunk.Text.Length > 0 && (OptionalBool(args, "wait_for_prompt") != true ||
+                chunk.Text.TrimEnd().EndsWith('>') || chunk.Text.TrimEnd().EndsWith('$'));
+            if (!chunk.Running || ready || timer.ElapsedMilliseconds >= timeout)
             {
                 var text = chunk.Text[..(int)Math.Min(length, chunk.Text.Length)];
                 return await Done(new { pid, text, next_offset = chunk.NextOffset - chunk.Text.Length + text.Length,

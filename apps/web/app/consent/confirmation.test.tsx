@@ -50,7 +50,11 @@ it('uses only the server grant for this client and device', () => {
     { client_id: 'b', device_id: 'pc', scopes: ['devices.control'] },
     { client_id: 'a', device_id: 'pc', scopes: ['devices.read'] },
   ];
-  expect(grantedPermissions(rows, 'a', 'pc')).toEqual(['Read files']);
+  expect(grantedPermissions(rows, 'a', 'pc')).toEqual([permissions['devices.read']]);
+  expect(permissions['devices.read']).toContain('Read files');
+  expect(permissions['devices.read']).toContain('screenshots');
+  expect(permissions['devices.read']).toContain('clipboard');
+  expect(permissions['devices.control']).toContain('keyboard');
   expect(grantedPermissions(rows, 'a', 'unknown')).toBeNull();
   expect(grantedPermissions([...rows, rows[2]!], 'a', 'pc')).toBeNull();
 });

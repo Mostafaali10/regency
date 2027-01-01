@@ -7,6 +7,87 @@ namespace Regency.Agent.Tests;
 
 public class DesktopTests
 {
+    [Theory]
+    [InlineData("native_call")]
+    [InlineData("native_batch")]
+    [InlineData("desktop_batch")]
+    [InlineData("click_preview")]
+    [InlineData("semantic_batch")]
+    [InlineData("focus_window")]
+    [InlineData("ui_invoke")]
+    [InlineData("ui_set_value")]
+    [InlineData("mouse")]
+    [InlineData("scroll")]
+    [InlineData("hotkey")]
+    [InlineData("type_text")]
+    [InlineData("clipboard_set")]
+    [InlineData("launch_app")]
+    [InlineData("ui_click")]
+    [InlineData("ui_type")]
+    public async Task InputRequiresJournalAndUnlockedSession(string name)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var fs = new FsTools([folder.FullName]);
+            var args = JsonSerializer.SerializeToElement(new { });
+            using var missing = new ToolDispatcher(fs);
+            Assert.Equal("E_NO_JOURNAL", (await missing.ExecuteAsync(name, args, "test", default)).ErrorCode);
+            var journal = new Regency.Agent.Journal.ActionJournal(Path.Combine(folder.FullName, "journal"));
+            using var device = new ToolDispatcher(fs, journal) { DesktopAvailable = () => false };
+            Assert.Equal("E_NO_INTERACTIVE_SESSION", (await device.ExecuteAsync(name, args, "test", default)).ErrorCode);
+            Assert.Equal("E_ACTION_REPLAYED", (await device.ExecuteAsync(name, args, "test", default)).ErrorCode);
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(150)]
+    [InlineData(200)]
+    public void PreviewPixelsMapToPhysicalWindow(int scale)
+    {
+        var rect = new System.Drawing.Rectangle(-1200, 20, 8 * scale, 6 * scale);
+        var p = Desktop.PixelMap(rect, 400, 300, 800, 600);
+        Assert.Equal(-1200 + 4 * scale, p.X);
+        Assert.Equal(20 + 3 * scale, p.Y);
+        Assert.Throws<DesktopError>(() => Desktop.PixelMap(rect, 800, 300, 800, 600));
+    }
+
+    [Fact]
+    public void BatchDeadlineStopsBeforeTheNextStep()
+    {
+        var desktop = new Desktop();
+        var args = JsonSerializer.SerializeToElement(new
+        {
+            timeout_ms = 500, continue_on_error = true,
+            steps = new object[] { new { action = "sleep", ms = 5000 }, new { action = "ping" } },
+        });
+        var error = Assert.Throws<DesktopError>(() => desktop.Act("native_batch", args, () => true, default));
+        Assert.Equal("E_TIMEOUT", error.Message);
+    }
+
+    [Fact]
+    public void LaunchRefusesAFileOutsideConfiguredRoots()
+    {
+        var desktop = new Desktop { AllowedPath = _ => false };
+        var args = JsonSerializer.SerializeToElement(new { file = Path.Combine(Path.GetTempPath(), "denied.txt") });
+        Assert.Equal("E_PATH_DENIED", Assert.Throws<DesktopError>(() =>
+            desktop.Act("launch_app", args, () => true, default)).Message);
+    }
+
+    [Fact]
+    public void RejectsNestedBatchesAndStopsOrContinuesAsRequested()
+    {
+        var desktop = new Desktop();
+        object Run(string name, object args) => desktop.Act(name, JsonSerializer.SerializeToElement(args), () => true, default);
+        Assert.Equal("E_BAD_ARGS", Assert.Throws<DesktopError>(() => Run("native_call", new { action = "batch" })).Message);
+        var steps = new[] { new { action = "unknown" }, new { action = "ping" } };
+        Assert.Throws<DesktopError>(() => Run("native_batch", new { steps }));
+        var results = JsonSerializer.SerializeToElement(Run("native_batch", new { steps, continue_on_error = true })).GetProperty("results");
+        Assert.Equal(2, results.GetArrayLength());
+        Assert.True(results[1].GetProperty("ok").GetBoolean());
+    }
     [Fact]
     public async Task ObserveOnlyTheTestWindow()
     {

@@ -45,8 +45,9 @@ public sealed partial class Desktop
         }
         if (stream.Length > 1572864) throw new DesktopError("E_RANGE_TOO_LARGE");
         var semantic = observe && Flag(args, "semantic", true) ? Snapshot(window!, args, false, ct) : null;
-        return new { width, height, bounds, hwnd = window?.hwnd, semantic,
-            observation_id = _frames.Remember(window?.hwnd ?? 0, Environment.TickCount64),
+        var observation_id = _frames.Remember(window?.hwnd ?? 0, Environment.TickCount64);
+        _preview = new Preview(observation_id, window?.hwnd ?? 0, bounds, width, height);
+        return new { width, height, bounds, hwnd = window?.hwnd, semantic, observation_id,
             mimeType = png ? "image/png" : "image/jpeg", image_base64 = Convert.ToBase64String(stream.ToArray()) };
     }
 }

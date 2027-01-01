@@ -6,7 +6,7 @@ namespace Regency.Agent.Core.Tools;
 
 public sealed partial class ToolDispatcher
 {
-    private readonly Desktop _desktop = new();
+    private readonly Desktop _desktop;
     internal Func<bool> DesktopAvailable { get; init; } = Channel.InteractiveSession.IsAvailable;
 
     private Task<ToolOutcome> DesktopCall(string name, JsonElement args, Stopwatch timer, CancellationToken ct)
@@ -19,7 +19,8 @@ public sealed partial class ToolDispatcher
             try
             {
                 ct.ThrowIfCancellationRequested();
-                var value = _desktop.Observe(name, args, ct);
+                var value = ChangesTheMachine(name) ? _desktop.Act(name, args, DesktopAvailable, ct)
+                    : _desktop.Observe(name, args, ct);
                 if (JsonSerializer.SerializeToUtf8Bytes(value).Length > 3900000)
                     throw new DesktopError("E_RANGE_TOO_LARGE");
                 result.SetResult(new ToolOutcome(true, value, null, null, timer.ElapsedMilliseconds));
@@ -30,7 +31,8 @@ public sealed partial class ToolDispatcher
             }
             catch (Exception error) { result.SetException(error); }
         }) { IsBackground = true };
-        thread.SetApartmentState(name.StartsWith("clipboard_", StringComparison.Ordinal) ? ApartmentState.STA : ApartmentState.MTA);
+        thread.SetApartmentState(name is "clipboard_get" or "clipboard_set" or "native_call" or "native_batch" or "desktop_batch"
+            or "launch_app" ? ApartmentState.STA : ApartmentState.MTA);
         thread.Start();
         return result.Task;
     }

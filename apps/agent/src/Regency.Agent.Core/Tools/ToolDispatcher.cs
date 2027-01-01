@@ -43,6 +43,7 @@ public sealed partial class ToolDispatcher : IDisposable
         string? agentVersion = null)
     {
         _fs = fs ?? throw new ArgumentNullException(nameof(fs));
+        _desktop = new Regency.Agent.Native.Desktop { AllowedPath = path => _fs.IsAllowed(path, out _) };
         _journal = journal;
         _exec = new ExecTools(_fs);
         Sessions = new ProcessSessions(directory => _fs.IsAllowed(directory, out _));
@@ -96,6 +97,8 @@ public sealed partial class ToolDispatcher : IDisposable
         foreach (var name in AccountTools)
             _handlers[name] = (_, _, t, _) => Done(new { acknowledged = true }, t);
         foreach (var name in new[] { "observe_desktop", "semantic_snapshot", "screenshot", "list_windows", "foreground_window", "ui_tree", "ui_find", "clipboard_get", "wait_window" })
+            _handlers[name] = (a, _, t, ct) => DesktopCall(name, a, t, ct);
+        foreach (var name in new[] { "native_call", "native_batch", "desktop_batch", "click_preview", "semantic_batch", "focus_window", "ui_invoke", "ui_set_value", "mouse", "scroll", "hotkey", "type_text", "clipboard_set", "launch_app", "ui_click", "ui_type" })
             _handlers[name] = (a, _, t, ct) => DesktopCall(name, a, t, ct);
     }
 

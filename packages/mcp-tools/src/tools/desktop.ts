@@ -57,9 +57,9 @@ export const NATIVE_CALL = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_FOCUS_LOST', 'E_BAD_ARGS', 'E_WINDOW_NOT_FOUND', 'E_TIMEOUT', 'E_DEVICE_BUSY'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const NATIVE_BATCH = {
@@ -88,9 +88,9 @@ export const NATIVE_BATCH = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_FOCUS_LOST', 'E_BAD_ARGS', 'E_WINDOW_NOT_FOUND', 'E_TIMEOUT', 'E_DEVICE_BUSY'],
   class: 'M',
-  implemented: false,
+  implemented: true,
   aliasOf: 'desktop_batch',
 } as const satisfies ToolDefinition;
 
@@ -126,9 +126,9 @@ export const DESKTOP_BATCH = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 2097152,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_FOCUS_LOST', 'E_BAD_ARGS', 'E_WINDOW_NOT_FOUND', 'E_TIMEOUT', 'E_DEVICE_BUSY'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const OBSERVE_DESKTOP = {
@@ -186,9 +186,9 @@ export const CLICK_PREVIEW = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_FOCUS_LOST', 'E_BAD_ARGS', 'E_WINDOW_NOT_FOUND', 'E_TARGET_GONE'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const SEMANTIC_SNAPSHOT = {
@@ -248,9 +248,9 @@ export const SEMANTIC_BATCH = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_FOCUS_LOST', 'E_BAD_ARGS', 'E_WINDOW_NOT_FOUND', 'E_TIMEOUT', 'E_DEVICE_BUSY'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const SCREENSHOT = {
@@ -280,7 +280,7 @@ export const SCREENSHOT = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 2097152,
-  failureModes: ['E_CAPTURE_FAILED', 'E_NO_SESSION', 'E_RANGE_TOO_LARGE', 'E_TOO_LARGE'],
+  failureModes: ['E_CAPTURE_FAILED', 'E_NO_INTERACTIVE_SESSION', 'E_RANGE_TOO_LARGE', 'E_WINDOW_NOT_FOUND'],
   class: 'R',
   implemented: true,
 } as const satisfies ToolDefinition;
@@ -364,9 +364,9 @@ export const FOCUS_WINDOW = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_FOCUS_LOST', 'E_WINDOW_NOT_FOUND', 'E_DEVICE_BUSY'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const UI_TREE = {
@@ -464,9 +464,9 @@ export const UI_INVOKE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_FOCUS_LOST', 'E_BAD_ARGS', 'E_WINDOW_NOT_FOUND', 'E_ELEMENT_NOT_FOUND', 'E_TARGET_GONE'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const UI_SET_VALUE = {
@@ -506,9 +506,9 @@ export const UI_SET_VALUE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_FOCUS_LOST', 'E_BAD_ARGS', 'E_WINDOW_NOT_FOUND', 'E_ELEMENT_NOT_FOUND', 'E_TARGET_GONE'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const MOUSE = {
@@ -553,9 +553,9 @@ export const MOUSE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_FOCUS_LOST', 'E_BAD_ARGS', 'E_WINDOW_NOT_FOUND', 'E_TARGET_GONE'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const SCROLL = {
@@ -598,9 +598,9 @@ export const SCROLL = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_FOCUS_LOST', 'E_BAD_ARGS', 'E_WINDOW_NOT_FOUND', 'E_TARGET_GONE'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const HOTKEY = {
@@ -637,9 +637,9 @@ export const HOTKEY = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_FOCUS_LOST', 'E_WINDOW_NOT_FOUND', 'E_DEVICE_BUSY'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const TYPE_TEXT = {
@@ -676,9 +676,9 @@ export const TYPE_TEXT = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_FOCUS_LOST', 'E_WINDOW_NOT_FOUND', 'E_DEVICE_BUSY'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const CLIPBOARD_GET = {
@@ -721,9 +721,9 @@ export const CLIPBOARD_SET = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_BAD_ARGS', 'E_DEVICE_BUSY', 'E_INTERNAL'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const LAUNCH_APP = {
@@ -746,9 +746,9 @@ export const LAUNCH_APP = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_BAD_ARGS', 'E_PATH_DENIED', 'E_DEVICE_BUSY', 'E_INTERNAL'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const WAIT_WINDOW = {
@@ -803,9 +803,9 @@ export const UI_CLICK = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 16384,
-  failureModes: ['E_WINDOW_NOT_FOUND', 'E_ELEMENT_NOT_FOUND'],
+  failureModes: ['E_WINDOW_NOT_FOUND', 'E_ELEMENT_NOT_FOUND', 'E_NO_INTERACTIVE_SESSION', 'E_FOCUS_LOST'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const UI_TYPE = {
@@ -824,9 +824,9 @@ export const UI_TYPE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 65536,
-  failureModes: ['E_FOCUS_LOST', 'E_TARGET_GONE'],
+  failureModes: ['E_WINDOW_NOT_FOUND', 'E_NO_INTERACTIVE_SESSION', 'E_FOCUS_LOST'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const desktopTools = {
