@@ -20,9 +20,9 @@ export const LIST_DEVICES = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const CHECKPOINT_SAVE = {
@@ -57,9 +57,9 @@ export const CHECKPOINT_SAVE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_EXISTS'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const CHECKPOINT_GET = {
@@ -78,9 +78,9 @@ export const CHECKPOINT_GET = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const CHECKPOINT_LIST = {
@@ -94,9 +94,9 @@ export const CHECKPOINT_LIST = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const DEVICE_LOCK_STATUS = {
@@ -115,9 +115,9 @@ export const DEVICE_LOCK_STATUS = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const ACQUIRE_DEVICE_LOCK = {
@@ -139,9 +139,9 @@ export const ACQUIRE_DEVICE_LOCK = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_EXISTS'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const RELEASE_DEVICE_LOCK = {
@@ -163,9 +163,9 @@ export const RELEASE_DEVICE_LOCK = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const PING_DEVICE = {
@@ -184,9 +184,9 @@ export const PING_DEVICE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const GET_SYSTEM_INFO = {
@@ -288,9 +288,9 @@ export const OFFICE_PROBE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_NOT_FOUND', 'E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const SESSION_STATE = {
@@ -309,9 +309,9 @@ export const SESSION_STATE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const COMPUTER_DOCTOR = {
@@ -330,9 +330,9 @@ export const COMPUTER_DOCTOR = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const deviceTools = {

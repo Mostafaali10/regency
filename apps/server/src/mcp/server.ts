@@ -1,4 +1,5 @@
 import { ErrorCode, errorBody } from '@regency/protocol';
+import { accountTools, taskState } from './task-state.js';
 import { sealIp } from '../lib/ip.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -9,7 +10,7 @@ import { receiptFor, reserveMutation, saveReceipt, type MutationClaim } from './
 import { activeGrant, brokerGranted, scopesFromGrant } from '../policy/device-grant.js';
 export { scopesFromGrant } from '../policy/device-grant.js';
 import type { Database } from '../db/client.js';
-import { accounts, auditEvents, toolCalls } from '../db/schema.js';
+import { accounts, auditEvents, devices, toolCalls } from '../db/schema.js';
 import type { createAuth } from '../lib/auth.js';
 import type { Config } from '../lib/config.js';
 import { createRateLimiter } from '../lib/rate-limit.js';
@@ -430,6 +431,21 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           return json(rpcError(id, -32602, `Arguments for ${name} are not valid: ${detail}`));
         }
         const parsed = { data: validation.value };
+        if (name === 'call_device_tool') {
+          const outer = parsed.data as Record<string, unknown>;
+          const target = getTool(String(outer.tool));
+          if (target?.implemented && !target.broker && target.name !== name && !accountTools.has(target.name)) {
+            if (!capabilities.includes(target.name) || !can(caller.scopes, target.name)) {
+              return json(rpcError(id, -32602, 'Unavailable device tool.'));
+            }
+            const args = outer.arguments ?? {};
+            const nested = validateArguments(target.inputSchema, {
+              ...args, ...(Object.hasOwn(target.inputSchema.properties ?? {}, 'device') ? { device: outer.device } : {}),
+            });
+            if (!nested.ok) return json(rpcError(id, -32602, 'Invalid device tool arguments.'));
+            outer.arguments = nested.value;
+          }
+        }
 
         if (!channel) {
           return json(rpcError(id, -32603, 'The agent channel is not running.'));
@@ -486,9 +502,12 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
         }
 
         try {
-          const answer = await channel.request(caller.deviceId, {
+          const accountTool = accountTools.has(name);
+          const args = parsed.data as Record<string, unknown>;
+          // The agent journals the action id before a D31 mutation. Task content stays here.
+          const ack = await channel.request(caller.deviceId, {
             tool: name,
-            args: parsed.data as Record<string, unknown>,
+            args: accountTool ? {} : args,
             // The idempotency key the device journals before any side effect.
             // A client that retries a call it never heard back on sends the same key, and the
             // device journal refuses a repeated action id, so the retry is refused instead of
@@ -500,6 +519,15 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             clientId: caller.clientId,
           });
 
+          const answer = accountTool && ack.ok
+            ? await taskState(options.database, caller.accountId, caller.deviceId, name, args, id => channel.isConnected(id))
+            : ack;
+          if (answer.ok && (name === 'ping_device' || name === 'computer_doctor')) {
+            const latency = Date.now() - startedAt;
+            const [hello] = await options.database.select({ last_seen: devices.lastSeen, agent_version: devices.agentVersion })
+              .from(devices).where(eq(devices.id, caller.deviceId));
+            answer.result = { ...Object(answer.result), ...hello, online: channel.isConnected(caller.deviceId), rpc_latency_ms: latency };
+          }
           const errorCode = answer.ok ? null : (answer.error?.code ?? 'E_INTERNAL');
           const saved = await finishToolCall({
             claim,

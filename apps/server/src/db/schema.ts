@@ -231,6 +231,20 @@ export const waitlistEntries = pgTable(
   ],
 );
 
+// D31 permits task content only in these two account-scoped tables.
+export const taskCheckpoints = pgTable('task_checkpoints', {
+  accountId: uuid('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  taskId: text('task_id').notNull(),
+  revision: integer('revision').notNull(),
+  content: jsonb('content').$type<Record<string, unknown>>().notNull(),
+}, t => [primaryKey({ columns: [t.accountId, t.taskId] })]);
+
+export const deviceLocks = pgTable('device_locks', {
+  accountId: uuid('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  deviceId: uuid('device_id').notNull().references(() => devices.id, { onDelete: 'cascade' }),
+  taskId: text('task_id').notNull(),
+}, t => [primaryKey({ columns: [t.accountId, t.deviceId] })]);
+
 export const devices = pgTable(
   'devices',
   {

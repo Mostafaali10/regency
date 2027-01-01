@@ -62,8 +62,11 @@ public static class InteractiveSession
     }
 
     /// <summary>True when a window opened now would be seen and could be clicked.</summary>
-    public static bool IsAvailable()
+    public static bool IsAvailable() => IsAvailable(out _);
+
+    internal static bool IsAvailable(out string? desktopName)
     {
+        desktopName = null;
         if (!Environment.UserInteractive)
         {
             return false;
@@ -90,6 +93,7 @@ public static class InteractiveSession
         // it would not. What does change is LogonUI, which owns the lock screen inside the session.
         if (sessionId > 0 && LockScreenIsUp(sessionId))
         {
+            desktopName = LockedDesktop;
             return false;
         }
 
@@ -108,7 +112,8 @@ public static class InteractiveSession
                 return false;
             }
 
-            return !string.Equals(name.ToString(), LockedDesktop, StringComparison.OrdinalIgnoreCase);
+            desktopName = name.ToString();
+            return !string.Equals(desktopName, LockedDesktop, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {

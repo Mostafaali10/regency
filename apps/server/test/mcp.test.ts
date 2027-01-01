@@ -12,17 +12,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION, ProtocolError } from '@regency/protocol';
+import { ALL_TOOLS } from '@regency/mcp-tools';
 import { authenticator } from './authenticator.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { accounts, deviceAccounts, devices, invitedEmails } from '../src/db/schema.js';
+import { accounts, deviceAccounts, devices, invitedEmails, mutationReceipts } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
 import { resetAllRateLimiters } from '../src/lib/rate-limit.js';
+import { taskState } from '../src/mcp/task-state.js';
+import { createJsonRpcHandler } from '../src/mcp/server.js';
 import { attachAgentChannel, type AgentChannel } from '../src/ws/channel.js';
 
 const EMAIL = 'mcp@example.test';
 const TEST_TOKEN = 'mcp-test-token-0123456789';
-const DEVICE_ID = '11111111-2222-4333-8444-555555555555';
+const DEVICE_ID = randomUUID();
 
 const config = loadConfig({
   NODE_ENV: 'test',
@@ -100,6 +103,10 @@ function connectDevice(port: number): Promise<WebSocket> {
       }
 
       if (message.type === 'auth_ok') {
+        ws.send(JSON.stringify({ v: PROTOCOL_VERSION, type: 'hello', id: randomUUID(),
+          ts: new Date().toISOString(), nonce: randomBytes(16).toString('base64url'),
+          payload: { host: 'test', os: 'Windows', arch: 'x64', agent_version: 'test',
+            capabilities: ALL_TOOLS.filter(t => t.implemented).map(t => t.name) } }));
         resolve(ws);
         return;
       }
@@ -173,18 +180,65 @@ beforeAll(async () => {
   channel = attachAgentChannel(server, { log: app.log, database: database.db });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   socket = await connectDevice((server.address() as AddressInfo).port);
+  await vi.waitFor(() => expect(channel?.capabilities?.(DEVICE_ID)).toContain('checkpoint_save'));
 });
 
 afterAll(async () => {
   socket?.close();
   channel?.close();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+  if (accountId) await database.db.delete(mutationReceipts).where(eq(mutationReceipts.accountId, accountId));
   await database.db.delete(accounts).where(eq(accounts.emailHash, emailHash(EMAIL)));
   await app.close();
   await database.close();
 });
 
 describe('P3 MCP endpoint', () => {
+  it('journals a checkpoint action without sending its content to the device', async ({ onTestFinished }) => {
+    const grant = (scope: string[]) => database.db.update(deviceAccounts).set({ scope })
+      .where(eq(deviceAccounts.deviceId, DEVICE_ID));
+    await grant(['devices.read', 'devices.control']);
+    onTestFinished(async () => { await grant(['devices.read']); });
+    const request = vi.fn(channel!.request.bind(channel!));
+    const handler = createJsonRpcHandler({ config, database: database.db, getChannel: () => ({
+      ...channel!, request,
+    }) });
+    const invoke = async (name: string, args: Record<string, unknown>) => {
+      const response = await handler(new Request('http://localhost/mcp', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', method: 'tools/call', id: 3,
+          params: { name, arguments: args, action_id: randomUUID() } }),
+      }), { deviceId: DEVICE_ID, accountId, scopes: ['devices.control'] });
+      return response.text();
+    };
+    const task_id = randomUUID();
+    expect(await invoke('checkpoint_save', { device_id: DEVICE_ID, task_id, expected_revision: 0,
+      status: 'running', last_confirmed_step: 'private step', next_safe_step: 'continue' })).toContain('revision');
+    expect(await invoke('checkpoint_get', { task_id })).toContain('private step');
+    expect(request).toHaveBeenCalledWith(DEVICE_ID, expect.objectContaining({ tool: 'checkpoint_save', args: {} }));
+    expect(JSON.stringify(request.mock.calls)).not.toContain('private step');
+  });
+  it('isolates server checkpoints, rejects stale revisions and releases only matching locks', async () => {
+    const task = { task_id: 'work', device_id: DEVICE_ID, expected_revision: 0, status: 'running',
+      last_confirmed_step: 'one', next_safe_step: 'two' };
+    const run = (name: string, args: Record<string, unknown> = task, owner = accountId) =>
+      taskState(database.db, owner, DEVICE_ID, name, args, id => channel!.isConnected(id));
+    expect(await run('list_devices')).toMatchObject({ result: { devices: [{ device_id: DEVICE_ID }] } });
+    const attempts = await Promise.all([run('checkpoint_save'), run('checkpoint_save')]);
+    expect(attempts).toContainEqual(expect.objectContaining({ error: { code: 'E_EXISTS' } }));
+    expect(await run('checkpoint_save', { ...task, expected_revision: 1 })).toMatchObject({ result: { revision: 2 } });
+    expect(await run('checkpoint_get')).toMatchObject({ result: { revision: 2, next_safe_step: 'two' } });
+    expect(await run('checkpoint_get', task, randomUUID())).toMatchObject({ error: { code: 'E_NOT_FOUND' } });
+    expect(await run('checkpoint_list')).toMatchObject({ result: { checkpoints: expect.arrayContaining([
+      expect.objectContaining({ task_id: 'work', revision: 2 }),
+    ]) } });
+    expect(await run('acquire_device_lock')).toMatchObject({ ok: true });
+    expect(await run('acquire_device_lock')).toMatchObject({ error: { code: 'E_EXISTS' } });
+    expect(await run('release_device_lock', { task_id: 'other' })).toMatchObject({ ok: false });
+    expect(await run('device_lock_status')).toMatchObject({ result: { locked: true } });
+    expect(await run('release_device_lock')).toMatchObject({ ok: true });
+    expect(await run('device_lock_status')).toMatchObject({ result: { locked: false } });
+  });
   it('E02 HTTP 503 prevents dispatch when the audit insert fails', async () => {
     const dispatch = vi.spyOn(channel!, 'request');
     const insert = vi.spyOn(database.db, 'insert').mockImplementationOnce(() => { throw new Error('audit unavailable'); });

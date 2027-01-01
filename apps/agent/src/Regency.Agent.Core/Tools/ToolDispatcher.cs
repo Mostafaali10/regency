@@ -75,7 +75,24 @@ public sealed partial class ToolDispatcher
             ["process_kill"] = (a, actionId, timer, ct) => Task.FromResult(ProcessKill(a, timer)),
             ["process_close_stdin"] = (a, actionId, timer, ct) => Task.FromResult(ProcessCloseStdin(a, timer)),
             ["process_forget"] = (a, actionId, timer, ct) => Task.FromResult(ProcessForget(a, timer)),
+            ["ping_device"] = (_, _, t, _) => Done(new { pong = true }, t),
+            ["session_state"] = (_, _, t, _) => Done(SessionState(), t),
+            ["computer_doctor"] = (_, _, t, _) => Done(new { session = SessionState(), os = Environment.OSVersion.VersionString,
+                background = true, native_helper = false, cdp = false }, t),
+            ["office_probe"] = (a, _, t, _) => Task.FromResult(Office.OfficeProbe.Run(OptionalString(a, "application") ?? "all", t)),
+            ["list_device_tools"] = (_, _, t, _) => Done(new { tools = HandledTools.Where(BridgeTarget).Order().ToArray() }, t),
+            ["call_device_tool"] = CallDeviceTool,
+            ["get_config"] = (_, _, t, _) => Done(new { allowed_directories = _fs.Roots, max_read_bytes = FsTools.MaxReadBytes }, t),
+            ["start_process"] = BridgeStart,
+            ["interact_with_process"] = (a, _, t, ct) => BridgeOutput(a, true, t, ct),
+            ["read_process_output"] = (a, _, t, ct) => BridgeOutput(a, false, t, ct),
+            ["read_file"] = BridgeRead,
+            ["read_multiple_files"] = BridgeReadMany,
+            ["list_directory"] = (a, _, t, _) => Task.FromResult(List(a, t, 10)),
+            ["write_file"] = BridgeWrite,
         };
+        foreach (var name in AccountTools)
+            _handlers[name] = (_, _, t, _) => Done(new { acknowledged = true }, t);
     }
 
     /// <summary>Tools that change the machine, and therefore have to be journaled before they run.</summary>
@@ -350,7 +367,7 @@ public sealed partial class ToolDispatcher
             started.ElapsedMilliseconds);
     }
 
-    private ToolOutcome List(JsonElement args, System.Diagnostics.Stopwatch started)
+    private ToolOutcome List(JsonElement args, System.Diagnostics.Stopwatch started, int maxDepth = 3)
     {
         var path = RequiredString(args, "path");
         if (path is null)
@@ -360,8 +377,8 @@ public sealed partial class ToolDispatcher
 
         var limit = Math.Clamp(OptionalInt(args, "limit") ?? 200, 1, 500);
 
-        // The catalogue allows three levels. Deeper than that is a walk, and a walk is search_files.
-        var depth = Math.Clamp(OptionalInt(args, "depth") ?? 1, 1, 3);
+        // fs_list allows three levels and list_directory allows ten.
+        var depth = Math.Clamp(OptionalInt(args, "depth") ?? 1, 1, maxDepth);
 
         if (!_fs.IsAllowed(path, out var resolved))
         {

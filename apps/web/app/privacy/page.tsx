@@ -30,8 +30,8 @@ export default function PrivacyPage() {
       <div className="panel">
         <p className="muted">
           A tool call arrives, is checked, and is handed to the agent on your machine. The answer
-          goes back the same way. No file contents, no command output, no screenshots and no
-          argument values are stored: a call is recorded as the tool&apos;s name, the shape of its
+          goes back the same way. Regency does not store file results, command output or screenshots.
+          The call log records the tool&apos;s name, the shape of its
           arguments (which fields were given and of what type), and a hash of the whole call.
         </p>
       </div>
@@ -39,6 +39,11 @@ export default function PrivacyPage() {
       <h2>What is kept</h2>
       <div className="panel">
         <ul className="muted">
+          <li>
+            When your client saves a task checkpoint, the server keeps the latest steps, status,
+            notes and optional file path under your account. A device reservation stores the device
+            and task identifiers until released. Keep sensitive information out of these fields.
+          </li>
           <li>
             <strong>Your account:</strong> the name and email Google provides. The accounts table encrypts
             the email and stores a lookup hash. Better Auth stores the email in plain text in auth_user.email.

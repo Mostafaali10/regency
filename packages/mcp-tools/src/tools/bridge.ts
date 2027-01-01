@@ -25,9 +25,9 @@ export const LIST_DEVICE_TOOLS = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const CALL_DEVICE_TOOL = {
@@ -50,9 +50,9 @@ export const CALL_DEVICE_TOOL = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_UNKNOWN_TOOL', 'E_BAD_ARGS', 'E_RANGE_TOO_LARGE'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const START_PROCESS = {
@@ -77,9 +77,9 @@ export const START_PROCESS = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_CWD_DENIED', 'E_LIMIT', 'E_SPAWN_FAILED'],
   class: 'M',
-  implemented: false,
+  implemented: true,
   aliasOf: 'process_start',
 } as const satisfies ToolDefinition;
 
@@ -106,9 +106,9 @@ export const INTERACT_WITH_PROCESS = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_NOT_FOUND'],
   class: 'M',
-  implemented: false,
+  implemented: true,
   aliasOf: 'process_write',
 } as const satisfies ToolDefinition;
 
@@ -135,9 +135,9 @@ export const READ_PROCESS_OUTPUT = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_NOT_FOUND'],
   class: 'R',
-  implemented: false,
+  implemented: true,
   aliasOf: 'process_read',
 } as const satisfies ToolDefinition;
 
@@ -161,9 +161,9 @@ export const LIST_DIRECTORY = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_PATH_DENIED', 'E_NOT_DIR'],
   class: 'R',
-  implemented: false,
+  implemented: true,
   aliasOf: 'fs_list',
 } as const satisfies ToolDefinition;
 
@@ -192,9 +192,9 @@ export const READ_FILE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_PATH_DENIED', 'E_NOT_FOUND', 'E_RANGE_TOO_LARGE', 'E_NOT_TEXT', 'E_FILE_UNREADABLE'],
   class: 'R',
-  implemented: false,
+  implemented: true,
   aliasOf: 'fs_read',
 } as const satisfies ToolDefinition;
 
@@ -217,9 +217,9 @@ export const READ_MULTIPLE_FILES = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_PATH_DENIED', 'E_NOT_FOUND', 'E_RANGE_TOO_LARGE', 'E_NOT_TEXT', 'E_FILE_UNREADABLE'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const WRITE_FILE = {
@@ -243,9 +243,9 @@ export const WRITE_FILE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_PATH_DENIED', 'E_DISK_FULL', 'E_TOO_LARGE'],
   class: 'M',
-  implemented: false,
+  implemented: true,
   aliasOf: 'fs_write',
 } as const satisfies ToolDefinition;
 
@@ -265,9 +265,9 @@ export const GET_CONFIG = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const bridgeTools = {
