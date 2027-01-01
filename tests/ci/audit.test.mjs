@@ -83,8 +83,28 @@ test('R00 only a main push passing required can publish images for the tested SH
   assert.match(images, /actions\/checkout@v4\s+with:\s+ref: \$\{\{ github\.sha \}\}$/m);
   assert.deepEqual([...images.matchAll(/- service: (\w+)/g)].map(m => m[1]), ['web', 'server']);
   assert.match(images, /^ +push: true$/m);
-  assert.ok(images.includes('${{ steps.name.outputs.image }}:${{ github.sha }}'));
-  assert.ok(images.includes('${{ steps.name.outputs.image }}:latest'));
+
+  // A build leg may push its staging tag and nothing else. The commit and latest tags are created
+  // once, by the publish job, after every staging image for the commit exists: a leg that publishes
+  // :sha by itself leaves a commit with one image and no other, which is what happened to 1faac56e.
+  const build = images.split('\n  build:\n')[1].split(/\n {2}\S/)[0];
+  const buildTags = [...build.matchAll(/^ +tags: (.+)$/gm)].map(m => m[1]);
+  assert.deepEqual(buildTags, ['${{ steps.name.outputs.image }}:staging-${{ github.sha }}']);
+  assert.doesNotMatch(build, /\}:latest|\}:sha\b/);
+
+  // The promotion is one job over both services, so neither image can be published alone.
+  const promoteJob = images.split('\n  publish:\n')[1]?.split(/\n {2}\S/)[0];
+  assert.ok(promoteJob, 'Images must promote from a single job after the build');
+  assert.match(promoteJob, /^ {4}needs: build$/m);
+  assert.match(promoteJob, /bash infra\/scripts\/promote-images\.sh$/m);
+
+  const promote = readFileSync('infra/scripts/promote-images.sh', 'utf8');
+  assert.ok(promote.includes('-t "${IMAGE_PREFIX}${service}:${RELEASE_SHA}"'),
+    'The promoted tag must be the tested SHA');
+  assert.ok(promote.includes('-t "${IMAGE_PREFIX}${service}:latest"'));
+  assert.match(promote, /^\s*exit 1$/m, 'A missing image must fail closed');
+  assert.ok(promote.includes('imagetools inspect'),
+    'Every staging image must be inspected before anything is promoted');
 });
 
 test('R01 web and server use the same required release tag and CI checks the revision', () => {

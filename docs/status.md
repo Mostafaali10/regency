@@ -338,6 +338,21 @@ including checkout and tagging of the tested SHA. A pull request skips
 publication. Actual publication of both GHCR images still needs verification
 on a successful main push.
 
+### R00 follow-up — atomic image publication
+
+`images.yml` published `:sha` and `:latest` from each matrix leg, so a leg that
+failed after the other had pushed left a commit with one image and no other:
+`1faac56e` has a web image and no server image on GHCR. The matrix now pushes
+only `staging-<sha>`; a single `publish` job inspects both staging images and
+promotes them to `:sha` and `:latest`, and promotes nothing when one is missing
+(`infra/scripts/promote-images.sh`, proven by `test-promote-images.sh`).
+
+`tests/ci/audit.test.mjs` R00 used to assert the literal tag expression of the
+old design. It now asserts the invariant: the build job may push only the
+staging tag, the promotion is one job over both services, the promoted tag is
+the tested SHA, and a missing image exits non-zero. Adding a `:latest` tag to
+the build job fails the test. `node --test tests/ci/*.test.mjs`: 38 pass locally.
+
 ### R18 — connect the dashboard account menu
 
 The layout now passes the provider picture and optional invite to a native
