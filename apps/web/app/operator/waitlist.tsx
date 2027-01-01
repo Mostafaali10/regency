@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useRefresh } from './refresh';
 
 type Page = {
   waiting: number;
@@ -13,17 +14,35 @@ export function Waitlist() {
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState(false);
-  useEffect(() => {
-    const abort = new AbortController();
+
+  /**
+   * The line moves without this page doing anything, so it is read again on a timer and not only
+   * when it is first opened. Only the first read may put an error on screen: a refresh that fails
+   * leaves the last count where it is, because a number a few seconds old beats an empty page.
+   */
+  const load = useCallback((signal?: AbortSignal) => {
     fetch('/api/operator/waitlist?limit=' + size + '&offset=' + offset, {
-      signal: abort.signal, cache: 'no-store',
+      signal, cache: 'no-store',
     }).then(async result => {
       if (!result.ok) throw new Error();
       const next = await result.json();
-      if (!abort.signal.aborted) setPage(next);
-    }).catch(() => { if (!abort.signal.aborted) setError(true); });
-    return () => abort.abort();
+      if (!signal?.aborted) {
+        setPage(next);
+        setError(false);
+      }
+    }).catch(() => {
+      if (signal && !signal.aborted) setError(true);
+    });
   }, [offset]);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    load(abort.signal);
+    return () => abort.abort();
+  }, [load]);
+
+  useRefresh(useCallback(() => { load(); }, [load]));
+
   function go(start: number) {
     setError(false);
     setPage(null);

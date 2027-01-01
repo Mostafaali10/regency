@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Regency.Agent;
@@ -14,6 +14,14 @@ public sealed class AgentSettings
     /// </summary>
     [JsonPropertyName("server_base")]
     public string ServerBase { get; set; } = "https://regencyx.me";
+
+    /// <summary>
+    /// Where the dashboard is served. Empty means the same host as the control plane, which is
+    /// true of every real deployment: one origin serves the site and the API. A machine running
+    /// the web app on its own port while testing is the one case that needs to say so.
+    /// </summary>
+    [JsonPropertyName("dashboard_base")]
+    public string? DashboardBase { get; set; }
 
     [JsonPropertyName("device_id")]
     public string? DeviceId { get; set; }

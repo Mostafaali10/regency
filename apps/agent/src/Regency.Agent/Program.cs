@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
@@ -478,7 +478,10 @@ internal sealed class TrayContext : ApplicationContext
     {
         try
         {
-            var url = new Uri(new Uri(_settings.ServerBase), "/dashboard");
+            var dashboardBase = string.IsNullOrWhiteSpace(_settings.DashboardBase)
+                ? _settings.ServerBase
+                : _settings.DashboardBase;
+            var url = new Uri(new Uri(dashboardBase), "/dashboard");
             Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
         }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or UriFormatException)
