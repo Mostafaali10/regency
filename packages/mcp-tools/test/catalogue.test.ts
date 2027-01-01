@@ -128,10 +128,11 @@ it('uses only schema keywords the validator understands', () => {
   }
 });
 
-it('implements the seven original tools, move, and the Phase 2a filesystem set', () => {
+it('implements the seven original tools, move, the Phase 2a filesystem set and the Phase 2b process set', () => {
   expect(ALL_TOOLS.filter(t => t.implemented).map(t => t.name).sort()).toEqual([
-    'fs_copy', 'fs_delete', 'fs_list', 'fs_mkdir', 'fs_move', 'fs_read', 'fs_read_binary', 'fs_read_text',
-    'fs_remove', 'fs_search', 'fs_stat', 'fs_write', 'fs_write_binary', 'fs_write_text', 'get_system_info',
-    'run_command', 'search_files',
+    'exec_command', 'fs_copy', 'fs_delete', 'fs_list', 'fs_mkdir', 'fs_move', 'fs_read', 'fs_read_binary',
+    'fs_read_text', 'fs_remove', 'fs_search', 'fs_stat', 'fs_write', 'fs_write_binary', 'fs_write_text',
+    'get_system_info', 'process_close_stdin', 'process_forget', 'process_kill', 'process_read',
+    'process_sessions', 'process_start', 'process_write', 'run_command', 'search_files',
   ]);
 });

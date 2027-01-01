@@ -33,9 +33,9 @@ export const EXEC_COMMAND = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_CWD_DENIED', 'E_SPAWN_FAILED', 'E_TIMEOUT'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const PROCESS_START = {
@@ -63,9 +63,9 @@ export const PROCESS_START = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_CWD_DENIED', 'E_SPAWN_FAILED', 'E_LIMIT'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const PROCESS_SESSIONS = {
@@ -84,9 +84,9 @@ export const PROCESS_SESSIONS = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const PROCESS_READ = {
@@ -109,9 +109,9 @@ export const PROCESS_READ = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const PROCESS_WRITE = {
@@ -134,9 +134,9 @@ export const PROCESS_WRITE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND', 'E_BAD_ARGS'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const PROCESS_KILL = {
@@ -159,9 +159,9 @@ export const PROCESS_KILL = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const PROCESS_CLOSE_STDIN = {
@@ -183,9 +183,9 @@ export const PROCESS_CLOSE_STDIN = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const PROCESS_FORGET = {
@@ -208,9 +208,9 @@ export const PROCESS_FORGET = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND', 'E_DEVICE_BUSY'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const RUN_COMMAND = {
