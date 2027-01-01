@@ -73,16 +73,54 @@ internal sealed class BrokerHost : ServiceBase
             // The caller must be the agent image recorded at enrollment; anything unreadable,
             // unrecorded or different is a refusal.
             var image = (imageOf ?? PeerImage.Resolve)(PeerImage.ClientProcessId(pipe));
-            return PeerImage.Allowed(image, agentPath);
+            return PeerImage.Allowed(image, agentPath) && PeerImage.SamePublisher(image, agentPath);
         }
         return BrokerProtocol.Serve(pipe, secret, Verify, request =>
         {
-            if (request.Device != device) return BrokerReply.Deny("E_AUTH_FAILED");
-            using var root = Registry.LocalMachine.OpenSubKey(BrokerProtocol.RegistryPath);
-            if (root?.GetValue("Enrollment") as string != enrollment.ToString()) return BrokerReply.Deny("E_AUTH_FAILED");
-            return Handle(new ApprovedActions(root.GetValue("ApprovedActions") as string[]), request, journal,
-                target => InteractiveWorker.Start(pipe, target));
+            var reply = Dispatch(device, enrollment, journal, pipe, request);
+            // A refusal and a capability query are the two things an attacker learns from. Record
+            // both, so probing an approved target is visible after the fact, not only its success.
+            if (reply.Error is not null || request.Action == "status")
+                Record(journal, request, reply.Error ?? "status");
+            return reply;
         }, ct);
+    }
+
+    private static BrokerReply Dispatch(Guid device, Guid enrollment, ActionJournal journal,
+        NamedPipeServerStream pipe, BrokerRequest request)
+    {
+        if (request.Device != device) return BrokerReply.Deny("E_AUTH_FAILED");
+        using var root = Registry.LocalMachine.OpenSubKey(BrokerProtocol.RegistryPath);
+        if (root?.GetValue("Enrollment") as string != enrollment.ToString()) return BrokerReply.Deny("E_AUTH_FAILED");
+        return Handle(new ApprovedActions(root.GetValue("ApprovedActions") as string[]), request, journal,
+            target => InteractiveWorker.Start(pipe, target));
+    }
+
+    private const int RefusalsPerMinute = 20;
+    private static readonly Lock RefusalLock = new();
+    private static long _refusals;
+    private static long _refusalWindow = Environment.TickCount64;
+
+    private static void Record(ActionJournal journal, BrokerRequest request, string detail)
+    {
+        lock (RefusalLock)
+        {
+            var now = Environment.TickCount64;
+            if (now - _refusalWindow >= 60_000) { _refusalWindow = now; _refusals = 0; }
+            if (_refusals >= RefusalsPerMinute) return;
+            _refusals++;
+        }
+        var id = $"refused-{Guid.NewGuid():N}";
+        var text = $"{request.Action}:{detail}";
+        try
+        {
+            journal.Reserve(id, text.Length <= 96 ? text : text[..96]);
+            journal.Fail(id, "refused");
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            // A journal that cannot be written must not turn a refusal into an execution.
+        }
     }
 
     internal static BrokerReply Handle(ApprovedActions approved, BrokerRequest request, ActionJournal journal,

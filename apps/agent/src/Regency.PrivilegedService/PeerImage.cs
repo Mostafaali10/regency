@@ -1,5 +1,6 @@
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace Regency.PrivilegedService;
@@ -68,5 +69,35 @@ internal static class PeerImage
         {
             return false;
         }
+    }
+
+    /// <summary>The certificate hash of a signed image, or null when it is unsigned or unreadable.</summary>
+    internal static string? Signer(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        try
+        {
+#pragma warning disable SYSLIB0057
+            using var certificate = System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(path);
+#pragma warning restore SYSLIB0057
+            return certificate.GetCertHashString();
+        }
+        catch (Exception error) when (error is CryptographicException or IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// When the recorded image is signed, the caller must be signed by the same publisher, so
+    /// replacing the file at the recorded path is not enough. An unsigned development build falls
+    /// back to the path check alone, which is the weaker case and is documented as such.
+    /// </summary>
+    internal static bool SamePublisher(string? image, string? recorded)
+    {
+        var expected = Signer(recorded);
+        if (expected is null) return true;
+        var actual = Signer(image);
+        return actual is not null && string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
     }
 }

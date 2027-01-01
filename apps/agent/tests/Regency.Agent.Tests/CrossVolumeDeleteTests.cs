@@ -117,16 +117,18 @@ public sealed class CrossVolumeDeleteTests
 
         try
         {
-            var inner = Path.Combine(sourceRoot, "inner");
+            // A configured root is refused on purpose, so the tree under test lives one level in.
+            var tree = Path.Combine(sourceRoot, "tree");
+            var inner = Path.Combine(tree, "inner");
             Directory.CreateDirectory(inner);
             File.WriteAllText(Path.Combine(inner, "a.txt"), "a");
-            File.WriteAllText(Path.Combine(sourceRoot, "b.txt"), "b");
+            File.WriteAllText(Path.Combine(tree, "b.txt"), "b");
 
             var fs = new FsTools(new[] { sourceRoot });
-            var result = fs.Delete(sourceRoot, recursive: true, quarantine, CancellationToken.None);
+            var result = fs.Delete(tree, recursive: true, quarantine, CancellationToken.None);
 
             Assert.True(result.Ok, result.ErrorCode);
-            Assert.False(Directory.Exists(sourceRoot));
+            Assert.False(Directory.Exists(tree));
             Assert.True(File.Exists(Path.Combine(result.Quarantined!, "b.txt")));
             Assert.True(File.Exists(Path.Combine(result.Quarantined!, "inner", "a.txt")));
         }

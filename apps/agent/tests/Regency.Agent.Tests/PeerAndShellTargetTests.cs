@@ -46,4 +46,26 @@ public class PeerAndShellTargetTests
         Assert.False(approved.Allows("native_interactive", @"C:\Windows\System32\cmd.exe"));
         Assert.True(approved.Allows("process_start", @"C:\Windows\System32\notepad.exe"));
     }
+
+    [Fact]
+    public void AnUnsignedImageFallsBackToThePathCheck()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            // Documents the weaker case on purpose: an unsigned development build is identified by
+            // its path alone, and the publisher check only applies once the recorded image is signed.
+            Assert.Null(PeerImage.Signer(path));
+            Assert.True(PeerImage.SamePublisher(path, path));
+            Assert.True(PeerImage.SamePublisher(null, path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void AMissingImageHasNoPublisher()
+    {
+        Assert.Null(PeerImage.Signer(null));
+        Assert.Null(PeerImage.Signer(@"C:\does\not\exist.exe"));
+    }
 }

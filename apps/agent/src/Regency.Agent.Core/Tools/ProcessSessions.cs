@@ -245,8 +245,7 @@ public sealed class ProcessSessions : IDisposable
             return "E_NOT_FOUND";
         }
 
-        session.Kill(string.Equals(signal, "terminate", StringComparison.OrdinalIgnoreCase));
-        return null;
+        return session.Kill(string.Equals(signal, "terminate", StringComparison.OrdinalIgnoreCase)) ? null : "E_KILL_FAILED";
     }
 
     /// <summary>Forgets a session. A program that is still running is killed first unless forced.</summary>
@@ -333,10 +332,12 @@ public sealed class ProcessSessions : IDisposable
         private long _droppedOut;
         private long _droppedErr;
         private bool _stdinClosed;
+        private IntPtr _job;
 
         public Session(Process process)
         {
             _process = process;
+            _job = JobObject.Attach(process);
             Id = Guid.NewGuid().ToString("n")[..12];
             StartedUtc = DateTime.UtcNow;
             LastAccessUtc = StartedUtc;
@@ -474,16 +475,29 @@ public sealed class ProcessSessions : IDisposable
                 return false;
             }
 
-            try
+            // A child that stops reading would otherwise park this thread for as long as it lives.
+            // The write gets a deadline, and one that misses it closes stdin for good so the same
+            // session cannot be driven into the block twice.
+            var write = Task.Run(() =>
             {
-                _process.StandardInput.Write(input);
-                _process.StandardInput.Flush();
-                return true;
-            }
-            catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException)
+                try
+                {
+                    _process.StandardInput.Write(input);
+                    _process.StandardInput.Flush();
+                    return true;
+                }
+                catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException)
+                {
+                    return false;
+                }
+            });
+            if (write.Wait(TimeSpan.FromSeconds(10)))
             {
-                return false;
+                return write.Result;
             }
+
+            _stdinClosed = true;
+            return false;
         }
 
         public void CloseStdin()
@@ -504,19 +518,23 @@ public sealed class ProcessSessions : IDisposable
             }
         }
 
-        public void Kill(bool gentle)
+        public bool Kill(bool gentle)
         {
             try
             {
                 if (_process.HasExited)
                 {
-                    return;
+                    return true;
                 }
 
                 _process.Kill(entireProcessTree: true);
+                // Killing is a request. The answer is whether it exited, and a process that is
+                // still alive must never be reported as killed.
+                return _process.WaitForExit(5000);
             }
             catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
             {
+                return false;
             }
         }
 
@@ -543,6 +561,9 @@ public sealed class ProcessSessions : IDisposable
 
         public void Dispose()
         {
+            // Closing the job handle is what takes the children with it, so it comes first.
+            JobObject.Release(_job);
+            _job = IntPtr.Zero;
             try
             {
                 _process.Dispose();
