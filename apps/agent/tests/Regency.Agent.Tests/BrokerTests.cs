@@ -13,8 +13,64 @@ namespace Regency.Agent.Tests;
 
 public class BrokerTests
 {
+    [Theory]
+    [InlineData("service_query", """{"target":"sample"}""", false)]
+    [InlineData("service_control", """{"target":"sample","operation":"stop"}""", false)]
+    [InlineData("service_control", """{"target":"sample","operation":"start"}""", true)]
+    public void ApprovalPrecedesReservationAndExecutionCannotRepeat(string name, string json, bool fail)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var request = new service::Regency.Protocol.BrokerRequest(Guid.NewGuid(), name, "test-action-0001",
+                JsonSerializer.Deserialize<JsonElement>(json));
+            var calls = 0;
+            string Execute(ServiceAction action)
+            {
+                calls++;
+                Assert.Equal("sample", action.Target);
+                if (fail) throw new InvalidOperationException();
+                return "Stopped";
+            }
+            string? Attempt(ApprovedActions policy) =>
+                BrokerPolicy.RunService(policy, request, new ActionJournal(folder.FullName), Execute).Error;
+            Assert.Equal("E_SCOPE_DENIED", Attempt(new()));
+            Assert.Equal(0, calls);
+            var approved = new ApprovedActions([$"{name}:sample"]);
+            Assert.Equal(fail ? "E_SERVICE_FAILED" : null, Attempt(approved));
+            Assert.Equal("E_REPLAY", Attempt(approved));
+            Assert.Equal(1, calls);
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData("start", "Start")]
+    [InlineData("stop", "Stop")]
+    [InlineData("restart", "Restart")]
+    public void ControlSelectsOnlyTheRequestedOperation(string operation, string expected)
+    {
+        var args = JsonSerializer.SerializeToElement(new { target = "sample", operation });
+        var parsed = ServiceAction.Parse("service_control", args);
+        Assert.Equal(expected, parsed?.Operation.ToString());
+    }
+
+    [Theory]
+    [InlineData("service_query", """{"target":"sample","operation":"stop"}""")]
+    [InlineData("service_control", """{"target":"sample"}""")]
+    [InlineData("service_control", """{"target":"sample","operation":"delete"}""")]
+    [InlineData("service_control", """{"target":"sample","operation":1}""")]
+    [InlineData("service_control", """{"target":"sample","operation":"start","args":[]}""")]
+    [InlineData("service_query", """{"target":"sample","target":"other"}""")]
+    [InlineData("service_query", """{"target":"../sample"}""")]
+    [InlineData("service_query", """{"target":false}""")]
+    public void InvalidServiceArgumentsAreRejected(string action, string json)
+    {
+        Assert.Null(ServiceAction.Parse(action, JsonSerializer.Deserialize<JsonElement>(json)));
+    }
+
     [Fact]
-    public void BrokerRequiresExactLocalApprovalAndNeverExecutes()
+    public void BrokerRequiresExactLocalApprovalBeforeExecution()
     {
         var policy = new ApprovedActions(["service_query:sample"]);
         string? Check(string action, object args) =>
@@ -23,7 +79,7 @@ public class BrokerTests
         Assert.Equal("E_SCOPE_DENIED", Check("service_query", new { }));
         Assert.Equal("E_SCOPE_DENIED", Check("service_query", new { target = "other" }));
         Assert.Equal("E_SCOPE_DENIED", Check("service_control", new { target = "sample" }));
-        Assert.Equal("E_NOT_IMPLEMENTED", Check("service_query", new { target = "sample" }));
+        Assert.Equal("E_SCOPE_DENIED", Check("service_control", new { target = "sample", operation = "stop" }));
     }
 
     [Fact]
