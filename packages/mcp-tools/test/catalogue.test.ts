@@ -128,9 +128,10 @@ it('uses only schema keywords the validator understands', () => {
   }
 });
 
-it('registers the Phase 3 tools permitted by P7-01 and keeps remote administration unavailable', () => {
-  expect(ALL_TOOLS.filter(t => !t.implemented).map(t => t.name)).toEqual(['windows_admin']);
+it('implements all 96 tools including windows_admin', () => {
+  expect(ALL_TOOLS.filter(t => t.implemented)).toHaveLength(96);
   expect(ALL_TOOLS.filter(t => t.implemented).map(t => t.name).sort()).toEqual([
+    'windows_admin',
     'windows_admin_status', 'browser_status', 'browser_start', 'browser_tabs', 'browser_navigate', 'browser_eval', 'browser_text', 'browser_click', 'browser_type', 'browser_wait_selector', 'browser_batch', 'browser_screenshot', 'computer_operation_status', 'computer_observe', 'computer_act', 'computer_semantic_act', 'computer_execute', 'computer_browser_observe', 'computer_browser_act', 'computer_plan', 'computer_background_task', 'computer_cancel', 'computer_release_inputs', 'computer',
     'native_call', 'native_batch', 'desktop_batch', 'click_preview', 'semantic_batch', 'focus_window', 'ui_invoke', 'ui_set_value', 'mouse', 'scroll', 'hotkey', 'type_text', 'clipboard_set', 'launch_app', 'ui_click', 'ui_type',
     'observe_desktop', 'semantic_snapshot', 'screenshot', 'list_windows', 'foreground_window', 'ui_tree', 'ui_find', 'clipboard_get', 'wait_window',

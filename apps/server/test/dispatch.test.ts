@@ -6,7 +6,7 @@
 import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@regency/protocol';
@@ -18,6 +18,9 @@ import { accounts, deviceAccounts, devices, invitedEmails, mutationReceipts, too
 import { loadConfig } from '../src/lib/config.js';
 import { resetAllRateLimiters } from '../src/lib/rate-limit.js';
 import { attachAgentChannel, type AgentChannel } from '../src/ws/channel.js';
+
+// Exercise this checkout's catalogue even when the package's dist predates a tool change.
+vi.mock('@regency/mcp-tools', () => import('../../../packages/mcp-tools/src/index.js'));
 
 const config = loadConfig({
   NODE_ENV: 'test',
@@ -193,6 +196,23 @@ function connectDevice(
 }
 
 describe('P3 dispatch: server to device and back', () => {
+  it('rejects an unknown windows_admin action before contacting the device', async () => {
+    const request = vi.fn<AgentChannel['request']>();
+    const endpoint = createJsonRpcHandler({ config, database: database.db, getChannel: () => ({
+      capabilities: () => ['windows_admin'], isConnected: () => true, request, close() {},
+    }) });
+    const response = await endpoint(new Request('http://localhost/mcp', {
+      method: 'POST',
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+        params: { name: 'windows_admin', action_id: randomUUID(),
+          arguments: { device: 'Dispatch PC', action: 'service_delete' } } }),
+    }), { accountId, deviceId, scopes: ['devices.control'], brokerGranted: true });
+    expect(await response.json()).toMatchObject({
+      error: { code: -32602, message: expect.stringContaining('Arguments for windows_admin are not valid') },
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('dispatches parsed move arguments once and closes the audit row before answering a retry', async () => {
     const server = createServer();
     const channel = attachAgentChannel(server, { log: app.log, database: database.db });

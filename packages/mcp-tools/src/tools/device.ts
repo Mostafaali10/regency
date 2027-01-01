@@ -263,9 +263,13 @@ export const WINDOWS_ADMIN = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: [
+    'E_BAD_ARGS', 'E_RANGE_TOO_LARGE', 'E_NO_JOURNAL', 'E_ACTION_REPLAYED', 'E_CANCELLED',
+    'E_SCOPE_DENIED', 'E_AUTH_FAILED', 'E_TIMEOUT', 'E_NOT_IMPLEMENTED', 'E_SPAWN_FAILED',
+    'E_PATH_DENIED', 'E_NOT_TEXT', 'E_NOT_FOUND', 'E_TOO_LARGE', 'E_FILE_UNREADABLE', 'E_INTERNAL',
+  ],
   class: 'P',
-  implemented: false,
+  implemented: true,
   broker: true,
 } as const satisfies ToolDefinition;
 

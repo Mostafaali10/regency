@@ -225,7 +225,8 @@ internal sealed class TrayContext : ApplicationContext
 
         var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         var workspace = string.IsNullOrWhiteSpace(documents) ? null : Path.Combine(documents, "Regency Data");
-        var dispatcher = new ToolDispatcher(new FsTools(roots, workspace), _journal, agentVersion: AgentVersion);
+        var dispatcher = new ToolDispatcher(new FsTools(roots, workspace), _journal, agentVersion: AgentVersion,
+            deviceId: Guid.Parse(_settings.DeviceId));
 
         var client = new AgentChannelClient(
             endpoint,

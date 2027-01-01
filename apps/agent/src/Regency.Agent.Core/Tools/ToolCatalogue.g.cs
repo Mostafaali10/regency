@@ -17,7 +17,7 @@ internal static class ToolCatalogue
         new("ping_device", 'R', 1048576, false, true),
         new("get_system_info", 'R', 16384, false, true),
         new("windows_admin_status", 'R', 1048576, false, true),
-        new("windows_admin", 'P', 1048576, true, false),
+        new("windows_admin", 'P', 1048576, true, true),
         new("office_probe", 'R', 1048576, false, true),
         new("session_state", 'R', 1048576, false, true),
         new("computer_doctor", 'R', 1048576, false, true),
