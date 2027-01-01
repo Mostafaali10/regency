@@ -180,8 +180,11 @@ export const clientRoutes: FastifyPluginAsync<ClientOptions> = async (app, optio
       await tx.insert(revocations).values({
         accountId: account.id,
         subjectType: 'client',
-        // A client revocation identifies one connection, including after a restore.
-        subjectId: JSON.stringify({ clientId, deviceId }),
+        // A client revocation identifies one connection, including after a restore. The pair is
+        // joined as plain text, not JSON: the ledger travels as a CSV row and restore.sh only
+        // accepts a plain shape, so the commas and quotes of a serialised object would fail that
+        // check and leave every later restore unable to prove the ledger.
+        subjectId: clientId + ':' + deviceId,
         reason: 'client.revoked',
       });
       await tx.insert(auditEvents).values({

@@ -73,7 +73,7 @@ elif [[ "$EXPECTED" =~ ^[0-9]+$ ]] && [[ -f "$LEDGER_CSV" ]]; then
     # psql does not interpolate :variables inside --command, so the values are checked against a
     # strict shape and then used directly: anything that is not a plain type and id counts as
     # missing rather than reaching the query.
-    if [[ ! "$subject_type" =~ ^[A-Za-z0-9_]+$ || ! "$subject_id" =~ ^[A-Za-z0-9_-]+$ ]]; then
+    if [[ ! "$subject_type" =~ ^[A-Za-z0-9_]+$ || ! "$subject_id" =~ ^[A-Za-z0-9_:-]+$ ]]; then
       MISSING=$((MISSING + 1))
       continue
     fi
