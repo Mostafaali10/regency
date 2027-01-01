@@ -156,6 +156,14 @@ public sealed partial class ToolDispatcher
         var mode = append ? WriteMode.Append : WriteMode.Overwrite;
         var createParents = OptionalBool(args, "create_parents") ?? false;
 
+        // A parent that is not there is its own answer. The root check cannot resolve a path that
+        // does not exist yet and would call it denied, which hides the real reason from the caller.
+        var parent = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!createParents && parent is not null && !Directory.Exists(parent))
+        {
+            return ToolOutcome.Failed("E_NOT_FOUND", Describe("E_NOT_FOUND"), started.ElapsedMilliseconds);
+        }
+
         var written = await _fs
             .WriteAsync(path, content, mode, createParents, cancellationToken)
             .ConfigureAwait(false);
@@ -205,6 +213,12 @@ public sealed partial class ToolDispatcher
         var append = OptionalBool(args, "append") ?? false;
         var mode = append ? WriteMode.Append : WriteMode.Overwrite;
         var createParents = OptionalBool(args, "create_parents") ?? false;
+
+        var parent = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!createParents && parent is not null && !Directory.Exists(parent))
+        {
+            return ToolOutcome.Failed("E_NOT_FOUND", Describe("E_NOT_FOUND"), started.ElapsedMilliseconds);
+        }
 
         var written = await _fs
             .WriteBytesAsync(path, bytes, mode, createParents, cancellationToken)
