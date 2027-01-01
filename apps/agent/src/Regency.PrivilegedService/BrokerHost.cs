@@ -72,25 +72,23 @@ internal sealed class BrokerHost : ServiceBase
             if (request.Device != device) return BrokerReply.Deny("E_AUTH_FAILED");
             using var root = Registry.LocalMachine.OpenSubKey(BrokerProtocol.RegistryPath);
             if (root?.GetValue("Enrollment") as string != enrollment.ToString()) return BrokerReply.Deny("E_AUTH_FAILED");
-            return Handle(new ApprovedActions(root.GetValue("ApprovedActions") as string[]), request, journal);
+            return Handle(new ApprovedActions(root.GetValue("ApprovedActions") as string[]), request, journal,
+                target => InteractiveWorker.Start(pipe, target));
         }, ct);
     }
 
-    internal static BrokerReply Handle(ApprovedActions approved, BrokerRequest request, ActionJournal journal)
+    internal static BrokerReply Handle(ApprovedActions approved, BrokerRequest request, ActionJournal journal,
+        Func<string, int>? startInteractive = null)
     {
         if (request.Action == "status") return BrokerReply.Ok(new { provisioned = true,
-            capabilities = approved.Names.Where(name => name != "native_interactive") });
+            capabilities = approved.Names });
         if (request.Action is "service_query" or "service_control")
             return BrokerPolicy.RunService(approved, request, journal, action => action.Execute());
-        if (request.Action == "process_start")
-            return BrokerPolicy.RunProcess(approved, request, journal);
+        if (request.Action is "process_start" or "native_interactive")
+            return BrokerPolicy.RunProcess(approved, request, journal, startInteractive);
         if (request.Action is "file_read_text" or "file_write_text")
             return BrokerPolicy.RunFile(approved, request, journal);
-        if (request.Arguments.ValueKind != JsonValueKind.Object ||
-            !request.Arguments.TryGetProperty("target", out var target) || target.ValueKind != JsonValueKind.String ||
-            !approved.Allows(request.Action, target.GetString()!))
-            return BrokerReply.Deny("E_SCOPE_DENIED");
-        return BrokerReply.Deny("E_NOT_IMPLEMENTED");
+        return BrokerReply.Deny("E_SCOPE_DENIED");
     }
 
     protected override void OnStop()

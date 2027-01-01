@@ -72,9 +72,10 @@ internal sealed class BrokerPolicy(SecurityIdentifier logon, Guid enrollment, Ac
             () => new { target = action.Target, status = execute(action) });
     }
 
-    internal static BrokerReply RunProcess(ApprovedActions approvals, BrokerRequest request, ActionJournal journal)
+    internal static BrokerReply RunProcess(ApprovedActions approvals, BrokerRequest request, ActionJournal journal,
+        Func<string, int>? startInteractive)
     {
-        if (request.Action != "process_start" || request.Arguments.ValueKind != JsonValueKind.Object ||
+        if (request.Action is not ("process_start" or "native_interactive") || request.Arguments.ValueKind != JsonValueKind.Object ||
             !request.Arguments.TryGetProperty("target", out var value) || value.ValueKind != JsonValueKind.String ||
             request.Arguments.EnumerateObject().Count() != 1)
             return BrokerReply.Deny("E_SCOPE_DENIED");
@@ -85,8 +86,12 @@ internal sealed class BrokerPolicy(SecurityIdentifier logon, Guid enrollment, Ac
             target != Path.Combine(Environment.SystemDirectory, name))
             return BrokerReply.Deny("E_SCOPE_DENIED");
 
-        return Run(approvals, request, journal, target, "process_start", "process", () =>
+        // An interactive SYSTEM worker can act on the desktop immediately. Run must refuse
+        // unapproved action/target pairs and reserve the journal before even creating its token.
+        return Run(approvals, request, journal, target, request.Action, "process", () =>
         {
+            if (request.Action == "native_interactive")
+                return new { pid = startInteractive?.Invoke(target) ?? throw new InvalidOperationException() };
             using var process = Process.Start(new ProcessStartInfo(target)
             {
                 UseShellExecute = false,

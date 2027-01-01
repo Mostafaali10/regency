@@ -191,6 +191,42 @@ public class BrokerTests
     }
 
     [Fact]
+    public void InteractiveWorkerRequiresItsOwnExactRuleAndReservation()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var journal = new ActionJournal(folder.FullName);
+            var device = Guid.NewGuid();
+            var target = Path.Combine(Environment.SystemDirectory, "whoami.exe");
+            const string id = "interactive-test-01";
+            var key = $"{device:N}/{id}";
+            var starts = 0;
+            int Start(string path)
+            {
+                Assert.Equal(target, path);
+                Assert.Equal(JournalState.InProgress, journal.Query(key)?.State);
+                starts++;
+                return 42;
+            }
+            var rules = new ApprovedActions([$"process_start:{target}", $"native_interactive:{target}.exe"]);
+            string? Call(object args) => BrokerHost.Handle(rules, new(device, "native_interactive", id,
+                JsonSerializer.SerializeToElement(args)), journal, Start).Error;
+
+            Assert.Equal("E_SCOPE_DENIED", Call(new { target }));
+            rules = new ApprovedActions([$"native_interactive:{target}"]);
+            Assert.Equal("E_SCOPE_DENIED", Call(new { target, arguments = "extra" }));
+            Assert.Null(journal.Query(key));
+            Assert.Equal(0, starts);
+            Assert.Null(Call(new { target }));
+            Assert.Equal(JournalState.Done, journal.Query(key)?.State);
+            Assert.Equal("E_REPLAY", Call(new { target }));
+            Assert.Equal(1, starts);
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Fact]
     public void BrokerRequiresExactLocalApprovalBeforeExecution()
     {
         var folder = Directory.CreateTempSubdirectory();
