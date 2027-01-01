@@ -16,5 +16,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Regency.Agent.Journal\Regency.Agent.Journal.csproj" />
     <ProjectReference Include="..\..\src\Regency.Agent.Core\Regency.Agent.Core.csproj" />
+    <ProjectReference Include="..\..\src\Regency.PrivilegedService\Regency.PrivilegedService.csproj" />
   </ItemGroup>
 </Project>

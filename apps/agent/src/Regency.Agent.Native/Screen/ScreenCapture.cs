@@ -15,7 +15,7 @@ public sealed partial class Desktop
         return (Math.Max(1, (int)Math.Round(width * ratio)), Math.Max(1, (int)Math.Round(height * ratio)));
     }
 
-    private object Capture(JsonElement args, Window? window, bool observe, CancellationToken ct)
+    private object Capture(JsonElement args, Window? window, bool observe, CancellationToken ct, bool guarded = false)
     {
         var bounds = window?.bounds ?? SystemInformation.VirtualScreen;
         if (bounds.Width <= 0 || bounds.Height <= 0 || (long)bounds.Width * bounds.Height > 64000000)
@@ -32,6 +32,8 @@ public sealed partial class Desktop
             }
         }
         ct.ThrowIfCancellationRequested();
+        var hash = guarded ? Fingerprint(original) : "";
+        if (guarded && !observe) return hash;
         var (width, height) = Scale(bounds.Width, bounds.Height, Num(args, "maxWidth", 1920), Num(args, "maxHeight", 1080));
         using var image = new Bitmap(original, width, height);
         using var stream = new MemoryStream();
@@ -46,7 +48,10 @@ public sealed partial class Desktop
         if (stream.Length > 1572864) throw new DesktopError("E_RANGE_TOO_LARGE");
         var semantic = observe && Flag(args, "semantic", true) ? Snapshot(window!, args, false, ct) : null;
         var observation_id = _frames.Remember(window?.hwnd ?? 0, Environment.TickCount64);
-        _preview = new Preview(observation_id, window?.hwnd ?? 0, bounds, width, height);
+        if (guarded)
+            _guard = new GuardFrame(observation_id, window!, width, height, GetDpiForWindow((nint)window!.hwnd),
+                hash, Environment.TickCount64);
+        else _preview = new Preview(observation_id, window?.hwnd ?? 0, bounds, width, height);
         return new { width, height, bounds, hwnd = window?.hwnd, semantic, observation_id,
             mimeType = png ? "image/png" : "image/jpeg", image_base64 = Convert.ToBase64String(stream.ToArray()) };
     }

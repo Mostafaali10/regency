@@ -25,9 +25,9 @@ export const BROWSER_STATUS = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_DEVICE_BUSY'],
   class: 'R',
-  implemented: false,
+  implemented: true,
   cdp: true,
 } as const satisfies ToolDefinition;
 
@@ -51,9 +51,9 @@ export const BROWSER_START = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_DEVICE_BUSY', 'E_NOT_FOUND', 'E_SPAWN_FAILED', 'E_TIMEOUT', 'E_BAD_ARGS'],
   class: 'M',
-  implemented: false,
+  implemented: true,
   cdp: true,
 } as const satisfies ToolDefinition;
 
@@ -73,9 +73,9 @@ export const BROWSER_TABS = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND', 'E_DEVICE_BUSY', 'E_TIMEOUT'],
   class: 'R',
-  implemented: false,
+  implemented: true,
   cdp: true,
 } as const satisfies ToolDefinition;
 
@@ -101,9 +101,9 @@ export const BROWSER_NAVIGATE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_NOT_FOUND', 'E_TARGET_GONE', 'E_TIMEOUT'],
   class: 'M',
-  implemented: false,
+  implemented: true,
   cdp: true,
 } as const satisfies ToolDefinition;
 
@@ -128,9 +128,9 @@ export const BROWSER_EVAL = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND', 'E_BAD_ARGS', 'E_TARGET_GONE', 'E_TIMEOUT', 'E_RANGE_TOO_LARGE'],
   class: 'M',
-  implemented: false,
+  implemented: true,
   cdp: true,
 } as const satisfies ToolDefinition;
 
@@ -153,9 +153,9 @@ export const BROWSER_TEXT = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND', 'E_TARGET_GONE', 'E_RANGE_TOO_LARGE'],
   class: 'R',
-  implemented: false,
+  implemented: true,
   cdp: true,
 } as const satisfies ToolDefinition;
 
@@ -179,9 +179,9 @@ export const BROWSER_CLICK = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND', 'E_ELEMENT_NOT_FOUND', 'E_TARGET_GONE', 'E_BAD_ARGS'],
   class: 'M',
-  implemented: false,
+  implemented: true,
   cdp: true,
 } as const satisfies ToolDefinition;
 
@@ -206,9 +206,9 @@ export const BROWSER_TYPE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND', 'E_ELEMENT_NOT_FOUND', 'E_TARGET_GONE', 'E_BAD_ARGS'],
   class: 'M',
-  implemented: false,
+  implemented: true,
   cdp: true,
 } as const satisfies ToolDefinition;
 
@@ -234,9 +234,9 @@ export const BROWSER_WAIT_SELECTOR = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND', 'E_TIMEOUT', 'E_BAD_ARGS', 'E_TARGET_GONE'],
   class: 'R',
-  implemented: false,
+  implemented: true,
   cdp: true,
 } as const satisfies ToolDefinition;
 
@@ -266,9 +266,9 @@ export const BROWSER_BATCH = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_ELEMENT_NOT_FOUND', 'E_TARGET_GONE', 'E_TIMEOUT', 'E_RANGE_TOO_LARGE'],
   class: 'M',
-  implemented: false,
+  implemented: true,
   cdp: true,
 } as const satisfies ToolDefinition;
 
@@ -294,9 +294,9 @@ export const BROWSER_SCREENSHOT = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 2097152,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND', 'E_TARGET_GONE', 'E_RANGE_TOO_LARGE', 'E_TIMEOUT'],
   class: 'R',
-  implemented: false,
+  implemented: true,
   cdp: true,
 } as const satisfies ToolDefinition;
 

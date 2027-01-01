@@ -205,6 +205,26 @@ describe('P3 MCP endpoint', () => {
       expect(dispatch).not.toHaveBeenCalled();
     } finally { dispatch.mockRestore(); }
   });
+  it('uses the guarded key for the receipt and refuses conflicting action IDs', async ({ onTestFinished }) => {
+    const grant = (scope: string[]) => database.db.update(deviceAccounts).set({ scope })
+      .where(eq(deviceAccounts.deviceId, DEVICE_ID));
+    await grant(['devices.read', 'devices.control']);
+    onTestFinished(async () => { await grant(['devices.read']); });
+    const request = vi.fn(channel!.request.bind(channel!));
+    const handler = createJsonRpcHandler({ config, database: database.db, getChannel: () => ({ ...channel!, request }) });
+    const idempotency_key = randomUUID();
+    const args = { device: DEVICE_ID, idempotency_key, observation_id: randomUUID(), x: 1, y: 2 };
+    const run = async (action_id?: string) => (await handler(new Request('http://localhost/mcp', {
+      method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', method: 'tools/call', id: 4,
+        params: { name: 'computer_act', arguments: args, action_id } }),
+    }), { deviceId: DEVICE_ID, accountId, scopes: ['devices.control'] })).text();
+    expect(await run(randomUUID())).toContain('conflicting');
+    expect(await run()).toContain('notes from the device');
+    expect(await run()).not.toContain('notes from the device');
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(DEVICE_ID, expect.objectContaining({ actionId: idempotency_key }));
+  });
+
   it('journals a checkpoint action without sending its content to the device', async ({ onTestFinished }) => {
     const grant = (scope: string[]) => database.db.update(deviceAccounts).set({ scope })
       .where(eq(deviceAccounts.deviceId, DEVICE_ID));
