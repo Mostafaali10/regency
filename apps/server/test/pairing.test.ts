@@ -293,13 +293,13 @@ describe('P2 pairing', () => {
       method: 'PUT',
       url: `/api/devices/${device.deviceId}/scopes`,
       headers: { cookie: sessionCookie,
-        'x-regency-step-up': await passkey.confirm(app, sessionCookie, 'device.scopes', device.deviceId, ['fs.write']) },
-      payload: { scopes: ['fs.write'] },
+        'x-regency-step-up': await passkey.confirm(app, sessionCookie, 'device.scopes', device.deviceId, ['devices.control']) },
+      payload: { scopes: ['devices.control'] },
     });
     expect(updated.statusCode, updated.body).toBe(200);
     // Write implies read: a machine that may change a file may read it, and a grant that said
     // otherwise would fail every call in a way nobody could explain.
-    expect((updated.json() as { scopes: string[] }).scopes).toEqual(['fs.read', 'fs.write']);
+    expect((updated.json() as { scopes: string[] }).scopes).toEqual(['devices.read', 'devices.control']);
 
     const listed = await app.inject({
       method: 'GET',
@@ -307,7 +307,7 @@ describe('P2 pairing', () => {
       headers: { cookie: sessionCookie },
     });
     const rows = listed.json() as { id: string; scopes: string[]; connected: boolean }[];
-    expect(rows.find((row) => row.id === device.deviceId)?.scopes).toEqual(['fs.read', 'fs.write']);
+    expect(rows.find((row) => row.id === device.deviceId)?.scopes).toEqual(['devices.read', 'devices.control']);
     // Approved, but no agent socket is open: the dashboard must not be told the machine is online.
     expect(rows.find((row) => row.id === device.deviceId)?.connected).toBe(false);
 
@@ -323,7 +323,7 @@ describe('P2 pairing', () => {
       method: 'PUT',
       url: '/api/devices/00000000-0000-4000-8000-000000000000/scopes',
       headers: { cookie: sessionCookie },
-      payload: { scopes: ['fs.read'] },
+      payload: { scopes: ['devices.read'] },
     });
     expect(stranger.statusCode).toBe(404);
   });
@@ -595,7 +595,7 @@ describe('P2 agent channel authentication', () => {
         }
       });
       const running = channel.request(device.deviceId, {
-        accountId, tool: 'fs_read', args: { path: 'notes.txt' }, actionId: randomUUID(), scopes: ['read'],
+        accountId, tool: 'fs_read', args: { path: 'notes.txt' }, actionId: randomUUID(), scopes: ['devices.read'],
       }).catch(error => error.code);
       const id = await started.promise;
       const proof = action === 'revoke' ? await passkey.confirm(app, sessionCookie, 'device.revoke', device.deviceId) : '';
@@ -610,7 +610,7 @@ describe('P2 agent channel authentication', () => {
       expect(await running).toBe('E_CANCELLED');
       if (action === 'pause') {
         await expect(channel.request(device.deviceId, {
-          accountId, tool: 'fs_read', args: {}, actionId: randomUUID(), scopes: ['read'],
+          accountId, tool: 'fs_read', args: {}, actionId: randomUUID(), scopes: ['devices.read'],
         })).rejects.toBeDefined();
         const resume = (token: string) => app.inject({ method: 'POST', url: '/api/pause',
           headers: { cookie: sessionCookie, 'x-regency-step-up': token }, payload: { paused: false } });

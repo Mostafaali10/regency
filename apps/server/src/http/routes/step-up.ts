@@ -32,12 +32,22 @@ export const digest = (value: unknown) => createHash('sha256').update(JSON.strin
 export const sessionTag = (account: SessionAccount) => digest([account.id, account.sessionId]) + '.';
 export const keyName = (value: unknown) => typeof value === 'string' ? value.trim().slice(0, 80) : '';
 
+/**
+ * The values a device grant may hold (D30).
+ *
+ * Two tool scopes plus the broker grant. `fs.admin` is a grant and not a scope: it is required by
+ * `windows_admin` on top of `devices.control`, and it is never put in a token.
+ */
+export const DEVICE_GRANT_VALUES = ['devices.read', 'devices.control', 'fs.admin'] as const;
+
 export function requestedScopes(value: unknown) {
-  const checked = z.array(z.enum(['fs.read', 'fs.write', 'fs.execute'])).safeParse(value);
+  const checked = z.array(z.enum(['devices.read', 'devices.control', 'fs.admin'])).safeParse(value);
   if (!checked.success) refuse(400, 'E_INVALID', 'Invalid device permissions.');
-  const scopes = new Set(checked.data);
-  if (scopes.has('fs.write') || scopes.has('fs.execute')) scopes.add('fs.read');
-  return [...scopes].sort();
+  const scopes = new Set<string>(checked.data);
+  if (scopes.has('devices.control')) scopes.add('devices.read');
+  // Canonical order, read first, so the stored array and the screen agree whatever came in.
+  const order = (name: string) => DEVICE_GRANT_VALUES.findIndex(entry => entry === name);
+  return [...scopes].sort((a, b) => order(a) - order(b));
 }
 
 // Pairing and credential changes take this same lock. Two concurrent removals

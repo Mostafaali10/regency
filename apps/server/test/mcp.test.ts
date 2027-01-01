@@ -167,7 +167,7 @@ beforeAll(async () => {
   });
 
   await authenticator().enrol(database.db, accountId);
-  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.read'] });
+  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['devices.read'] });
 
   server = createServer();
   channel = attachAgentChannel(server, { log: app.log, database: database.db });
@@ -233,8 +233,8 @@ describe('P3 MCP endpoint', () => {
       await database.db.delete(deviceAccounts).where(eq(deviceAccounts.deviceId, DEVICE_ID));
       expect((await list()).statusCode).toBe(409);
     } finally {
-      await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.read'] })
-        .onConflictDoUpdate({ target: [deviceAccounts.deviceId, deviceAccounts.accountId], set: { scope: ['fs.read'] } });
+      await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['devices.read'] })
+        .onConflictDoUpdate({ target: [deviceAccounts.deviceId, deviceAccounts.accountId], set: { scope: ['devices.read'] } });
     }
   });
 

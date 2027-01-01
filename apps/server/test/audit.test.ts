@@ -196,7 +196,7 @@ beforeAll(async () => {
     id: randomUUID(), clientId, redirectUris: ['https://client.example/callback'],
   });
   await database.db.insert(authOauthConsent).values({
-    id: randomUUID(), clientId, userId, referenceId: DEVICE_ID, scopes: ['read', 'write', 'execute'],
+    id: randomUUID(), clientId, userId, referenceId: DEVICE_ID, scopes: ['devices.read', 'devices.control'],
     createdAt: new Date(), updatedAt: new Date(),
   });
 
@@ -235,7 +235,7 @@ beforeAll(async () => {
     .onConflictDoNothing();
 
   await authenticator().enrol(database.db, accountId);
-  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.write', 'fs.execute'] });
+  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['devices.control'] });
 
   server = createServer();
   channel = attachAgentChannel(server, { log: app.log, database: database.db });
@@ -328,8 +328,8 @@ describe('the audit trail of a tool call', () => {
   });
 
   it.each([
-    { name: 'fs_write', args: { path: 'C:/Users/test/a.txt', content: 'hello' }, scope: Scope.Write },
-    { name: 'run_command', args: { program: 'example', cwd: '.' }, scope: Scope.Execute },
+    { name: 'fs_write', args: { path: 'C:/Users/test/a.txt', content: 'hello' }, scope: Scope.Control },
+    { name: 'run_command', args: { program: 'example', cwd: '.' }, scope: Scope.Control },
   ])('records consented $name', async ({ name, args, scope }) => {
     behaviour = 'answer';
     const answer = await rpc({
@@ -473,7 +473,7 @@ describe('D09 mutation identity', () => {
         name: overrides.name ?? 'fs_write', arguments: overrides.args ?? write, action_id: key,
       } }),
     }), { accountId: overrides.account ?? accountId, deviceId: overrides.device ?? DEVICE_ID,
-      clientId: overrides.client === null ? undefined : overrides.client ?? 'test-client', scopes: [Scope.Write, Scope.Execute] });
+      clientId: overrides.client === null ? undefined : overrides.client ?? 'test-client', scopes: [Scope.Control] });
   }
 
   async function rows() {

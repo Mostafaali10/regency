@@ -109,7 +109,7 @@ beforeAll(async () => {
   }).onConflictDoNothing();
   await database.db
     .insert(deviceAccounts)
-    .values({ accountId, deviceId: DEVICE_ID, scope: ['fs.read'] })
+    .values({ accountId, deviceId: DEVICE_ID, scope: ['devices.read'] })
     .onConflictDoNothing();
 });
 

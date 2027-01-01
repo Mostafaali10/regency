@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { ErrorCode } from '@regency/protocol';
-import { ALL_TOOLS, getTool, toMcpTool, unsupportedKeywords } from '../src/index.js';
+import { ALL_TOOLS, getTool, scopeOf, toMcpTool, unsupportedKeywords } from '../src/index.js';
 
 /**
  * The tools/list response the owner's YourHand account returned, delivered as
@@ -89,6 +89,24 @@ it('emits the baseline definitions, with Regency\'s icon and nothing else change
   expect(ALL_TOOLS.filter(tool => !byName.has(tool.name)).map(tool => tool.name).sort()).toEqual([
     'fs_delete', 'fs_read', 'fs_write', 'run_command', 'search_files', 'ui_click', 'ui_type',
   ]);
+});
+
+it('gives every tool the scope its annotation declares, and nothing else', () => {
+  // D30: two scopes, YourHand's, read straight from the annotation a client already sees. The
+  // 89 baseline definitions split 41 read / 48 control (plan §0); fs_read and search_files are
+  // the two read-only tools YourHand does not serve, so all 96 split 43 / 53.
+  for (const tool of ALL_TOOLS) {
+    expect({ tool: tool.name, scope: tool.scope }).toEqual({ tool: tool.name, scope: scopeOf(tool) });
+  }
+  const baselineNames = new Set(baseline.tools.map(tool => tool.name));
+  const baselineTools = ALL_TOOLS.filter(tool => baselineNames.has(tool.name));
+  expect(baselineTools.filter(tool => tool.scope === 'devices.read')).toHaveLength(41);
+  expect(baselineTools.filter(tool => tool.scope === 'devices.control')).toHaveLength(48);
+  expect(ALL_TOOLS.filter(tool => tool.scope === 'devices.read')).toHaveLength(43);
+  expect(ALL_TOOLS.filter(tool => tool.scope === 'devices.control')).toHaveLength(53);
+  // windows_admin is a control tool: the broker is reached with devices.control plus the
+  // machine's fs.admin grant, never with a scope of its own.
+  expect(getTool('windows_admin')?.scope).toBe('devices.control');
 });
 
 it('emits the baseline envelope and no bookkeeping', () => {

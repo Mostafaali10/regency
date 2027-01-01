@@ -132,7 +132,7 @@ function ask() {
     tool: 'fs_read',
     args: { path: 'C:\\notes.txt' },
     actionId: randomUUID(),
-    scopes: ['read'],
+    scopes: ['devices.read'],
   });
 }
 
@@ -158,7 +158,7 @@ beforeEach(async () => {
   if (accountId) {
     await database.db
       .insert(deviceAccounts)
-      .values({ accountId, deviceId: DEVICE_ID, scope: ['fs.read'] })
+      .values({ accountId, deviceId: DEVICE_ID, scope: ['devices.read'] })
       .onConflictDoNothing();
   }
 });
@@ -200,7 +200,7 @@ beforeAll(async () => {
     .onConflictDoNothing();
 
   await authenticator().enrol(database.db, accountId);
-  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.read'] });
+  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['devices.read'] });
 
   server = createServer();
   channel = attachAgentChannel(server, { log, database: database.db });

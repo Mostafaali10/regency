@@ -46,9 +46,9 @@ it('continues after six seconds and cancels the redirect on unmount', () => {
 
 it('uses only the server grant for this client and device', () => {
   const rows = [
-    { client_id: 'a', device_id: 'other', scopes: ['execute'] },
-    { client_id: 'b', device_id: 'pc', scopes: ['write'] },
-    { client_id: 'a', device_id: 'pc', scopes: ['read'] },
+    { client_id: 'a', device_id: 'other', scopes: ['devices.control'] },
+    { client_id: 'b', device_id: 'pc', scopes: ['devices.control'] },
+    { client_id: 'a', device_id: 'pc', scopes: ['devices.read'] },
   ];
   expect(grantedPermissions(rows, 'a', 'pc')).toEqual(['Read files']);
   expect(grantedPermissions(rows, 'a', 'unknown')).toBeNull();
@@ -58,8 +58,10 @@ it('uses only the server grant for this client and device', () => {
 it('names the registered client and lists the permissions it was granted', () => {
   expect(registeredName('id', 'Notes')).toBe('Notes');
   expect(registeredName('id', ' ')).toBe('id');
-  expect(permissions.write).toContain('overwrite');
-  expect(permissions.write).toContain('append');
-  expect(permissions.write).toContain('inside the folders');
-  expect(permissions.execute).toContain('outside the allowed folders');
+  // D30: one control scope covers what write and execute used to say between them.
+  expect(permissions['devices.control']).toContain('overwrite');
+  expect(permissions['devices.control']).toContain('append');
+  expect(permissions['devices.control']).toContain('inside the folders');
+  expect(permissions['devices.control']).toContain('outside the allowed folders');
+  expect(permissions['devices.control']).toContain('fs.admin');
 });

@@ -13,9 +13,20 @@ import type { ErrorCode } from '@regency/protocol';
  * before a tool runs (D29), so no entry carries an approval field.
  */
 
-export type ToolScope = 'read' | 'write' | 'execute' | 'privileged';
+/**
+ * D30: the scope is YourHand's, and it is the tool's own annotation. `readOnlyHint: true` is
+ * `devices.read`; every other tool is `devices.control`, which also permits reading. `fs.admin` is
+ * not here on purpose: it is a device-grant value the privileged path requires, never a token
+ * scope, so a stolen token cannot reach the broker.
+ */
+export type ToolScope = 'devices.read' | 'devices.control';
 
-export const TOOL_SCOPES: readonly ToolScope[] = ['read', 'write', 'execute', 'privileged'];
+export const TOOL_SCOPES: readonly ToolScope[] = ['devices.read', 'devices.control'];
+
+/** The scope a definition declares, from the annotation a client already sees. */
+export function scopeOf(tool: { readonly annotations: ToolAnnotations }): ToolScope {
+  return tool.annotations.readOnlyHint ? 'devices.read' : 'devices.control';
+}
 
 /** A JSON Schema, draft-07, exactly as it goes out in tools/list. */
 export type JsonSchema = { readonly [keyword: string]: unknown };

@@ -36,7 +36,7 @@ function call(url: string, method: 'GET' | 'PUT' | 'POST' | 'DELETE' = 'POST', p
 
 async function machine(status: string) {
   const [row] = await db.insert(devices).values({ accountId, status, name: 'PC', publicKey: randomBytes(32) }).returning();
-  await db.insert(deviceAccounts).values({ accountId, deviceId: row!.id, scope: ['fs.read'] });
+  await db.insert(deviceAccounts).values({ accountId, deviceId: row!.id, scope: ['devices.read'] });
   return row!.id;
 }
 
@@ -61,7 +61,7 @@ const change = (id: string, scopes: string[], proof?: string, session?: string) 
 
 async function locked() {
   const responses = [
-    await change(active, ['fs.write']),
+    await change(active, ['devices.control']),
     await call('/api/devices/' + pending + '/approve'),
     await call('/api/devices/' + active + '/revoke'),
     await call('/api/audit/export', 'POST'),
@@ -124,15 +124,15 @@ describe('passkey lifecycle', () => {
 
   it('D03 binds the session, target, action and payload and spends once under contention', async () => {
     const other = await machine('active');
-    const proof = await key.confirm(app, cookie, 'device.scopes', active, ['fs.write']);
+    const proof = await key.confirm(app, cookie, 'device.scopes', active, ['devices.control']);
     expect(proof).toBeTruthy();
-    expect((await change(other, ['fs.write'], proof)).statusCode).toBe(428);
-    expect((await change(active, ['fs.execute'], proof)).statusCode).toBe(428);
-    expect((await change(active, ['fs.write'], proof, second)).statusCode).toBe(428);
-    expect((await change(randomUUID(), ['fs.write'], proof)).statusCode).toBe(404);
-    const attempts = await Promise.all([change(active, ['fs.write'], proof), change(active, ['fs.write'], proof)]);
+    expect((await change(other, ['devices.control'], proof)).statusCode).toBe(428);
+    expect((await change(active, ['devices.read'], proof)).statusCode).toBe(428);
+    expect((await change(active, ['devices.control'], proof, second)).statusCode).toBe(428);
+    expect((await change(randomUUID(), ['devices.control'], proof)).statusCode).toBe(404);
+    const attempts = await Promise.all([change(active, ['devices.control'], proof), change(active, ['devices.control'], proof)]);
     expect(attempts.map(r => r.statusCode).sort()).toEqual([200, 428]);
-    expect(attempts.find(r => r.statusCode === 200)!.json().scopes).toEqual(['fs.read', 'fs.write']);
+    expect(attempts.find(r => r.statusCode === 200)!.json().scopes).toEqual(['devices.read', 'devices.control']);
   });
 
   it('D03 refuses expired confirmations and permits a single export', async () => {
@@ -166,7 +166,7 @@ describe('passkey lifecycle', () => {
       accountId: owner, status: 'pending', name: 'PC', publicKey: randomBytes(32),
     }).returning();
     const id = target!.id;
-    await db.insert(deviceAccounts).values({ accountId: owner, deviceId: id, scope: ['fs.read'] });
+    await db.insert(deviceAccounts).values({ accountId: owner, deviceId: id, scope: ['devices.read'] });
     const mint = (action: string) => call('/api/step-up/sign-in', 'POST', { action, resourceId: id }, undefined, session);
     try {
       const before = await mint('device.add');
@@ -202,7 +202,7 @@ describe('passkey lifecycle', () => {
     });
     const mine = async () => {
       const [row] = await db.insert(devices).values({ accountId: account2, status: 'pending', name: 'PC', publicKey: randomBytes(32) }).returning();
-      await db.insert(deviceAccounts).values({ accountId: account2, deviceId: row!.id, scope: ['fs.read'] });
+      await db.insert(deviceAccounts).values({ accountId: account2, deviceId: row!.id, scope: ['devices.read'] });
       return row!.id;
     };
 

@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { ALL_TOOLS, V1_TOOLS, getTool, toMcpTool, validateArguments } from '@regency/mcp-tools';
 import { receiptFor, reserveMutation, saveReceipt, type MutationClaim } from './receipts.js';
-import { activeGrant, scopesFromGrant } from '../policy/device-grant.js';
+import { activeGrant, brokerGranted, scopesFromGrant } from '../policy/device-grant.js';
 export { scopesFromGrant } from '../policy/device-grant.js';
 import type { Database } from '../db/client.js';
 import { accounts, auditEvents, toolCalls } from '../db/schema.js';
@@ -61,7 +61,7 @@ const SUPPORTED_PROTOCOL_VERSION = '2025-06-18';
  * What the test token is allowed to do. A real token carries its own scopes (D18); this one is
  * read-only on purpose, so the only tools it can reach are the ones that change nothing.
  */
-const TOKEN_SCOPES = ['read'] as const;
+const TOKEN_SCOPES = [Scope.Read] as const;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -128,6 +128,11 @@ export interface McpCaller {
   accountId: string;
   /** Tool scopes the credential carries. */
   scopes: readonly Scope[];
+  /**
+   * Whether this machine's grant carries `fs.admin`, the broker grant (D30). Read from the
+   * device grant, never from the token: `windows_admin` needs it on top of `devices.control`.
+   */
+  brokerGranted?: boolean;
 }
 
 export type McpRequestHandler = (request: Request, caller: McpCaller) => Promise<Response>;
@@ -350,7 +355,9 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             // Only what this token could actually call. Listing fs_write to a read-only token
             // offers a tool that is guaranteed to fail, which reads as a broken server.
             tools: ALL_TOOLS.filter(tool =>
-              tool.implemented && can(caller.scopes, tool.name) && capabilities.includes(tool.name)
+              tool.implemented && can(caller.scopes, tool.name) &&
+              (tool.broker !== true || caller.brokerGranted === true) &&
+              capabilities.includes(tool.name)
             ).map(toMcpTool),
           }),
         );
@@ -377,6 +384,21 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             reason: 'scope',
           });
           return json(rpcError(id, -32602, `This token may not call ${name}.`));
+        }
+
+        // D30: the broker is not a scope. `windows_admin` needs control from the token and
+        // `fs.admin` from the machine, so a token alone can never reach the privileged path.
+        if (tool.broker === true && caller.brokerGranted !== true) {
+          void auditToolRefused({
+            database: options.database,
+            log: options.log,
+            accountId: caller.accountId,
+            deviceId: caller.deviceId,
+            tool: name,
+            ip: sealIp(clientIp(request), options.config.keyRing),
+            reason: 'scope',
+          });
+          return json(rpcError(id, -32602, 'This machine has not granted the privileged broker.'));
         }
 
         const channel = options.getChannel();
@@ -676,15 +698,24 @@ export function createMcpHandler(options: McpOptions): (request: Request) => Pro
     if (!scopes.length) {
       return json({ error: { code: 'E_SCOPE_DENIED', message: 'No authorized tool scopes.' } }, 403);
     }
-    return handler(request, { deviceId: device.deviceId, accountId: device.accountId, scopes });
+    return handler(request, {
+      deviceId: device.deviceId, accountId: device.accountId, scopes,
+      brokerGranted: brokerGranted(device.grant),
+    });
   };
 }
 
 /** The claims of a verified access token that this endpoint reads. */
 type AccessTokenClaims = { sub?: string; scope?: string; client_id?: string; device_id?: string };
 
-/** Our tool scopes, as they would appear in a token's `scope` claim. */
-const TOOL_SCOPES: readonly Scope[] = [Scope.Read, Scope.Write, Scope.Execute];
+/**
+ * Our tool scopes, as they would appear in a token's `scope` claim (D30).
+ *
+ * Two values and no more. `fs.admin` is deliberately absent: it is a device grant the privileged
+ * path requires, so a token that asks for it gets nothing, and a stolen token can never reach the
+ * broker through its own claims.
+ */
+const TOOL_SCOPES: readonly Scope[] = [Scope.Read, Scope.Control];
 
 function scopesFromClaims(claims: AccessTokenClaims): readonly Scope[] {
   const granted = (claims.scope ?? '').split(/\s+/).filter(Boolean);
@@ -766,6 +797,7 @@ export function createOAuthMcpHandler(
       }
       return handler(request, {
         deviceId: chosen.deviceId, accountId: chosen.accountId, clientId: claims.client_id, scopes,
+        brokerGranted: brokerGranted(chosen.grant),
       });
     },
     { resource },

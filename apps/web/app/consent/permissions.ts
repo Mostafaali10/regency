@@ -1,7 +1,13 @@
+/**
+ * What each scope lets a connection do, in the two names a token carries (D30).
+ *
+ * `devices.control` covers everything the old write and execute split covered, because YourHand
+ * has no write-only grant: a client that may change a file may also run a program, and it reaches
+ * the privileged broker only when the machine itself carries the `fs.admin` grant.
+ */
 export const permissions: Record<string, string> = {
-  read: 'Read files',
-  write: 'Read, create, overwrite, append, move and delete files, inside the folders the agent is allowed to reach.',
-  execute: 'Read files and run programs. Programs have the Windows account’s rights, including outside the allowed folders.',
+  'devices.read': 'Read files',
+  'devices.control': 'Read, create, overwrite, append, move and delete files, inside the folders the agent is allowed to reach, and run programs. Programs have the Windows account’s rights, including outside the allowed folders. Privileged actions need the machine to carry the fs.admin grant as well.',
   openid: 'Identify your account',
   profile: 'View your profile',
   email: 'View your email address',

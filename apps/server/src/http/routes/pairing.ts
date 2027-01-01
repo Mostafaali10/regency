@@ -24,7 +24,8 @@ const PAIR_STATE_COOKIE = 'pair_state';
 const PAIR_STATE_MS = 10 * 60 * 1000;
 /** The plan's closed beta is one machine per person, with a second allowed and watched. */
 const MAX_DEVICES_PER_ACCOUNT = 2;
-const DEFAULT_DEVICE_SCOPES = ['fs.read'];
+// A new machine can be read and nothing more until the owner widens it (D30).
+const DEFAULT_DEVICE_SCOPES = ['devices.read'];
 
 export type PairingOptions = {
   config: Config;

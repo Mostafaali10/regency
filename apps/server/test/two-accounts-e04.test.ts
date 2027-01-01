@@ -93,7 +93,7 @@ async function tenant(label: string): Promise<Tenant> {
     deviceId,
     accountId: account!.id,
     role: 'owner',
-    scope: ['fs.write'],
+    scope: ['devices.control'],
   });
 
   return { cookie, accountId: account!.id, deviceId };
@@ -123,7 +123,7 @@ describe('E04: one account never reaches another account', () => {
       method: 'PUT',
       url: '/api/devices/' + b.deviceId + '/scopes',
       headers: { cookie: a.cookie, origin: config.PUBLIC_BASE_URL },
-      payload: { scopes: ['fs.write'] },
+      payload: { scopes: ['devices.control'] },
     });
     expect(scopes.statusCode, scopes.body).toBe(404);
 

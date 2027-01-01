@@ -141,6 +141,13 @@
       "when": 1798804800000,
       "tag": "0019_drop_approvals",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798850000000,
+      "tag": "0020_two_scopes",
+      "breakpoints": true
     }
   ]
 }

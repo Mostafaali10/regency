@@ -1,27 +1,39 @@
 import { getTool } from '@regency/mcp-tools';
 
 /**
- * Scopes a token can carry. The scope check happens on the server, before a request is
- * routed to a device: a call without the scope its tool needs never reaches the machine.
- * See apps/server/README.md ("Policy") and appendix B of the plan.
+ * The two scopes a token can carry, and YourHand's own names for them (D30).
+ *
+ * Regency's earlier read/write/execute/privileged split is gone. There is no write-only grant,
+ * because YourHand has none: a client granted `devices.control` can write files, run programs and
+ * reach the privileged broker, and per-client consent (`authOauthConsent`) is what narrows one
+ * connector back to `devices.read`.
+ *
+ * The check happens on the server, before a request is routed to a device: a call without the
+ * scope its tool needs never reaches the machine. See apps/server/README.md ("Policy").
  */
 export const Scope = {
-  Read: 'read',
-  Write: 'write',
-  Execute: 'execute',
-  Privileged: 'privileged',
+  Read: 'devices.read',
+  Control: 'devices.control',
 } as const;
 
 export type Scope = (typeof Scope)[keyof typeof Scope];
 
 export const ALL_SCOPES: readonly Scope[] = Object.values(Scope);
 
-/** What each granted scope also permits. A write token may read; nothing implies execute. */
+/**
+ * The broker grant. It is not a scope (D30): it can sit in a device grant, the privileged path
+ * requires it on top of `devices.control`, and it never appears in a token claim, so a stolen
+ * token cannot reach the broker even when it carries control.
+ */
+export const BROKER_GRANT = 'fs.admin';
+
+/**
+ * What each granted scope also permits. Control may read; nothing implies control, and the broker
+ * grant implies nothing at all.
+ */
 const IMPLIED: Record<Scope, readonly Scope[]> = {
-  read: ['read'],
-  write: ['read', 'write'],
-  execute: ['read', 'execute'],
-  privileged: ['read', 'write', 'execute', 'privileged'],
+  [Scope.Read]: [Scope.Read],
+  [Scope.Control]: [Scope.Read, Scope.Control],
 };
 
 /** True when the granted scopes cover the tool's scope. Unknown tools are never allowed. */

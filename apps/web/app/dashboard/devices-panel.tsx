@@ -16,26 +16,29 @@ type Device = {
 };
 
 /**
- * The three grants the server accepts, said the way a person would say them.
+ * The grants the server accepts, said the way a person would say them (D30).
  *
  * The device grant is the ceiling for every token issued to this machine, so this list is the only
- * place a person can narrow what a client may do without revoking the machine outright.
+ * place a person can narrow what a client may do without revoking the machine outright. Two of
+ * them are the tool scopes; the third, `fs.admin`, is not a scope at all: it is what the
+ * privileged broker requires on this machine, on top of `devices.control`, and it is never
+ * carried by a token.
  */
 const SCOPE_LABELS: { scope: string; label: string; hint: string }[] = [
   {
-    scope: "fs.read",
+    scope: "devices.read",
     label: "read files",
     hint: "Read text files in the folders this machine allows.",
   },
   {
-    scope: "fs.write",
-    label: "change files",
-    hint: "Create, overwrite and delete files. Includes reading.",
+    scope: "devices.control",
+    label: "change files and run programs",
+    hint: "Create, overwrite, move and delete files, and run programs. Includes reading.",
   },
   {
-    scope: "fs.execute",
-    label: "run programs",
-    hint: "Run a command on this machine. Includes reading.",
+    scope: "fs.admin",
+    label: "privileged actions",
+    hint: "Let the privileged service run the actions it allows on this machine, such as starting a service or an elevated program. Needs change files and run programs too.",
   },
 ];
 
@@ -285,12 +288,10 @@ export function DevicesPanel() {
             <p>
               {SCOPE_LABELS.map(({ scope, label, hint }) => {
                 const on = device.scopes.includes(scope);
-                // Write and execute imply read, so the server would turn a cleared read straight back
-                // on. A checkbox it silently undoes is a lie about what the machine allows, so read
-                // stays shown as on, and fixed, whenever either of the others is on.
-                const implied =
-                  scope === "fs.read" &&
-                  (device.scopes.includes("fs.write") || device.scopes.includes("fs.execute"));
+                // Control implies read, so the server would turn a cleared read straight back on. A
+                // checkbox it silently undoes is a lie about what the machine allows, so read stays
+                // shown as on, and fixed, while control is on.
+                const implied = scope === "devices.read" && device.scopes.includes("devices.control");
 
                 return (
                   <label key={scope} title={hint}>
@@ -302,9 +303,11 @@ export function DevicesPanel() {
                         const next = on
                           ? device.scopes.filter((entry) => entry !== scope)
                           : [...device.scopes, scope];
-                        // A machine with no grant at all cannot even be read, which is a state nobody
-                        // means to choose; clearing everything means "back to read only".
-                        void setScopes(device.id, next.length === 0 ? ["fs.read"] : next);
+                        // A machine with no tool scope cannot even be read, which is a state nobody
+                        // means to choose: clearing both tool switches means "back to read only", and
+                        // `fs.admin` on its own authorises nothing.
+                        const toolScopes = next.filter((entry) => entry !== "fs.admin");
+                        void setScopes(device.id, toolScopes.length === 0 ? [...next, "devices.read"] : next);
                       }}
                     />{" "}
                     {label}

@@ -101,7 +101,7 @@ async function addDevice(accountId: string) {
     .returning();
   await database.db
     .insert(deviceAccounts)
-    .values({ accountId, deviceId: device!.id, scope: ['fs.write'] });
+    .values({ accountId, deviceId: device!.id, scope: ['devices.control'] });
   createdDevices.push(device!.id);
   return device!.id;
 }
@@ -243,7 +243,7 @@ beforeAll(async () => {
   }).onConflictDoNothing();
   await database.db
     .insert(deviceAccounts)
-    .values({ accountId, deviceId: DEVICE_ID, scope: ['fs.read'] })
+    .values({ accountId, deviceId: DEVICE_ID, scope: ['devices.read'] })
     .onConflictDoNothing();
 });
 
@@ -308,7 +308,7 @@ describe('R15 what a client discovers', () => {
 
 describe('R15 the action_id contract, before the device', () => {
   it('refuses a mutating call with no action_id and sends the machine nothing', async () => {
-    const { accessToken } = await issue('write');
+    const { accessToken } = await issue('devices.control');
     const response = await post(accessToken, {
       jsonrpc: '2.0',
       id: 3,
@@ -330,7 +330,7 @@ describe('R15 the action_id contract, before the device', () => {
     ['outside the charset', 'not an action id at all'],
     ['not a string', 12345],
   ])('refuses an action_id that is %s, before the device', async (_why, actionId) => {
-    const { accessToken } = await issue('write');
+    const { accessToken } = await issue('devices.control');
     const response = await post(accessToken, {
       jsonrpc: '2.0',
       id: 4,
@@ -349,7 +349,7 @@ describe('R15 the action_id contract, before the device', () => {
   });
 
   it('passes a valid action_id to the machine unchanged', async () => {
-    const { accessToken, deviceId } = await issue('write');
+    const { accessToken, deviceId } = await issue('devices.control');
     // Unique per run: the device-side journal is idempotent, so a reused id is answered with the
     // receipt of the first call and never reaches the machine again.
     const actionId = randomUUID();
@@ -369,7 +369,7 @@ describe('R15 the action_id contract, before the device', () => {
   });
 
   it.each([16, 64])('accepts an action_id at the %i-character boundary', async (length) => {
-    const { accessToken, deviceId } = await issue('write');
+    const { accessToken, deviceId } = await issue('devices.control');
     // Unique per run, padded to exactly the boundary length.
     const actionId = randomUUID().replace(/-/g, '').slice(0, length).padEnd(length, 'x');
     expect(actionId).toHaveLength(length);
@@ -389,7 +389,7 @@ describe('R15 the action_id contract, before the device', () => {
   });
 
   it('dispatches to the machine once when identical mutating calls arrive concurrently', async () => {
-    const { accessToken, deviceId } = await issue('write');
+    const { accessToken, deviceId } = await issue('devices.control');
     const actionId = randomUUID();
     const call = () =>
       post(accessToken, {
@@ -409,7 +409,7 @@ describe('R15 the action_id contract, before the device', () => {
   });
 
   it('answers a mutating call whose machine vanished with an unknown receipt, once', async () => {
-    const { accessToken } = await issue('write');
+    const { accessToken } = await issue('devices.control');
     const actionId = randomUUID();
     const call = () =>
       post(accessToken, {
@@ -440,7 +440,7 @@ describe('R15 the action_id contract, before the device', () => {
   });
 
   it('does not make a read carry an action_id', async () => {
-    const { accessToken, deviceId } = await issue('write');
+    const { accessToken, deviceId } = await issue('devices.control');
     const response = await post(accessToken, {
       jsonrpc: '2.0',
       id: 6,

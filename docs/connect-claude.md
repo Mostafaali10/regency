@@ -42,8 +42,9 @@ the person signs in and consents, and the token it receives is bound to this end
 - **Tool list.** Claude caches `tools/list` when it connects (`listChanged: false`). A tool added
   or renamed on the server does not appear until the connector is reconnected. This wastes a round
   trip every time; the symptom is a tool the person knows exists answering as unknown.
-- **Device grant.** The machine's own grant (`read`, `write`, `execute`) is the ceiling on every
-  call. A token can never widen it. `PUT /api/devices/:id/scopes` changes it.
+- **Device grant.** The machine's own grant (`devices.read`, `devices.control`, plus `fs.admin`
+  for the privileged broker) is the ceiling on every call. A token can never widen it.
+  `PUT /api/devices/:id/scopes` changes it.
 - **Who may act.** A call runs when the token's scope, the consent you gave on the consent page for
   this device and the machine's grant all allow it, and the account is not paused. Nothing on the
   machine asks a person first (D29): a write, a delete or a command goes through and is recorded,

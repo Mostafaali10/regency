@@ -118,7 +118,7 @@ beforeAll(async () => {
     .returning({ id: devices.id });
   deviceId = inserted[0]!.id;
   await authenticator().enrol(database.db, accountId);
-  await database.db.insert(deviceAccounts).values({ accountId, deviceId, scope: ['fs.write'] });
+  await database.db.insert(deviceAccounts).values({ accountId, deviceId, scope: ['devices.control'] });
 });
 
 afterAll(async () => {
@@ -205,7 +205,7 @@ describe('P3 dispatch: server to device and back', () => {
       method: 'POST',
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
         params: { name: 'fs_move', arguments: args, action_id: action } }),
-    }), { accountId, deviceId, scopes: ['write'] });
+    }), { accountId, deviceId, scopes: ['devices.control'] });
     const received: unknown[] = [];
     try {
       const socket = await connectDevice((server.address() as AddressInfo).port, (tool, parsed) => {
@@ -220,7 +220,7 @@ describe('P3 dispatch: server to device and back', () => {
       await expect.poll(() => channel.capabilities?.(deviceId)).toEqual(['fs_move']);
       const list = await endpoint(new Request('http://localhost/mcp', {
         method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
-      }), { accountId, deviceId, scopes: ['write'] });
+      }), { accountId, deviceId, scopes: ['devices.control'] });
       expect(await list.json()).toMatchObject({ result: { tools: [{ name: 'fs_move' }] } });
       expect(await (await call()).text()).toContain('moved');
       expect(await (await call()).text()).toContain(action);
@@ -245,11 +245,11 @@ describe('P3 dispatch: server to device and back', () => {
       });
       await expect(channel.request(deviceId, {
         accountId, clientId: 'no-longer-consented', tool: 'fs_read',
-        args: { path: 'notes.txt' }, actionId: randomUUID(), scopes: ['read'],
+        args: { path: 'notes.txt' }, actionId: randomUUID(), scopes: ['devices.read'],
       })).rejects.toMatchObject({ code: 'E_SCOPE_DENIED' });
       await database.db.update(accounts).set({ deletedAt: new Date() }).where(eq(accounts.id, accountId));
       await expect(channel.request(deviceId, {
-        accountId, tool: 'fs_read', args: { path: 'notes.txt' }, actionId: randomUUID(), scopes: ['read'],
+        accountId, tool: 'fs_read', args: { path: 'notes.txt' }, actionId: randomUUID(), scopes: ['devices.read'],
       })).rejects.toMatchObject({ code: 'E_DEVICE_OFFLINE' });
       expect(sent).toBe(false);
     } finally {
@@ -279,7 +279,7 @@ describe('P3 dispatch: server to device and back', () => {
         tool: 'fs_read',
         args: { path: 'C:/Users/test/notes.txt' },
         actionId: randomUUID(),
-        scopes: ['read'],
+        scopes: ['devices.read'],
       });
 
       expect(answer.ok).toBe(true);
@@ -310,7 +310,7 @@ describe('P3 dispatch: server to device and back', () => {
         tool: 'fs_read',
         args: { path: 'C:/Windows/System32/config/SAM' },
         actionId: randomUUID(),
-        scopes: ['read'],
+        scopes: ['devices.read'],
       });
 
       expect(answer.ok).toBe(false);
@@ -339,7 +339,7 @@ describe('P3 dispatch: server to device and back', () => {
           tool: 'fs_delete',
           args: { path: 'C:/Users/test/notes.txt' },
           actionId: randomUUID(),
-          scopes: ['write'],
+          scopes: ['devices.control'],
         }),
       ).resolves.toMatchObject({ ok: true });
     } finally {
@@ -360,7 +360,7 @@ describe('P3 dispatch: server to device and back', () => {
           tool: 'fs_read',
           args: { path: 'C:/Users/test/notes.txt' },
           actionId: randomUUID(),
-          scopes: ['read'],
+          scopes: ['devices.read'],
         }),
       ).rejects.toMatchObject({ code: 'E_DEVICE_OFFLINE' });
     } finally {

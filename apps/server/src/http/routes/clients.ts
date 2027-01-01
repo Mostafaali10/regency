@@ -10,18 +10,24 @@ import { accountForRequest } from '../../lib/session-account.js';
 import { z } from 'zod';
 import { authorized, refuse } from './step-up.js';
 
+/** The tool scopes a consent row may hold: the same two a token carries (D30). */
+const CLIENT_TOOL_SCOPES = ['devices.read', 'devices.control'] as const;
+
 /**
  * What a connection may do, in the names the token carries.
  *
  * The consent row stores these; the MCP path filters the token's claims through them on every
- * call, so narrowing this row narrows a connection that is already authorized.
+ * call, so narrowing this row narrows a connection that is already authorized. Identity scopes
+ * such as `openid` and `profile` travel through untouched: they are not tool scopes.
  */
 export function requestedClientScopes(value: unknown) {
-  const checked = z.array(z.enum(['read', 'write', 'execute'])).safeParse(value);
+  const checked = z.array(z.enum(['devices.read', 'devices.control'])).safeParse(value);
   if (!checked.success) refuse(400, 'E_INVALID', 'Invalid permissions.');
-  const scopes = new Set(checked.data);
-  if (scopes.has('write') || scopes.has('execute')) scopes.add('read');
-  return [...scopes].sort();
+  const scopes = new Set<string>(checked.data);
+  if (scopes.has('devices.control')) scopes.add('devices.read');
+  // Read first, so the row reads the way the consent screen shows it.
+  return [...scopes].sort((a, b) => CLIENT_TOOL_SCOPES.indexOf(
+    a as typeof CLIENT_TOOL_SCOPES[number]) - CLIENT_TOOL_SCOPES.indexOf(b as typeof CLIENT_TOOL_SCOPES[number]));
 }
 
 function selectedDevice(query: unknown) {
@@ -91,9 +97,11 @@ export async function setClientScopes(
         eq(authOauthConsent.referenceId, deviceId)))
       .limit(1).for('update');
     if (!existing) return null;
-    const allowed: string[] = requestedClientScopes(existing.scopes.filter(s => ['read', 'write', 'execute'].includes(s)));
+    const allowed: string[] = requestedClientScopes(existing.scopes.filter(s => CLIENT_TOOL_SCOPES.includes(
+      s as typeof CLIENT_TOOL_SCOPES[number])));
     if (scopes.some(scope => !allowed.includes(scope))) refuse(400, 'E_INVALID', 'New access needs consent.');
-    scopes = [...scopes, ...existing.scopes.filter(s => !['read', 'write', 'execute'].includes(s))];
+    scopes = [...scopes, ...existing.scopes.filter(s => !CLIENT_TOOL_SCOPES.includes(
+      s as typeof CLIENT_TOOL_SCOPES[number]))];
     await tx
       .update(authOauthConsent)
       .set({ scopes, updatedAt: new Date() })

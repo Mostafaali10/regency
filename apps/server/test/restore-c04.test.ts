@@ -57,7 +57,7 @@ describe('C04: a revocation survives the restore that undoes it', () => {
       deviceId,
       accountId: account!.id,
       role: 'owner',
-      scope: ['fs.write'],
+      scope: ['devices.control'],
     });
 
     // Revoked after the snapshot was taken: the only record that it must stay gone is the ledger,
@@ -126,7 +126,7 @@ describe('C04: a revocation survives the restore that undoes it', () => {
       id: randomUUID(),
       clientId,
       referenceId: deviceId,
-      scopes: ['read', 'write'],
+      scopes: ['devices.read', 'devices.control'],
       createdAt: new Date(),
       updatedAt: new Date(),
     });
