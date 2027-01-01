@@ -1,4 +1,5 @@
 using Microsoft.Win32;
+using Regency.Agent.Journal;
 using Regency.Protocol;
 using System.IO.Pipes;
 using System.Security.Cryptography;
@@ -27,6 +28,8 @@ internal sealed class BrokerHost : ServiceBase
         using var system = root.OpenSubKey("System") ?? throw new UnauthorizedAccessException();
         var secret = ProtectedData.Unprotect((byte[])system.GetValue("ServiceKey")!, enrollment.ToByteArray(), DataProtectionScope.LocalMachine);
         var acl = BrokerPolicy.PipeAcl(service, logon);
+        var journal = new ActionJournal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Regency", "BrokerJournal"));
         _listener = Listen();
         async Task Listen()
         {
@@ -40,7 +43,7 @@ internal sealed class BrokerHost : ServiceBase
                     await pipe.WaitForConnectionAsync(_stop.Token);
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                     deadline.CancelAfter(TimeSpan.FromSeconds(10));
-                    try { await Serve(pipe, secret, device, enrollment, user, logon, deadline.Token); }
+                    try { await Serve(pipe, secret, device, enrollment, user, logon, journal, deadline.Token); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException
                         or InvalidDataException or JsonException or OperationCanceledException) { pipe.Close(); }
                 }
@@ -51,7 +54,7 @@ internal sealed class BrokerHost : ServiceBase
     }
 
     internal static Task Serve(NamedPipeServerStream pipe, byte[] secret, Guid device, Guid enrollment,
-        SecurityIdentifier user, SecurityIdentifier logon, CancellationToken ct)
+        SecurityIdentifier user, SecurityIdentifier logon, ActionJournal journal, CancellationToken ct)
     {
         bool Verify()
         {
@@ -59,8 +62,8 @@ internal sealed class BrokerHost : ServiceBase
             pipe.RunAsClient(() =>
             {
                 using var peer = WindowsIdentity.GetCurrent(true);
-                ok = peer?.User == user && Enrollment.Logon(peer!) == logon &&
-                    !new WindowsPrincipal(peer!).IsInRole(WindowsBuiltInRole.Administrator);
+                ok = peer?.User == user && !new WindowsPrincipal(peer!).IsInRole(WindowsBuiltInRole.Administrator)
+                    && Enrollment.Logon(peer!) == logon;
             });
             return ok;
         }
@@ -69,13 +72,18 @@ internal sealed class BrokerHost : ServiceBase
             if (request.Device != device) return BrokerReply.Deny("E_AUTH_FAILED");
             using var root = Registry.LocalMachine.OpenSubKey(BrokerProtocol.RegistryPath);
             if (root?.GetValue("Enrollment") as string != enrollment.ToString()) return BrokerReply.Deny("E_AUTH_FAILED");
-            return Handle(new ApprovedActions(root.GetValue("ApprovedActions") as string[]), request);
+            return Handle(new ApprovedActions(root.GetValue("ApprovedActions") as string[]), request, journal);
         }, ct);
     }
 
-    internal static BrokerReply Handle(ApprovedActions approved, BrokerRequest request)
+    internal static BrokerReply Handle(ApprovedActions approved, BrokerRequest request, ActionJournal journal)
     {
-        if (request.Action == "status") return BrokerReply.Ok(new { provisioned = true, capabilities = Array.Empty<string>() });
+        if (request.Action == "status") return BrokerReply.Ok(new { provisioned = true,
+            capabilities = approved.Names.Where(name => name is "service_query" or "service_control" or "process_start") });
+        if (request.Action is "service_query" or "service_control")
+            return BrokerPolicy.RunService(approved, request, journal, action => action.Execute());
+        if (request.Action == "process_start")
+            return BrokerPolicy.RunProcess(approved, request, journal);
         if (request.Arguments.ValueKind != JsonValueKind.Object ||
             !request.Arguments.TryGetProperty("target", out var target) || target.ValueKind != JsonValueKind.String ||
             !approved.Allows(request.Action, target.GetString()!))

@@ -14,6 +14,91 @@ namespace Regency.Agent.Tests;
 public class BrokerTests
 {
     [Theory]
+    [InlineData("service_query")]
+    [InlineData("service_control")]
+    [InlineData("process_start")]
+    public async Task PipeDispatchRequiresApprovalAndReservesOnce(string action)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var journal = new ActionJournal(folder.FullName);
+            var device = Guid.NewGuid();
+            var id = Guid.NewGuid().ToString("N");
+            var key = $"{device:N}/{id}";
+            var target = action switch
+            {
+                "process_start" => Path.Combine(Environment.SystemDirectory, "whoami.exe"),
+                "service_query" => "RpcSs",
+                _ => "Missing" + id
+            };
+            object args = action == "service_control" ? new { target, operation = "start" } : new { target };
+            var approved = new ApprovedActions([$"{action}:{target}"]);
+            async Task<BrokerReply> Send(ApprovedActions rules, object input)
+            {
+                var secret = RandomNumberGenerator.GetBytes(32);
+                var name = Guid.NewGuid().ToString("N");
+                using var ct = new CancellationTokenSource(5000);
+                using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+                await Task.WhenAll(server.WaitForConnectionAsync(ct.Token), client.ConnectAsync(ct.Token));
+                var serve = service::Regency.Protocol.BrokerProtocol.Serve(server, secret, () => true,
+                    request => BrokerHost.Handle(rules, request, journal), ct.Token);
+                var reply = await BrokerProtocol.Exchange(client, secret,
+                    new(device, action, id, JsonSerializer.SerializeToElement(input)), ct.Token);
+                await serve;
+                return reply;
+            }
+
+            Assert.Equal("E_SCOPE_DENIED", (await Send(new([$"{action}:other"]), args)).Error);
+            Assert.Equal("E_SCOPE_DENIED", (await Send(approved, new { target, executable = "other.exe" })).Error);
+            Assert.Null(journal.Query(key));
+            var result = await Send(approved, args);
+            Assert.Equal(action == "service_control" ? "E_SERVICE_FAILED" : null, result.Error);
+            if (action == "service_query") Assert.Equal("Running", result.Result.GetProperty("status").GetString());
+            if (action == "process_start") Assert.True(result.Result.GetProperty("pid").GetInt32() > 0);
+            Assert.Equal(action == "service_control" ? JournalState.Failed : JournalState.Done, journal.Query(key)?.State);
+            Assert.Equal("E_REPLAY", (await Send(approved, args)).Error);
+        }
+        finally { folder.Delete(true); }
+    }
+
+    public sealed class EnrolledBrokerFactAttribute : FactAttribute
+    {
+        public EnrolledBrokerFactAttribute()
+        {
+            using var root = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(BrokerProtocol.RegistryPath);
+            using var broker = new System.ServiceProcess.ServiceController(BrokerProtocol.Service);
+            if (root?.GetValue("ApprovedActions") is not string[] rules || !rules.Contains("service_query:RpcSs"))
+                Skip = "Requires an enrolled elevated broker with service_query:RpcSs approved.";
+            else
+            {
+                try
+                {
+                    if (broker.Status != System.ServiceProcess.ServiceControllerStatus.Running)
+                        Skip = "Elevated broker is stopped.";
+                }
+                catch (InvalidOperationException) { Skip = "Elevated broker is unavailable."; }
+            }
+            if (Skip != null) DisplayName = $"{nameof(InstalledBrokerQueriesAndRefusesReplay)} - {Skip}";
+        }
+    }
+
+    [EnrolledBrokerFact]
+    public async Task InstalledBrokerQueriesAndRefusesReplay()
+    {
+        using var root = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(BrokerProtocol.RegistryPath);
+        var client = new Regency.Agent.Core.Privileged.BrokerClient(Guid.Parse((string)root!.GetValue("Device")!));
+        var id = Guid.NewGuid().ToString("N");
+        var args = JsonSerializer.SerializeToElement(new { target = "RpcSs" });
+        var reply = await client.Request("service_query", id, args, CancellationToken.None);
+        Assert.Null(reply.Error);
+        Assert.Equal("Running", reply.Result.GetProperty("status").GetString());
+        Assert.Equal("E_REPLAY", (await client.Request("service_query", id, args, CancellationToken.None)).Error);
+    }
+
+    [Theory]
     [InlineData("service_query", """{"target":"sample"}""", false)]
     [InlineData("service_control", """{"target":"sample","operation":"stop"}""", false)]
     [InlineData("service_control", """{"target":"sample","operation":"start"}""", true)]
@@ -72,14 +157,21 @@ public class BrokerTests
     [Fact]
     public void BrokerRequiresExactLocalApprovalBeforeExecution()
     {
+        var folder = Directory.CreateTempSubdirectory();
+        var journal = new ActionJournal(folder.FullName);
         var policy = new ApprovedActions(["service_query:sample"]);
         string? Check(string action, object args) =>
-            BrokerHost.Handle(policy, new(Guid.NewGuid(), action, "test-action-0001", JsonSerializer.SerializeToElement(args))).Error;
+            BrokerHost.Handle(policy, new(Guid.NewGuid(), action, "test-action-0001", JsonSerializer.SerializeToElement(args)),
+                journal).Error;
 
-        Assert.Equal("E_SCOPE_DENIED", Check("service_query", new { }));
-        Assert.Equal("E_SCOPE_DENIED", Check("service_query", new { target = "other" }));
-        Assert.Equal("E_SCOPE_DENIED", Check("service_control", new { target = "sample" }));
-        Assert.Equal("E_SCOPE_DENIED", Check("service_control", new { target = "sample", operation = "stop" }));
+        try
+        {
+            Assert.Equal("E_SCOPE_DENIED", Check("service_query", new { }));
+            Assert.Equal("E_SCOPE_DENIED", Check("service_query", new { target = "other" }));
+            Assert.Equal("E_SCOPE_DENIED", Check("service_control", new { target = "sample" }));
+            Assert.Equal("E_SCOPE_DENIED", Check("service_control", new { target = "sample", operation = "stop" }));
+        }
+        finally { folder.Delete(true); }
     }
 
     [Fact]

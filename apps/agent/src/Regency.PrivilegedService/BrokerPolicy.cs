@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
@@ -65,25 +66,59 @@ internal sealed class BrokerPolicy(SecurityIdentifier logon, Guid enrollment, Ac
         ActionJournal journal, Func<ServiceAction, string> execute)
     {
         var action = ServiceAction.Parse(request.Action, request.Arguments);
-        if (action is null || !approvals.Allows(request.Action, action.Target))
+        if (action is null)
+            return BrokerReply.Deny("E_SCOPE_DENIED");
+        return Run(approvals, request, journal, action.Target, action.Operation.ToString(), "service",
+            () => new { target = action.Target, status = execute(action) });
+    }
+
+    internal static BrokerReply RunProcess(ApprovedActions approvals, BrokerRequest request, ActionJournal journal)
+    {
+        if (request.Action != "process_start" || request.Arguments.ValueKind != JsonValueKind.Object ||
+            !request.Arguments.TryGetProperty("target", out var value) || value.ValueKind != JsonValueKind.String ||
+            request.Arguments.EnumerateObject().Count() != 1)
+            return BrokerReply.Deny("E_SCOPE_DENIED");
+        var target = value.GetString()!;
+        var name = Path.GetFileName(target);
+        if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || name.Length <= 4 ||
+            name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-' or '.')) ||
+            target != Path.Combine(Environment.SystemDirectory, name))
+            return BrokerReply.Deny("E_SCOPE_DENIED");
+
+        return Run(approvals, request, journal, target, "process_start", "process", () =>
+        {
+            using var process = Process.Start(new ProcessStartInfo(target)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = Environment.SystemDirectory
+            }) ?? throw new InvalidOperationException();
+            return new { pid = process.Id };
+        });
+    }
+
+    private static BrokerReply Run(ApprovedActions approvals, BrokerRequest request, ActionJournal journal,
+        string target, string operation, string kind, Func<object> execute)
+    {
+        if (!approvals.Allows(request.Action, target))
             return BrokerReply.Deny("E_SCOPE_DENIED");
         if (request.Device == Guid.Empty || !ValidId(request.ActionId))
             return BrokerReply.Deny("E_INVALID_ARGUMENT");
 
         var id = $"{request.Device:N}/{request.ActionId}";
-        var intent = Encoding.UTF8.GetBytes($"{action.Operation}/{action.Target}");
+        var intent = Encoding.UTF8.GetBytes($"{operation}/{target}");
         try { journal.Reserve(id, Convert.ToHexString(SHA256.HashData(intent))); }
         catch (InvalidOperationException) { return BrokerReply.Deny("E_REPLAY"); }
-        string status;
-        try { status = execute(action); }
+        object result;
+        try { result = execute(); }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception
             or System.ServiceProcess.TimeoutException or UnauthorizedAccessException)
         {
-            journal.Fail(id, "service_failed");
-            return BrokerReply.Deny("E_SERVICE_FAILED");
+            journal.Fail(id, $"{kind}_failed");
+            return BrokerReply.Deny(kind == "service" ? "E_SERVICE_FAILED" : "E_PROCESS_FAILED");
         }
         journal.Commit(id);
-        return BrokerReply.Ok(new { target = action.Target, status });
+        return BrokerReply.Ok(result);
     }
 
     private static bool ValidId(string id) => id.Length is >= 16 and <= 64 &&
