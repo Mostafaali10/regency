@@ -14,7 +14,7 @@ public sealed record FileReadResult(
     string? Text);
 
 /// <summary>
-/// Read-only file access. The path-root check is enforced here, on the device: the server may
+/// File access. The path-root check is enforced here, on the device: the server may
 /// narrow the roots, never widen them (decision D6).
 /// </summary>
 public sealed class FsTools
@@ -260,6 +260,51 @@ public sealed class FsTools
         {
             return (false, "E_PATH_DENIED", resolved, 0);
         }
+    }
+
+    // No COPY_ALLOWED or REPLACE_EXISTING. The rename itself must enforce both
+    // restrictions even if another writer wins the race to create the target.
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    private static extern bool MoveFileExW(string source, string destination, uint flags);
+
+    private string? ContainingRoot(string path) => _roots
+        .Where(root => path.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar,
+            StringComparison.OrdinalIgnoreCase))
+        .OrderByDescending(root => root.Length)
+        .FirstOrDefault();
+
+    public string? Move(string path, string destination, bool createParents, CancellationToken token)
+    {
+        if (OnAnotherVolume(path, destination) || !IsAllowed(path, out var source) ||
+            !IsAllowed(destination, out var target)) return "E_PATH_DENIED";
+
+        source = Path.TrimEndingDirectorySeparator(source);
+        target = Path.TrimEndingDirectorySeparator(target);
+        var root = ContainingRoot(source);
+        if (root is null || !string.Equals(root, ContainingRoot(target), StringComparison.OrdinalIgnoreCase) ||
+            _roots.Any(r => string.Equals(Path.TrimEndingDirectorySeparator(r), source, StringComparison.OrdinalIgnoreCase)) ||
+            target.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            return "E_PATH_DENIED";
+
+        using var from = PinDirectory(Path.GetDirectoryName(source)!);
+        if (from is null || !IsAllowed(source, out _)) return "E_PATH_DENIED";
+        if (!File.Exists(source) && !Directory.Exists(source)) return "E_NOT_FOUND";
+
+        var parent = Path.GetDirectoryName(target)!;
+        if (!createParents && !Directory.Exists(parent)) return "E_NOT_FOUND";
+        using var to = PinDirectory(parent, createParents, token);
+        if (to is null || !IsAllowed(target, out _) || !IsAllowed(source, out _)) return "E_PATH_DENIED";
+        if (File.Exists(target) || Directory.Exists(target)) return "E_EXISTS";
+
+        token.ThrowIfCancellationRequested();
+        if (MoveFileExW(source, target, 0)) return null;
+        return Marshal.GetLastWin32Error() switch
+        {
+            2 or 3 => "E_NOT_FOUND",
+            80 or 183 => "E_EXISTS",
+            5 or 17 => "E_PATH_DENIED",
+            _ => "E_INTERNAL",
+        };
     }
 
     /// <summary>One write may carry at most this much text.</summary>
@@ -865,8 +910,8 @@ public sealed class FsTools
         }
     }
 
-    internal IDisposable? PinDirectory(string path) =>
-        IsWithinRoots(path, out var resolved) ? PinChain(resolved, false) : null;
+    internal IDisposable? PinDirectory(string path, bool create = false, CancellationToken token = default) =>
+        IsWithinRoots(path, out var resolved) ? PinChain(resolved, create, token) : null;
 
     // Open each component without following a junction. Keep every ancestor open
     // without delete sharing until enumeration, staging or commit ends.

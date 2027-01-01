@@ -8,7 +8,7 @@
 | `Regency.Agent` | Host, tray, config, WebSocket client, approval UI | The signed-in user |
 | `Regency.Agent.Core` | Tools: files, exec, processes, system info | The signed-in user |
 | `Regency.Agent.Journal` | Guarded-action journal: hash, fsync, fail-closed | The signed-in user |
-| `Regency.Agent.Native` | UI automation and CDP (post-beta) | The signed-in user |
+| `Regency.Agent.Native` | UI automation and CDP | The signed-in user |
 | `Regency.PrivilegedService` | Privileged broker over a named pipe | LocalSystem, opt-in |
 
 ## The approval flow (never bypass)

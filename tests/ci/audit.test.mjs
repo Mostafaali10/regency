@@ -6,6 +6,13 @@ import test from 'node:test';
 
 const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
 
+test('D26 removes the old boundary and CI verifies the generated agent catalogue', () => {
+  const forbidden = ['post-' + 'beta', 'post' + 'Beta', 'phase ' + 'PB'].join('|');
+  const found = spawnSync('git', ['grep', '-nE', forbidden], { encoding: 'utf8' });
+  assert.equal(found.status, 1, found.stdout + found.stderr);
+  assert.match(workflow, /pnpm --filter @regency\/mcp-tools emit-agent-catalogue\s+git diff --exit-code apps\/agent\/src\/Regency\.Agent\.Core\/Tools\/ToolCatalogue\.g\.cs/);
+});
+
 test('R26a limits each service log and exercises Docker rotation', () => {
   const compose = readFileSync('docker-compose.yml', 'utf8').replaceAll('\r\n', '\n');
   for (const service of ['caddy', 'web', 'server', 'postgres']) {

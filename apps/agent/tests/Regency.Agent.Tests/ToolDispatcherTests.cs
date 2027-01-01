@@ -29,6 +29,69 @@ public sealed class ToolDispatcherTests : IDisposable
         _dispatcher = new ToolDispatcher(_fs, _journal);
     }
 
+    private static Task<ToolOutcome> Move(ToolDispatcher dispatcher, string path, string destination,
+        string action = "move-action", bool parents = false) =>
+        dispatcher.ExecuteAsync("fs_move", Args(new { path, destination, create_parents = parents }), action,
+            new ApprovalToken("approval", "request", action, DateTimeOffset.UtcNow.AddMinutes(1)), CancellationToken.None);
+
+    [Fact]
+    public async Task MoveNeedsApprovalAndParentsAreOptInAndJournaled()
+    {
+        var path = Path.Combine(_root, "a.txt");
+        var destination = Path.Combine(_root, "new", "b.txt");
+        File.WriteAllText(path, "original");
+        var args = Args(new { path, destination });
+        Assert.Equal($"Move {path} to {destination}", Core.Channel.ApprovalSummary.Headline("fs_move", args));
+        Assert.Equal("E_APPROVAL_REQUIRED", (await _dispatcher.ExecuteAsync(
+            "fs_move", args, "no-click", null, CancellationToken.None)).ErrorCode);
+        Assert.Equal("E_NOT_FOUND", (await Move(_dispatcher, path, destination, "no-parent")).ErrorCode);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(destination)));
+        Assert.True((await Move(_dispatcher, path, destination, parents: true)).Ok);
+        Assert.False(File.Exists(path));
+        Assert.Equal("original", File.ReadAllText(destination));
+        Assert.Equal(JournalState.Done, _journal.Query("move-action")?.State);
+        Assert.Equal("E_ACTION_REPLAYED", (await Move(_dispatcher, path, destination, parents: true)).ErrorCode);
+    }
+
+    [Fact]
+    public async Task MoveCannotReplaceOrCrossRootsOrVolumes()
+    {
+        var path = Path.Combine(_root, "source");
+        var destination = Path.Combine(_root, "taken");
+        File.WriteAllText(path, "source");
+        File.WriteAllText(destination, "destination");
+        Assert.Equal("E_EXISTS", (await Move(_dispatcher, path, destination)).ErrorCode);
+        Assert.Equal("destination", File.ReadAllText(destination));
+        var outside = Path.Combine(_outside, "target");
+        var otherDrive = Path.GetPathRoot(_root) == @"Z:\" ? @"Y:\test" : @"Z:\test";
+        var dispatcher = new ToolDispatcher(new FsTools(new[] { _root, _outside, otherDrive }), _journal);
+        Assert.Equal("E_PATH_DENIED", (await Move(dispatcher, path, outside, "cross-root")).ErrorCode);
+        Assert.Equal("E_PATH_DENIED", (await Move(dispatcher, path, Path.Combine(otherDrive, "target"), "cross-drive")).ErrorCode);
+        Assert.Equal("source", File.ReadAllText(path));
+        Assert.False(File.Exists(outside));
+    }
+
+    [Fact]
+    public async Task MoveRejectsJunctionsAtEitherEnd()
+    {
+        var link = Path.Combine(_root, "jump");
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",
+            $"/d /c mklink /J \"{link}\" \"{_outside}\"") { UseShellExecute = false, CreateNoWindow = true })!;
+        Assert.True(process.WaitForExit(5000));
+        Assert.Equal(0, process.ExitCode);
+        try
+        {
+            var path = Path.Combine(_root, "a");
+            File.WriteAllText(path, "inside");
+            File.WriteAllText(Path.Combine(_outside, "b"), "outside");
+            Assert.Equal("E_PATH_DENIED", (await Move(_dispatcher, path, Path.Combine(link, "new", "a"), parents: true)).ErrorCode);
+            Assert.Equal("E_PATH_DENIED", (await Move(_dispatcher, Path.Combine(link, "b"), path, "reverse")).ErrorCode);
+            Assert.False(Directory.Exists(Path.Combine(_outside, "new")));
+            Assert.Equal("inside", File.ReadAllText(path));
+        }
+        finally { Directory.Delete(link); }
+    }
+
     public void Dispose()
     {
         TryDelete(_root);

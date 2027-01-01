@@ -16,7 +16,7 @@ Scope: this log covers the Regency **product** only. The personal build is a sep
 | D7 | PostgreSQL only: one database, one schema, for the product. | SQLite anywhere | The product is multi-tenant and hosted; a second engine buys nothing and doubles the migration surface | 2026-12-21 |
 | D8 | Device-local approval is the anti-session-theft control; device keys only prove device identity | Signed agent replies | Signing replies proves the device, not the user's intent | 2026-12-21 |
 | D9 | Idempotency: client-supplied action_id with a device-side journal (hash + fsync before side effects) | Deriving the key from an argument hash | An argument hash blocks legitimate repeats of the same command | 2026-12-21 |
-| D10 | UI automation and screenshots are post-beta | Ship them in the beta | They break with OS and app updates and would dominate support | 2026-12-21 |
+| D26 | Owner revoked D10 on 2027-01-01. UI automation, screen capture and browser control are in scope and ship as product tools. | Keeping D10 | The owner's instruction is to ship the full YourHand tool set in Regency, so the earlier boundary is withdrawn. The risks D10 named (breakage with OS and app updates, support load) are accepted and handled per tool in the plan, not by withholding the tools | 2027-01-01 |
 | D11 | PostgreSQL is the only durable data store. Redis, if enabled, is ephemeral-only for presence/rate limits and is never authoritative for accounts, devices or sessions. | Use Redis or another engine as persistent product storage | The plan references Redis as infrastructure, while D7 is PostgreSQL-only for authoritative state. This resolution preserves D7 without treating a cache or coordination broker as a second product database | 2026-12-21 |
 | D12 | Runtime versions are pinned to the plan: PostgreSQL 16 and Node 24 LTS in CI and in the images. A newer Node on a development machine is allowed, CI is the reference. | Track the newest release of each | The plan is the approved document and a version drift between plan, CI and image is how a bug that only appears in production gets built | 2026-12-21 |
 | D13 | P1 invitation access uses an `invited_emails` allowlist keyed by the SHA-256 hash of the normalized email address. The beta is invite-only and the allowlist is seeded by migration or controlled database operations. | Public signup or account creation from Google alone | It is the smallest secure implementation for 5-10 known beta users; the allowlist can be replaced or extended later without changing OAuth or session code | 2026-12-21 |
@@ -129,6 +129,8 @@ Neither produces a per-call approval row. A delete prompt also produces an
 approvals row with the local decision. Historical calls and calls without a client identity have a null client ID.
 
 ## Change history
+
+- 2027-01-01: added D26 (owner's decision): D10 is withdrawn. UI automation, screenshots and browser control are in scope, and no file in this repository may describe them as a later-phase feature.
 
 - 2026-12-28: added D24 (owner's decision): passkeys are optional for connecting a device;
   D22's mandatory-passkey rule is withdrawn and its step-up rules otherwise stand.

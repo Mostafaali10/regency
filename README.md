@@ -9,7 +9,6 @@ Decisions already made: `docs/decisions.md`. What actually runs today: `docs/sta
 
 ## Non-goals for v1
 - No model, no prompt logic, no chat UI of our own.
-- No browser automation and no UI automation in the beta (post-beta phase only).
 - No public signup. The beta is invite-only, 5-10 known people.
 - No Mac or Linux agent.
 - No content stored on the server: not screenshots, not file contents, not command output. Metadata only.

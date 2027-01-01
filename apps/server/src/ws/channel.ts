@@ -1,3 +1,4 @@
+import { V1_TOOLS } from '@regency/mcp-tools';
 import { sealIp } from '../lib/ip.js';
 import { increment, setGauge } from '../lib/metrics.js';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -90,6 +91,7 @@ export interface ChannelRequest {
 }
 
 export interface AgentChannel {
+  capabilities?(deviceId: string): readonly string[];
   /** Send a request to one device and wait for its response. */
   request(deviceId: string, message: ChannelRequest): Promise<Response['payload']>;
   /**
@@ -102,6 +104,7 @@ export interface AgentChannel {
 }
 
 interface PendingRequest {
+  denied?: boolean;
   socket: WebSocket;
   deviceId: string;
   tool: string;
@@ -126,7 +129,7 @@ interface RecordedApproval {
 }
 
 /**
- * How long a recorded approval stays usable. The device owns the 25 second prompt; this adds
+ * How long a recorded approval stays usable. The device owns the 60 second prompt; this adds
  * room for the response to arrive and no more, so an approval cannot be banked for later.
  */
 const APPROVAL_TTL_MS = 5 * 60 * 1000;
@@ -154,6 +157,9 @@ export interface AgentChannelDeps {
  * route has no handle on the channel instance. One process means one map; when the product runs
  * more than one, this becomes a Redis publish and every node drops its own socket (P6).
  */
+// Capability and version state die with the authenticated connection.
+const advertised = new WeakMap<WebSocket, readonly string[]>();
+const versions = new WeakMap<WebSocket, 1 | 2>();
 const deviceSockets = new Map<string, WebSocket>();
 
 // One process owns all sockets. Queue the send boundary and response delivery with
@@ -383,6 +389,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
               stillUnauthenticated = false;
               unauthenticated -= 1;
             }
+            versions.set(socket, message.v);
             deviceSockets.set(row.id, socket);
             increment('regency_agent_connections_total');
             setGauge('regency_agent_connections_open', deviceSockets.size);
@@ -424,6 +431,8 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
             socket.close(4401, 'hello before auth');
             return;
           }
+          const names = message.payload.capabilities;
+          advertised.set(socket, message.v === 1 || !names.length ? V1_TOOLS : names);
           const authenticatedId = deviceId;
           void deps.database
             .update(devices)
@@ -481,7 +490,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
         }
 
         case 'approval_pending': {
-          // The device is showing a prompt; nothing has run. The device owns the 25 second
+          // The device is showing a prompt; nothing has run. The device owns the 60 second
           // window, so the server only records that the action is waiting.
           log.info(
             { requestId: message.payload.request_id, actionId: message.payload.action_id },
@@ -520,6 +529,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
           const waiting = pending.get(requestId);
           if (waiting?.socket !== socket || waiting.actionId !== actionId) return;
           if (!requiresApproval(waiting.tool)) return;
+          waiting.denied = decision === 'denied';
           // An automatic decision cannot substitute for a required local click.
           if (decision === 'approved' && approvalId) {
             approvals.set(approvalKey(deviceId, actionId), {
@@ -613,7 +623,8 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
                   { requestId: message.id, actionId: waiter.actionId },
                   'mutating result without a matching, current device approval, refusing to relay',
                 );
-                waiter.reject(new ProtocolError('E_APPROVAL_REQUIRED'));
+                const denied = waiter.denied && !message.payload.ok && message.payload.error?.code === 'E_APPROVAL_DENIED';
+                waiter.reject(new ProtocolError(denied ? 'E_APPROVAL_DENIED' : 'E_APPROVAL_REQUIRED'));
                 return;
               }
             }
@@ -740,6 +751,11 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
   });
 
   return {
+    capabilities(deviceId) {
+      const socket = deviceSockets.get(deviceId);
+      return (socket && advertised.get(socket)) ?? V1_TOOLS;
+    },
+
     isConnected(deviceId) {
       return deviceSockets.get(deviceId)?.readyState === WebSocket.OPEN;
     },
@@ -770,6 +786,11 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
           (message.clientId === undefined || current.consent?.includes(scope)));
         if (!can(scopes, message.tool)) {
           throw new ProtocolError('E_SCOPE_DENIED');
+        }
+
+        // A reconnect between discovery and dispatch may have changed the tool set.
+        if (!(advertised.get(socket) ?? V1_TOOLS).includes(message.tool)) {
+          throw new ProtocolError('E_UNKNOWN_TOOL');
         }
 
         let outstanding = 0;
@@ -838,7 +859,7 @@ function send(socket: WebSocket, type: MessageType, payload: unknown, id: string
   }
 
   const envelope: Envelope = {
-    v: PROTOCOL_VERSION,
+    v: versions.get(socket) ?? (type === 'challenge' ? 1 : PROTOCOL_VERSION),
     id,
     type,
     ts: new Date().toISOString(),

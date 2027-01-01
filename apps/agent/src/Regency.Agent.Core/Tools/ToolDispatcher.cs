@@ -17,10 +17,15 @@ public sealed record ToolOutcome(bool Ok, object? Result, string? ErrorCode, str
 /// does not implement rather than guessing, and it re-checks the caps itself, because the server
 /// is not the only thing that can send a request down a socket.
 ///
-/// All mutations are journaled. Only delete needs a local approval token.
+/// All mutations are journaled. The catalogue determines which calls need a local approval token.
 /// </summary>
 public sealed class ToolDispatcher
 {
+    private delegate Task<ToolOutcome> ToolHandler(JsonElement args, string actionId, ApprovalToken? approval,
+        System.Diagnostics.Stopwatch started, CancellationToken token);
+    private readonly Dictionary<string, ToolHandler> _handlers;
+    internal IEnumerable<string> HandledTools => _handlers.Keys;
+
     private readonly FsTools _fs;
     private readonly Regency.Agent.Journal.ActionJournal? _journal;
     private readonly ExecTools _exec;
@@ -41,10 +46,21 @@ public sealed class ToolDispatcher
         _agentVersion = agentVersion;
         _quarantineDirectory = quarantineDirectory
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Regency", "quarantine");
+        _handlers = new(StringComparer.Ordinal)
+        {
+            ["fs_read"] = (a, _, _, timer, ct) => ReadAsync(a, timer, ct),
+            ["fs_list"] = (a, _, _, timer, _) => Task.FromResult(List(a, timer)),
+            ["search_files"] = (a, _, _, timer, ct) => Task.FromResult(Search(a, timer, ct)),
+            ["get_system_info"] = (_, _, _, timer, _) => Task.FromResult(SystemInfo(timer)),
+            ["fs_write"] = (a, _, approval, timer, ct) => WriteAsync(a, approval, timer, ct),
+            ["fs_delete"] = (a, _, _, timer, ct) => Task.FromResult(Delete(a, timer, ct)),
+            ["fs_move"] = (a, _, _, timer, ct) => Task.FromResult(Move(a, timer, ct)),
+            ["run_command"] = RunCommandAsync,
+        };
     }
 
     /// <summary>Tools that change the machine, and therefore have to be journaled before they run.</summary>
-    private static bool ChangesTheMachine(string tool) => tool is "fs_write" or "fs_delete" or "run_command";
+    private static bool ChangesTheMachine(string tool) => ToolCatalogue.All[tool].Journaled;
 
     public async Task<ToolOutcome> ExecuteAsync(
         string tool,
@@ -54,6 +70,9 @@ public sealed class ToolDispatcher
         CancellationToken cancellationToken)
     {
         var started = System.Diagnostics.Stopwatch.StartNew();
+
+        if (!_handlers.TryGetValue(tool, out var handler) || !ToolCatalogue.All[tool].Implemented)
+            return ToolOutcome.Failed("E_UNKNOWN_TOOL", $"There is no tool named '{tool}'.", started.ElapsedMilliseconds);
 
         // Reserve first, and let a refusal stop the call. The reservation is the proof that this
         // action id had not already run, and it reaches the disk before anything is touched: a
@@ -82,72 +101,38 @@ public sealed class ToolDispatcher
 
         try
         {
-            switch (tool)
+            if (reserved)
             {
-                case "fs_read":
-                    return await ReadAsync(args, started, cancellationToken).ConfigureAwait(false);
-
-                case "fs_list":
-                    return List(args, started);
-
-                case "get_system_info":
-                    return SystemInfo(started);
-
-                case "fs_write":
-                case "fs_delete":
-                case "run_command":
+                if ((Channel.ApprovalPolicy.NeedsApproval(tool) && approval is null) ||
+                    (approval?.Automatic == true && tool != "fs_write"))
                 {
-                    if ((Channel.ApprovalPolicy.NeedsApproval(tool) && approval is null) ||
-                        (approval?.Automatic == true && tool != "fs_write"))
-                    {
-                        return ToolOutcome.Failed("E_APPROVAL_REQUIRED", Describe("E_APPROVAL_REQUIRED"), started.ElapsedMilliseconds);
-                    }
-
-                    if (approval?.IsExpired == true)
-                    {
-                        return ToolOutcome.Failed("E_APPROVAL_EXPIRED", Describe("E_APPROVAL_EXPIRED"), started.ElapsedMilliseconds);
-                    }
-
-                    // The token names the action it was given for. A token for a different action
-                    // is not consent for this one, however fresh it is.
-                    if (approval is not null && !string.Equals(approval.ActionId, actionId, StringComparison.Ordinal))
-                    {
-                        return ToolOutcome.Failed("E_APPROVAL_MISMATCH", "The approval was given for a different action.", started.ElapsedMilliseconds);
-                    }
-
-                    // An approval that arrives after the caller gave up is not permission to run:
-                    // the cancel may have been racing the click, and the person was told the call
-                    // was cancelled. Nothing has changed on the machine at this point.
-                    if (cancellationToken.IsCancellationRequested)
-                    {
-                        return ToolOutcome.Failed("E_CANCELLED", "The call was cancelled before it ran.", started.ElapsedMilliseconds);
-                    }
-
-                    var outcome = tool switch
-                    {
-                        "fs_write" => await WriteAsync(args, approval, started, cancellationToken).ConfigureAwait(false),
-                        "fs_delete" => Delete(args, started, cancellationToken),
-                        _ => await RunCommandAsync(args, actionId, approval, started, cancellationToken).ConfigureAwait(false),
-                    };
-
-                    // A changing call that came back without an error did its side effect, so the
-                    // entry has to say Done. Without this the journal only ever recorded failures
-                    // (the catch and the finally below), and a successful write looked like an
-                    // action that never happened.
-                    if (reserved && outcome.Ok)
-                    {
-                        _journal?.Commit(actionId, "completed");
-                    }
-
-                    return outcome;
+                    return ToolOutcome.Failed("E_APPROVAL_REQUIRED", Describe("E_APPROVAL_REQUIRED"), started.ElapsedMilliseconds);
                 }
 
-                case "search_files":
-                    return Search(args, started, cancellationToken);
+                if (approval?.IsExpired == true)
+                {
+                    return ToolOutcome.Failed("E_APPROVAL_EXPIRED", Describe("E_APPROVAL_EXPIRED"), started.ElapsedMilliseconds);
+                }
 
-                default:
-                    return ToolOutcome.Failed("E_UNKNOWN_TOOL", $"There is no tool named '{tool}'.", started.ElapsedMilliseconds);
+                // The token names the action it was given for. A token for a different action
+                // is not consent for this one, however fresh it is.
+                if (approval is not null && !string.Equals(approval.ActionId, actionId, StringComparison.Ordinal))
+                {
+                    return ToolOutcome.Failed("E_APPROVAL_MISMATCH", "The approval was given for a different action.", started.ElapsedMilliseconds);
+                }
+
+                // An approval that arrives after the caller gave up is not permission to run:
+                // the cancel may have been racing the click, and the person was told the call
+                // was cancelled. Nothing has changed on the machine at this point.
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return ToolOutcome.Failed("E_CANCELLED", "The call was cancelled before it ran.", started.ElapsedMilliseconds);
+                }
             }
+
+            var outcome = await handler(args, actionId, approval, started, cancellationToken).ConfigureAwait(false);
+            if (reserved && outcome.Ok) _journal!.Commit(actionId, "completed");
+            return outcome;
         }
         catch (OperationCanceledException)
         {
@@ -172,7 +157,7 @@ public sealed class ToolDispatcher
         }
         finally
         {
-            // A call that got past the switch without a side effect still closes its reservation,
+            // A call that got past dispatch without a side effect still closes its reservation,
             // so the journal never keeps an entry open for a call that has ended.
             if (reserved && _journal?.Query(actionId)?.State == Regency.Agent.Journal.JournalState.InProgress)
             {
@@ -225,6 +210,21 @@ public sealed class ToolDispatcher
             null,
             null,
             started.ElapsedMilliseconds);
+    }
+
+    private ToolOutcome Move(JsonElement args, System.Diagnostics.Stopwatch started, CancellationToken token)
+    {
+        var path = RequiredString(args, "path");
+        var destination = RequiredString(args, "destination");
+        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(destination))
+            return ToolOutcome.Failed("E_BAD_ARGS", "fs_move needs a path and destination.", started.ElapsedMilliseconds);
+        if (System.Text.Encoding.UTF8.GetByteCount(args.GetRawText()) > ToolCatalogue.All["fs_move"].MaxPayloadBytes)
+            return ToolOutcome.Failed("E_TOO_LARGE", "The move arguments exceed the limit.", started.ElapsedMilliseconds);
+
+        var error = _fs.Move(path, destination, OptionalBool(args, "create_parents") ?? false, token);
+        return error is null
+            ? new ToolOutcome(true, new { moved = true }, null, null, started.ElapsedMilliseconds)
+            : ToolOutcome.Failed(error, Describe(error), started.ElapsedMilliseconds);
     }
 
     private ToolOutcome Delete(JsonElement args, System.Diagnostics.Stopwatch started, CancellationToken cancellationToken)

@@ -26,6 +26,7 @@ public static class ApprovalSummary
             "run_command" => CommandLine(args),
             "fs_write" => Write(args),
             "fs_delete" => Delete(args),
+            "fs_move" when Text(args, "path") is { } from && Text(args, "destination") is { } to => $"Move {from} to {to}",
             _ => string.Empty,
         };
     }

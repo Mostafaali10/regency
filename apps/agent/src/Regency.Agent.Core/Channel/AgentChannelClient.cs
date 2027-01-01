@@ -46,7 +46,7 @@ internal enum ConnectionOutcome
 /// </summary>
 public sealed class AgentChannelClient : IAsyncDisposable
 {
-    private const int ProtocolVersion = 1;
+    private const int ProtocolVersion = 2;
 
     /// <summary>How long the local prompt stays open. The device owns this, not the server.</summary>
     /// <summary>
@@ -103,7 +103,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
     /// <summary>
     /// Asks the person at the machine to allow one call, and returns true only when they said yes.
-    /// Null means this agent cannot ask, and every call that changes the machine is refused.
+    /// Null means this agent cannot ask, and every prompt-tier call is refused.
     /// </summary>
     private readonly Func<ApprovalPrompt, Task<bool>>? _onApproval;
 
@@ -356,7 +356,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
                         os = Environment.OSVersion.VersionString,
                         arch = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(),
                         agent_version = _agentVersion,
-                        capabilities = Array.Empty<string>(),
+                        capabilities = Tools.ToolCatalogue.All.Values.Where(t => t.Implemented).Select(t => t.Name).ToArray(),
                     },
                     cancellationToken).ConfigureAwait(false);
                 _onState(ChannelState.Connected, "Connected");
@@ -489,7 +489,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
             return;
         }
 
-        // Consent covers writes and commands. Delete requires a fresh decision on this PC.
+        // Consent covers writes and commands. Delete and move require a fresh decision on this PC.
         string? approvalId = null;
         Tools.ApprovalToken? approvalToken = null;
 
@@ -697,10 +697,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Which calls require a local prompt. The device keeps its own list on purpose: the server's
-    /// catalogue can say what it likes, and the machine still decides what it will ask about.
-    /// </summary>
+    /// <summary>The compiled catalogue decides locally, regardless of what a request claims.</summary>
     private static bool NeedsApproval(string tool) => ApprovalPolicy.NeedsApproval(tool);
 
     /// <summary>http(s) becomes ws(s); the path is already /agent-ws.</summary>
