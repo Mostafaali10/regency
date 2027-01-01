@@ -5,7 +5,8 @@ import type { ErrorCode } from '@regency/protocol';
  * The tool catalogue. One entry per tool, defined once, used by the server's policy
  * checks, by the docs and by the tests. See packages/mcp-tools/README.md.
  *
- * Consent grants scopes. requiresApproval adds a device-local decision for each call.
+ * Consent grants scopes, and the grant decides every call. Nothing on the device asks a person
+ * before a tool runs (D29), so no entry carries an approval field.
  */
 
 export const ToolScope = z.enum(['read', 'write', 'execute', 'privileged']);
@@ -15,7 +16,6 @@ export interface ToolDefinition {
   readonly name: string;
   readonly description: string;
   readonly scope: ToolScope;
-  readonly requiresApproval: boolean;
   /** Hard cap for one call. Above it the tool returns E_RANGE_TOO_LARGE. */
   readonly maxPayloadBytes: number;
   readonly input: z.ZodType;

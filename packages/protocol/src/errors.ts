@@ -5,13 +5,9 @@ import { z } from 'zod';
  * An error code that is not in this list is a bug: see AGENTS.md and packages/mcp-tools/README.md.
  */
 export const ErrorCode = z.enum([
-  // approval and authority
-  'E_APPROVAL_REQUIRED',
-  'E_APPROVAL_EXPIRED',
-  'E_APPROVAL_MISMATCH',
-  // The person at the machine said no. Distinct from E_APPROVAL_REQUIRED, which means no prompt
-  // could be shown at all.
-  'E_APPROVAL_DENIED',
+  // authority
+  // The GUI tools need this one for a locked or absent session, which is a fact about the machine
+  // and not about anyone's consent.
   'E_NO_INTERACTIVE_SESSION',
   'E_SCOPE_DENIED',
   // channel and device state
@@ -62,11 +58,7 @@ export type ErrorCode = z.infer<typeof ErrorCode>;
 
 /** The short, user-safe message for each code. No stack traces, no internal paths. */
 export const ERROR_MESSAGES: Record<ErrorCode, string> = {
-  E_APPROVAL_REQUIRED: 'This action needs an approval on the device.',
-  E_APPROVAL_EXPIRED: 'The approval expired before the action ran.',
-  E_APPROVAL_MISMATCH: 'The approval does not belong to this request.',
-  E_APPROVAL_DENIED: 'The person at this machine did not allow the call.',
-  E_NO_INTERACTIVE_SESSION: 'Nobody is signed in at the device, so no approval can be shown.',
+  E_NO_INTERACTIVE_SESSION: 'Nobody is signed in at the device, so the action cannot run.',
   E_SCOPE_DENIED: 'The token does not carry the scope this tool needs.',
   E_DEVICE_OFFLINE: 'The device is not connected.',
   E_AUTH_FAILED: 'The device could not be authenticated.',

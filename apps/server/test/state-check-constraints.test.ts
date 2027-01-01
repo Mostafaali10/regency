@@ -19,13 +19,11 @@ const states = {
   'waitlist_entries.status': ['waiting', 'admitted'],
   'devices.status': ['pending', 'active', 'revoked'],
   'pairing_requests.status': ['pending', 'confirmed'],
-  'tool_calls.decision': ['requested', 'not_required', 'approved', 'denied'],
   'tool_calls.outcome': ['running', 'ok', 'failed', 'unknown'],
-  'approvals.decision': ['approved', 'denied', 'expired', 'auto'],
 } as const;
 type Field = keyof typeof states;
 const fields = Object.keys(states) as Field[];
-const nullable = new Set<Field>(['tool_calls.decision', 'tool_calls.outcome', 'approvals.decision']);
+const nullable = new Set<Field>(['tool_calls.outcome']);
 const constraint = (field: Field) => 'ck_' + field.replace('.', '_');
 
 // One linked set of rows. Sharing a UUID across tables keeps every update scoped to this fixture.
@@ -38,8 +36,6 @@ async function seed(db: Client) {
   await db.query(`INSERT INTO pairing_requests(id,device_id,account_id,public_key,expires_at)
     VALUES ($1,$1,$1,'key',now() + interval '10 minutes')`, [id]);
   await db.query(`INSERT INTO tool_calls(id,account_id,device_id,tool) VALUES ($1,$1,$1,'fs_write')`, [id]);
-  await db.query(`INSERT INTO approvals(id,tool_call_id,account_id,device_id,expires_at)
-    VALUES ($1,$1,$1,$1,now() + interval '1 minute')`, [id]);
 }
 
 function write(db: Client, field: Field, value: string | null) {
@@ -93,18 +89,9 @@ describe('R04b PostgreSQL states', () => {
   });
 
   it('keeps running calls and all terminal outcomes, including a lost reply', async () => {
-    for (const [outcome, decision] of [['ok', 'approved'], ['failed', 'denied'], ['unknown', 'requested']] as const) {
-      await accept('tool_calls.decision', 'requested');
+    for (const outcome of ['ok', 'failed', 'unknown'] as const) {
       await accept('tool_calls.outcome', 'running');
-      await accept('tool_calls.decision', decision);
       await accept('tool_calls.outcome', outcome);
-    }
-  });
-
-  it('accepts every device answer after a pending approval', async () => {
-    for (const value of states['approvals.decision']) {
-      await accept('approvals.decision', null);
-      await accept('approvals.decision', value);
     }
   });
 });
@@ -182,12 +169,12 @@ it('R04b stops on any unknown legacy state without changing rows, checks or jour
   });
 }, 30000);
 
-it('R04b installs eight checks from empty and reruns without changes', async () => {
+it('R04b installs six checks from empty and reruns without changes', async () => {
   await scratch(async db => {
     await migrate(db);
     await seed(db);
     const before = await snapshot(db);
-    expect(before.checks).toHaveLength(8);
+    expect(before.checks).toHaveLength(6);
     expect(before.journal).toHaveLength(migrations.length);
     await migrate(db);
     expect(await snapshot(db)).toEqual(before);

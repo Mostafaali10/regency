@@ -17,6 +17,9 @@ Scope: this log covers the Regency **product** only. The personal build is a sep
 | D8 | Device-local approval is the anti-session-theft control; device keys only prove device identity | Signed agent replies | Signing replies proves the device, not the user's intent | 2026-12-21 |
 | D9 | Idempotency: client-supplied action_id with a device-side journal (hash + fsync before side effects) | Deriving the key from an argument hash | An argument hash blocks legitimate repeats of the same command | 2026-12-21 |
 | D26 | Owner revoked D10 on 2027-01-01. UI automation, screen capture and browser control are in scope and ship as product tools. | Keeping D10 | The owner's instruction is to ship the full YourHand tool set in Regency, so the earlier boundary is withdrawn. The risks D10 named (breakage with OS and app updates, support load) are accepted and handled per tool in the plan, not by withholding the tools | 2027-01-01 |
+| D27 | Owner's decision, 2027-01-01: the 96-tool catalogue matches YourHand's definition set — names, descriptions, inputSchema, annotations, execution.taskSupport and securitySchemes — and only the implementation is Regency's. The one value that is ours is the icon URL, which points at regencyx.me. | Renaming, merging or re-wording the definitions to fit Regency's own conventions | The owner asked for the catalogue to match YourHand exactly, so a client that knows one product can call the other. PR #74 landed a paraphrase instead; this row and the commit that restores the definitions are the correction | 2027-01-01 |
+| D28 | Owner's decision, 2027-01-01: §7 of docs/adr/0002-p7-privileged-actions-and-updates.md is closed and the proposal is accepted as it stands. Regency may ship its own opt-in LocalSystem service that the agent reaches over the regency-privileged named pipe, so that windows_admin can start services, elevated processes and protected files without a UAC prompt per call. | Implementing remote elevation without that ADR, or widening it in the plan | The owner asked for the capability; the ADR already sets its limits — typed operations only, a local per-device allowlist the server cannot widen, a journal on both sides — and those limits are why it is safe to add | 2027-01-01 |
+| D29 | Owner's decision, 2027-01-01: there is no device-side approval for any tool. The device never prompts; every tool runs on the token's scope cut down to the client consent and the device grant. Supersedes D5, D8, D19, the local approval part of D24, D25's delete rule and ADR 0002's per-request confirmation. | Keeping a prompt for destructive tools | The owner's instruction: no approval anywhere, on any of the 96 tools. What remains as controls: scopes and grants, the dashboard stop switch, the device journal with replay refusal, per-call receipts and the audit trail. The property given up: a stolen session with write or execute can act on the machine with no local click, and a compromised server can dispatch any tool the device grant allows | 2027-01-01 |
 | D11 | PostgreSQL is the only durable data store. Redis, if enabled, is ephemeral-only for presence/rate limits and is never authoritative for accounts, devices or sessions. | Use Redis or another engine as persistent product storage | The plan references Redis as infrastructure, while D7 is PostgreSQL-only for authoritative state. This resolution preserves D7 without treating a cache or coordination broker as a second product database | 2026-12-21 |
 | D12 | Runtime versions are pinned to the plan: PostgreSQL 16 and Node 24 LTS in CI and in the images. A newer Node on a development machine is allowed, CI is the reference. | Track the newest release of each | The plan is the approved document and a version drift between plan, CI and image is how a bug that only appears in production gets built | 2026-12-21 |
 | D13 | P1 invitation access uses an `invited_emails` allowlist keyed by the SHA-256 hash of the normalized email address. The beta is invite-only and the allowlist is seeded by migration or controlled database operations. | Public signup or account creation from Google alone | It is the smallest secure implementation for 5-10 known beta users; the allowlist can be replaced or extended later without changing OAuth or session code | 2026-12-21 |
@@ -118,6 +121,11 @@ The working directory check does not sandbox that program. A stolen client
 session with write or execute access can use that access without a second
 confirmation on the PC.
 
+**Superseded in part by D29 (2027-01-01).** The delete rule above no longer
+holds: no tool prompts, `requiresApproval` is gone from the catalogue, and the
+relay no longer checks for a matching approval. What D25 says about consent,
+the device grant and the working-directory check still stands.
+
 A compromised server can dispatch writes and commands without any local
 authorization check. The agent does not independently verify the client's
 consent. An overwrite can destroy the previous contents of a file without
@@ -130,6 +138,9 @@ approvals row with the local decision. Historical calls and calls without a clie
 
 ## Change history
 
+- 2027-01-01: added D27 (owner's decision): the tool catalogue matches YourHand's definition set; the icon is Regency's own.
+- 2027-01-01: added D28 (owner's decision): ADR 0002 §7 is closed and the privileged service is approved as the ADR describes it.
+- 2027-01-01: added D29 (owner's decision): per-call device approval is removed from every tool; D5, D8, D19, D24's local approval part, D25 and ADR 0002's per-request confirmation are superseded.
 - 2027-01-01: added D26 (owner's decision): D10 is withdrawn. UI automation, screenshots and browser control are in scope, and no file in this repository may describe them as a later-phase feature.
 
 - 2026-12-28: added D24 (owner's decision): passkeys are optional for connecting a device;

@@ -14,7 +14,6 @@ type Activity =
       outcome: string | null;
       errorCode: string | null;
       durationMs: number | null;
-      decision: string | null;
     }
   | {
       kind: "event";
@@ -31,9 +30,6 @@ const ACTION_LABELS: Record<string, string> = {
   "account.paused": "You stopped tool calls",
   "account.resumed": "You started tool calls again",
   "device.scopes_changed": "A machine's permissions changed",
-  "approval.requested": "A machine asked for approval",
-  "approval.approved": "You approved it",
-  "approval.denied": "You refused it",
 };
 
 function when(iso: string): string {

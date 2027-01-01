@@ -44,12 +44,6 @@ export function getTool(name: string): ToolDefinition | undefined {
   return isToolName(name) ? TOOLS[name] : undefined;
 }
 
-/** Unknown tools fail closed. */
-export function requiresApproval(name: string): boolean {
-  const tool = getTool(name);
-  return tool ? tool.requiresApproval : true;
-}
-
 /** The scope a token must carry to call this tool, or undefined when the tool is unknown. */
 export function requiredScope(name: string): ToolScope | undefined {
   return getTool(name)?.scope;

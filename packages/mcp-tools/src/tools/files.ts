@@ -5,7 +5,6 @@ export const FS_READ = {
   name: 'fs_read',
   description: 'Read one file inside the allowed roots, or one range of it. Returns path, offset, byte count, the file total size, sha256 of the whole file and the content. A file larger than max_bytes is refused with E_RANGE_TOO_LARGE until a range is asked for with offset.',
   scope: 'read',
-  requiresApproval: false,
   maxPayloadBytes: 1 * MiB,
   input: z.object({
     path: z.string().min(1),
@@ -22,7 +21,6 @@ export const FS_LIST = {
   name: 'fs_list',
   description: 'List a directory inside the allowed roots.',
   scope: 'read',
-  requiresApproval: false,
   maxPayloadBytes: 256 * KiB,
   input: z.object({
     path: z.string().min(1),
@@ -38,7 +36,6 @@ export const SEARCH_FILES = {
   name: 'search_files',
   description: 'Search by file name or inside file content under a root.',
   scope: 'read',
-  requiresApproval: false,
   maxPayloadBytes: 512 * KiB,
   input: z.object({
     root: z.string().min(1),
@@ -55,7 +52,6 @@ export const FS_WRITE = {
   name: 'fs_write',
   description: 'Write, create or append one file inside the allowed roots. Write permission is granted at consent and managed in the dashboard. No local prompt. Create never replaces an existing file.',
   scope: 'write',
-  requiresApproval: false,
   maxPayloadBytes: 1 * MiB,
   input: z.object({
     path: z.string().min(1),
@@ -72,7 +68,6 @@ export const FS_DELETE = {
   name: 'fs_delete',
   description: 'Move one file or folder to the agent quarantine folder. Requires local approval on the device for every delete.',
   scope: 'write',
-  requiresApproval: true,
   maxPayloadBytes: 8 * KiB,
   input: z.object({
     path: z.string().min(1),
@@ -88,7 +83,6 @@ export const FS_STAT = {
   description: 'Get native filesystem metadata from Regency.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -102,7 +96,6 @@ export const FS_READ_TEXT = {
   description: 'Read a text file with offset and bounded byte length.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   aliasOf: 'fs_read',
   implemented: false,
   maxPayloadBytes: MiB,
@@ -121,7 +114,6 @@ export const FS_READ_BINARY = {
   description: 'Read a bounded binary file as base64.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   aliasOf: 'fs_read',
   implemented: false,
   maxPayloadBytes: MiB,
@@ -137,7 +129,6 @@ export const FS_WRITE_TEXT = {
   description: 'Create, overwrite or append a text file.',
   scope: 'write',
   class: 'M',
-  requiresApproval: false,
   aliasOf: 'fs_write',
   implemented: false,
   maxPayloadBytes: MiB,
@@ -156,7 +147,6 @@ export const FS_WRITE_BINARY = {
   description: 'Create, overwrite or append a binary file from base64.',
   scope: 'write',
   class: 'M',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -173,7 +163,6 @@ export const FS_MKDIR = {
   description: 'Create a directory.',
   scope: 'write',
   class: 'M',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -188,7 +177,6 @@ export const FS_MOVE = {
   description: 'Move or rename a file or folder within one allowed root after local approval. Never replaces an existing destination.',
   scope: 'write',
   class: 'M',
-  requiresApproval: true,
   implemented: true,
   maxPayloadBytes: 16 * KiB,
   input: z.object({
@@ -196,7 +184,7 @@ export const FS_MOVE = {
     destination: z.string().min(1),
     create_parents: z.boolean().default(false),
   }),
-  failureModes: ['E_PATH_DENIED', 'E_EXISTS', 'E_NOT_FOUND', 'E_APPROVAL_REQUIRED', 'E_APPROVAL_DENIED', 'E_TOO_LARGE', 'E_INTERNAL'],
+  failureModes: ['E_PATH_DENIED', 'E_EXISTS', 'E_NOT_FOUND', 'E_TOO_LARGE', 'E_INTERNAL'],
 } as const satisfies ToolDefinition;
 
 export const FS_COPY = {
@@ -204,7 +192,6 @@ export const FS_COPY = {
   description: 'Copy a file or directory.',
   scope: 'write',
   class: 'M',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -222,7 +209,6 @@ export const FS_REMOVE = {
   description: 'Move a file or directory into quarantine.',
   scope: 'write',
   class: 'M',
-  requiresApproval: true,
   aliasOf: 'fs_delete',
   implemented: false,
   maxPayloadBytes: MiB,
@@ -239,7 +225,6 @@ export const FS_SEARCH = {
   description: 'Search file names and paths under an allowed root.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   aliasOf: 'search_files',
   implemented: false,
   maxPayloadBytes: MiB,

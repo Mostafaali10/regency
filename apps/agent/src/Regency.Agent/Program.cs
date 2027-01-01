@@ -213,8 +213,8 @@ internal sealed class TrayContext : ApplicationContext
         // The roots the device will read from. The server may narrow this list per request; it
         // can never widen it (D6), and the check runs here, on the machine, not there.
         // Deliberately not the whole user profile: that directory holds AppData, browser profiles
-        // and every application's config, and fs_read needs no approval, so a compromised server
-        // could ask for any of it. These three folders are what a person expects an assistant to
+        // and every application's config, and fs_read asks nobody, so a compromised server could
+        // ask for any of it. These three folders are what a person expects an assistant to
         // see; anything else is a deliberate addition, not a default.
         var roots = new[]
         {
@@ -234,9 +234,7 @@ internal sealed class TrayContext : ApplicationContext
             AgentVersion,
             TimeSpan.FromSeconds(Math.Max(5, _settings.HeartbeatSeconds)),
             OnChannelState,
-            dispatcher,
-            AskForApproval,
-            Regency.Agent.Core.Channel.InteractiveSession.IsAvailable);
+            dispatcher);
 
         var token = _channelCancellation.Token;
         _channelTask = Task.Run(async () =>
@@ -244,67 +242,6 @@ internal sealed class TrayContext : ApplicationContext
             await client.RunAsync(token).ConfigureAwait(false);
             await client.DisposeAsync().ConfigureAwait(false);
         }, CancellationToken.None);
-    }
-
-    /// <summary>
-    /// Shows the approval window for one call. The channel calls this from a background task, so
-    /// the window is created on the UI thread and the answer comes back as a task.
-    /// </summary>
-    private Task<bool> AskForApproval(Regency.Agent.Core.Channel.ApprovalPrompt prompt)
-    {
-        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        _ui.Post(
-            _ =>
-            {
-                // ShowDialog, not Show: the dialog runs its own message loop on this thread, so the
-                // window paints and takes a click while the answer is still outstanding. A modeless
-                // Show() here produced a blank window the shell reported as "not responding", and
-                // the call it was asking about timed out unanswered.
-                using var form = new ApprovalForm();
-                form.Populate(prompt);
-
-                // A caller that gives up must not leave the window standing: the person would be
-                // answering a question nobody is waiting for any more.
-                // Force handle creation before registering. Otherwise a cancellation
-                // between registration and ShowDialog can miss the window entirely.
-                _ = form.Handle;
-                if (prompt.Cancellation.CanBeCanceled)
-                {
-                    prompt.Cancellation.Register(() =>
-                    {
-                        try
-                        {
-                            form.BeginInvoke(new Action(() =>
-                            {
-                                if (!form.IsDisposed)
-                                {
-                                    form.Close();
-                                }
-                            }));
-                        }
-                        catch (ObjectDisposedException)
-                        {
-                            // The person already answered; nothing is waiting for this window.
-                        }
-                        catch (InvalidOperationException)
-                        {
-                            // The handle is gone for the same reason.
-                        }
-                    });
-                }
-
-                if (prompt.Cancellation.IsCancellationRequested)
-                {
-                    answer.TrySetResult(false);
-                    return;
-                }
-                var result = form.ShowDialog();
-                answer.TrySetResult(result == DialogResult.OK);
-            },
-            null);
-
-        return answer.Task;
     }
 
     private void OnChannelState(ChannelState state, string text) =>

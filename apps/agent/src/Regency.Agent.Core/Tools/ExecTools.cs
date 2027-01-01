@@ -1,30 +1,5 @@
 namespace Regency.Agent.Core.Tools;
 
-/// <summary>
-/// An approval the user produced at this machine, bound to one request and one action id.
-/// It expires; the agent refuses it afterwards.
-/// </summary>
-public sealed record ApprovalToken(
-    string ApprovalId,
-    string RequestId,
-    string ActionId,
-    DateTimeOffset ExpiresAt,
-    // True when the machine answered under its own policy rather than a person clicking. Such a
-    // call was approved because nothing was there to replace, and the write has to hold to that:
-    // a file that appeared since is not something anybody agreed to overwrite.
-    bool Automatic = false)
-{
-    public bool IsExpired => DateTimeOffset.UtcNow >= ExpiresAt;
-
-    public bool Matches(ExecRequest request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-
-        return string.Equals(RequestId, request.RequestId, StringComparison.Ordinal)
-            && string.Equals(ActionId, request.ActionId, StringComparison.Ordinal);
-    }
-}
-
 public sealed record ExecRequest(
     string RequestId,
     string ActionId,
@@ -61,20 +36,9 @@ public sealed class ExecTools
 
     public Task<ExecResult> RunAsync(
         ExecRequest request,
-        ApprovalToken? approval,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-
-        if (approval is not null && !approval.Matches(request))
-        {
-            return Task.FromResult(ExecResult.Denied("E_APPROVAL_MISMATCH"));
-        }
-
-        if (approval?.IsExpired == true)
-        {
-            return Task.FromResult(ExecResult.Denied("E_APPROVAL_EXPIRED"));
-        }
 
         // IsAllowed, not IsWithinRoots: the roots check alone follows a reparse point straight out
         // of them, and the working directory is where the program runs.

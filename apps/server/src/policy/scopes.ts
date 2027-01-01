@@ -1,4 +1,4 @@
-import { getTool, requiresApproval as catalogueRequiresApproval } from '@regency/mcp-tools';
+import { getTool } from '@regency/mcp-tools';
 
 /**
  * Scopes a token can carry. The scope check happens on the server, before a request is
@@ -31,14 +31,6 @@ export function can(granted: readonly Scope[], tool: string): boolean {
     return false;
   }
   return granted.some((scope) => IMPLIED[scope]?.includes(definition.scope) ?? false);
-}
-
-/**
- * Whether this tool needs a device-local approval. Reads the catalogue, so the answer cannot
- * drift from the tool definition. Unknown tools are treated as approval-required.
- */
-export function requiresApproval(tool: string): boolean {
-  return catalogueRequiresApproval(tool);
 }
 
 /** The scopes a token must carry to call a tool, for the error message and the tests. */

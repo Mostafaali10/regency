@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ErrorBodySchema } from './errors.js';
-import { envelopeFor } from './envelope.js';
+import { EnvelopeSchema, envelopeFor } from './envelope.js';
 
 /**
  * Payloads for every message in packages/protocol/README.md.
@@ -39,11 +39,11 @@ export const HeartbeatPayload = z.object({
 
 /**
  * server -> agent. `args` is validated against the tool's schema in @regency/mcp-tools
- * before it is sent; the envelope `id` is the request id that an approval is bound to.
+ * before it is sent; the envelope `id` is the request id the answer comes back under.
  *
- * There is deliberately no approval field on this message and there never will be: approval is
- * produced on the device, and a field for it on the wire would only be a bypass. The server
- * cannot create, forward or infer an approval.
+ * There is no approval field on this message and there will not be one: nothing on the device
+ * asks a person before a tool runs (D29). What authorises a call is the token's scopes cut down
+ * to the client's consent and the device grant.
  */
 export const RequestPayload = z.object({
   tool: z.string().min(1),
@@ -54,38 +54,32 @@ export const RequestPayload = z.object({
 
 /**
  * agent -> server. `result` is the tool's documented return shape, never free text.
- * A mutating result carries the approval_id it ran under; the server refuses to relay one
- * without a matching approval_result for the same action_id.
+ * Nothing accompanies it: the call ran, or it did not, and the outcome is the whole answer.
  */
 export const ResponsePayload = z.object({
   ok: z.boolean(),
   // Nullish, not optional: JSON has no `undefined`, and the agent writes an absent field as
-  // null. Accepting only `undefined` refused every answer that did not carry an approval.
+  // null. Accepting only `undefined` refused every answer that carried no result.
   result: z.unknown().nullish(),
   error: ErrorBodySchema.nullish(),
   elapsed_ms: z.number().int().nonnegative(),
-  approval_id: z.uuid().nullish(),
 });
 
-/** agent -> server. The agent is waiting on a local prompt; nothing has run yet. */
-export const ApprovalPendingPayload = z.object({
-  request_id: z.uuid(),
-  action_id: z.string().min(1),
-  // The device writes this with its own clock, which may carry an offset rather than a Z:
-  // .NET's round-trip format ends a UTC timestamp in +00:00. Accepting only Z closed the socket
-  // on the first approval prompt ever sent, and the call behind it never ran.
-  expires_at: z.iso.datetime({ offset: true }),
+/**
+ * agent -> server. Two message types an agent installed before D29 still sends: it prompts for
+ * fs_delete from its own compiled catalogue, and it reports the answer here.
+ *
+ * Nothing reads them. They stay in the union for one release so an older agent's frame parses
+ * and is dropped, instead of failing the union and closing the socket of a machine somebody is
+ * using. The next release deletes both names together with the agent version floor.
+ */
+export const IgnoredApprovalMessage = EnvelopeSchema.extend({
+  type: z.literal('approval_pending'),
+  payload: z.unknown(),
 });
-
-/** agent -> server. What the user decided at the machine, or that the window closed. */
-export const ApprovalResultPayload = z.object({
-  request_id: z.uuid(),
-  action_id: z.string().min(1),
-  // "auto" is the machine's own policy answering, not a person at the keyboard: the two are
-  // recorded differently, so a trail never claims a click that did not happen.
-  decision: z.enum(['approved', 'denied', 'expired', 'auto']),
-  // A refusal carries no approval id, and the agent sends it as null rather than leaving it out.
-  approval_id: z.uuid().nullish(),
+export const IgnoredApprovalResultMessage = EnvelopeSchema.extend({
+  type: z.literal('approval_result'),
+  payload: z.unknown(),
 });
 
 /** server -> agent. Sent when the client gave up or the deadline passed. */
@@ -106,8 +100,6 @@ export const HelloMessage = envelopeFor('hello', HelloPayload);
 export const HeartbeatMessage = envelopeFor('heartbeat', HeartbeatPayload);
 export const RequestMessage = envelopeFor('request', RequestPayload);
 export const ResponseMessage = envelopeFor('response', ResponsePayload);
-export const ApprovalPendingMessage = envelopeFor('approval_pending', ApprovalPendingPayload);
-export const ApprovalResultMessage = envelopeFor('approval_result', ApprovalResultPayload);
 export const CancelMessage = envelopeFor('cancel', CancelPayload);
 export const RevokeMessage = envelopeFor('revoke', RevokePayload);
 
@@ -120,8 +112,8 @@ export const MessageSchema = z.discriminatedUnion('type', [
   HeartbeatMessage,
   RequestMessage,
   ResponseMessage,
-  ApprovalPendingMessage,
-  ApprovalResultMessage,
+  IgnoredApprovalMessage,
+  IgnoredApprovalResultMessage,
   CancelMessage,
   PauseMessage,
   StopAckMessage,
@@ -136,7 +128,5 @@ export type Hello = z.infer<typeof HelloMessage>;
 export type Heartbeat = z.infer<typeof HeartbeatMessage>;
 export type Request = z.infer<typeof RequestMessage>;
 export type Response = z.infer<typeof ResponseMessage>;
-export type ApprovalPending = z.infer<typeof ApprovalPendingMessage>;
-export type ApprovalResult = z.infer<typeof ApprovalResultMessage>;
 export type Cancel = z.infer<typeof CancelMessage>;
 export type Revoke = z.infer<typeof RevokeMessage>;

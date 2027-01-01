@@ -5,7 +5,6 @@ export const RUN_COMMAND = {
   name: 'run_command',
   description: 'Run one program with an argument list, no shell. Execute permission is granted at consent and managed in the dashboard. No local prompt.',
   scope: 'execute',
-  requiresApproval: false,
   maxPayloadBytes: 1 * MiB,
   input: z.object({
     program: z.string().min(1),
@@ -23,7 +22,6 @@ export const EXEC_COMMAND = {
   description: 'Execute a one-shot PowerShell or cmd command through Regency.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -42,7 +40,6 @@ export const PROCESS_START = {
   description: 'Start a native Regency-managed process session.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -62,7 +59,6 @@ export const PROCESS_SESSIONS = {
   description: 'List Regency-managed process sessions.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({}),
@@ -74,7 +70,6 @@ export const PROCESS_READ = {
   description: 'Read incremental buffered stdout/stderr from a Regency process session.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -89,7 +84,6 @@ export const PROCESS_WRITE = {
   description: 'Write stdin to a Regency interactive process session.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -104,7 +98,6 @@ export const PROCESS_KILL = {
   description: 'Terminate a Regency-managed process session.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -119,7 +112,6 @@ export const PROCESS_CLOSE_STDIN = {
   description: 'Close stdin for a Regency-managed process session.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -133,7 +125,6 @@ export const PROCESS_FORGET = {
   description: 'Forget a completed Regency process session and release its buffered history.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({

@@ -5,7 +5,6 @@ export const UI_CLICK = {
   name: 'ui_click',
   description: 'Click an element or a coordinate in a named window.',
   scope: 'execute',
-  requiresApproval: true,
   maxPayloadBytes: 16 * KiB,
   input: z.object({
     window: z.string().min(1),
@@ -21,7 +20,6 @@ export const UI_TYPE = {
   name: 'ui_type',
   description: 'Type text into a field of a named window.',
   scope: 'execute',
-  requiresApproval: true,
   maxPayloadBytes: 64 * KiB,
   input: z.object({
     text: z.string().min(1),
@@ -37,7 +35,6 @@ export const SCREENSHOT = {
   description: 'Capture the full desktop or a specific window and return the actual image (JPEG unless you pass format "png").',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: 2 * MiB,
   input: z.object({
@@ -60,7 +57,6 @@ export const OBSERVE_DESKTOP = {
   description: 'Detect the current foreground/modal window, return a compact semantic UI snapshot and a lightweight window screenshot in one round trip.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: 2 * MiB,
   input: z.object({
@@ -79,7 +75,6 @@ export const CLICK_PREVIEW = {
   description: 'Click using coordinates from the latest observe_desktop preview image.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -101,7 +96,6 @@ export const FOREGROUND_WINDOW = {
   description: 'Get the current foreground window.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({}),
@@ -113,7 +107,6 @@ export const LIST_WINDOWS = {
   description: 'List top-level windows with HWND, PID, title, process and bounds.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -128,7 +121,6 @@ export const FOCUS_WINDOW = {
   description: 'Bring a window to the foreground by HWND, PID, exact title or title substring.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -148,7 +140,6 @@ export const WAIT_WINDOW = {
   description: 'Wait locally until a matching window appears, avoiding repeated AI polling.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -166,7 +157,6 @@ export const UI_TREE = {
   description: 'Read the Windows UI Automation tree, without screenshots.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -183,7 +173,6 @@ export const UI_FIND = {
   description: 'Find UI elements by name, partial name, automation id, control type or class name.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -205,7 +194,6 @@ export const UI_INVOKE = {
   description: 'Invoke a UI Automation element; falls back to a native click on its bounds.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -228,7 +216,6 @@ export const UI_SET_VALUE = {
   description: 'Set the value of a UI Automation edit field; falls back to focus/select/type.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -252,7 +239,6 @@ export const SEMANTIC_SNAPSHOT = {
   description: 'Return a compact Windows UI Automation control snapshot for one window without a screenshot.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: 2 * MiB,
   input: z.object({
@@ -270,7 +256,6 @@ export const SEMANTIC_BATCH = {
   description: 'Run 1-20 UIA assert/set/invoke steps locally with exact postconditions and no automatic replay.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -290,7 +275,6 @@ export const MOUSE = {
   description: 'Move or click the native mouse immediately.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -312,7 +296,6 @@ export const SCROLL = {
   description: 'Send native mouse-wheel input.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -332,7 +315,6 @@ export const HOTKEY = {
   description: 'Send a native keyboard shortcut such as CTRL+S or ALT+F4.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -350,7 +332,6 @@ export const TYPE_TEXT = {
   description: 'Type Unicode text through native keyboard input.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -368,7 +349,6 @@ export const CLIPBOARD_GET = {
   description: 'Read text from the Windows clipboard.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({}),
@@ -380,7 +360,6 @@ export const CLIPBOARD_SET = {
   description: 'Set text on the Windows clipboard.',
   scope: 'write',
   class: 'M',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -394,7 +373,6 @@ export const LAUNCH_APP = {
   description: 'Launch an application or document through Windows.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -411,7 +389,6 @@ export const NATIVE_CALL = {
   description: 'Call a fast Regency native desktop action on a connected device.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -428,7 +405,6 @@ export const NATIVE_BATCH = {
   description: 'Execute many native desktop actions locally on the device in one round trip.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   aliasOf: 'desktop_batch',
   implemented: false,
   maxPayloadBytes: MiB,
@@ -446,7 +422,6 @@ export const DESKTOP_BATCH = {
   description: 'Execute many native desktop actions locally in one round trip, then return one final screenshot.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: 2 * MiB,
   input: z.object({

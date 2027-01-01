@@ -167,26 +167,51 @@ describe('the channel refuses what it cannot honestly answer', () => {
     expect((refused as ProtocolError).code).toBe('E_DEVICE_OFFLINE');
   });
 
-  it.each([false, true])('gates move responses, with explicit denial %s', async denied => {
+  it('relays a mutating result with no approval envelope on the wire', async () => {
+    socket = await connectSilentDevice((server.address() as AddressInfo).port);
+    const ws = socket;
+    const seen: string[] = [];
+    const send = (type: string, payload: object, id: string = randomUUID()) => ws.send(JSON.stringify({
+      type, payload, id, v: PROTOCOL_VERSION, ts: new Date().toISOString(), nonce: randomBytes(16).toString('base64url'),
+    }));
+    ws.on('message', raw => seen.push((JSON.parse(raw.toString()) as { type: string }).type));
+    expect(channel.capabilities?.(DEVICE_ID)).toHaveLength(7);
+    send('hello', { host: 'test', os: 'Windows', arch: 'x64', agent_version: '3', capabilities: ['fs_move'] });
+    await expect.poll(() => channel.capabilities?.(DEVICE_ID)).toEqual(['fs_move']);
+    const actionId = randomUUID();
+    ws.once('message', raw => {
+      const { id } = JSON.parse(raw.toString());
+      send('response', { ok: true, result: { moved: true }, elapsed_ms: 1 }, id);
+    });
+    await expect(channel.request(DEVICE_ID, {
+      accountId, actionId, tool: 'fs_move', args: { path: 'a', destination: 'b' }, scopes: ['write'],
+    })).resolves.toMatchObject({ ok: true });
+    expect(seen).not.toContain('approval_pending');
+    expect(seen).not.toContain('approval_result');
+    ws.close();
+  });
+
+  it('accepts an approval_result from an older agent and ignores it', async () => {
     socket = await connectSilentDevice((server.address() as AddressInfo).port);
     const ws = socket;
     const send = (type: string, payload: object, id: string = randomUUID()) => ws.send(JSON.stringify({
       type, payload, id, v: PROTOCOL_VERSION, ts: new Date().toISOString(), nonce: randomBytes(16).toString('base64url'),
     }));
-    expect(channel.capabilities?.(DEVICE_ID)).toHaveLength(7);
     send('hello', { host: 'test', os: 'Windows', arch: 'x64', agent_version: '2', capabilities: ['fs_move'] });
     await expect.poll(() => channel.capabilities?.(DEVICE_ID)).toEqual(['fs_move']);
     const actionId = randomUUID();
     ws.once('message', raw => {
       const { id } = JSON.parse(raw.toString());
-      if (denied) send('approval_result', { request_id: id, action_id: actionId, decision: 'denied' });
-      send('response', denied
-        ? { ok: false, error: { code: 'E_APPROVAL_DENIED', message: 'Denied' }, elapsed_ms: 1 }
-        : { ok: true, result: {}, elapsed_ms: 1 }, id);
+      // An agent installed before D29 still prompts and reports its answer first. The frame is
+      // dropped, the socket stays open, and the result behind it is relayed normally.
+      send('approval_pending', { request_id: id, action_id: actionId, expires_at: new Date(Date.now() + 25_000).toISOString() });
+      send('approval_result', { request_id: id, action_id: actionId, decision: 'approved', approval_id: randomUUID() });
+      send('response', { ok: true, result: { moved: true }, elapsed_ms: 1 }, id);
     });
     await expect(channel.request(DEVICE_ID, {
       accountId, actionId, tool: 'fs_move', args: { path: 'a', destination: 'b' }, scopes: ['write'],
-    })).rejects.toMatchObject({ code: denied ? 'E_APPROVAL_DENIED' : 'E_APPROVAL_REQUIRED' });
+    })).resolves.toMatchObject({ ok: true });
+    expect(ws.readyState).toBe(WebSocket.OPEN);
     ws.close();
   });
 

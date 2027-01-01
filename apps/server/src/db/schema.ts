@@ -371,7 +371,6 @@ export const toolCalls = pgTable(
     /** Names and types only, no values: a path or a file body never lands in the database. */
     argsShape: jsonb('args_shape'),
     argsHash: bytea('args_hash'),
-    decision: text('decision'),
     outcome: text('outcome'),
     durationMs: integer('duration_ms'),
     errorCode: text('error_code'),
@@ -380,40 +379,11 @@ export const toolCalls = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    check('ck_tool_calls_decision', sql`${table.decision} IN ('requested', 'not_required', 'approved', 'denied')`),
     check('ck_tool_calls_outcome', sql`${table.outcome} IN ('running', 'ok', 'failed', 'unknown')`),
     uniqueIndex('uq_tool_calls_account_idempotency')
       .on(table.accountId, table.idempotencyKey)
       .where(sql`${table.idempotencyKey} is not null`),
     index('idx_tool_calls_device_created').on(table.deviceId, table.createdAt),
-  ],
-);
-
-/**
- * A device-local approval. The plan's appendix A calls this table `confirmations`; it is
- * renamed here to match the approval vocabulary the rest of the repo uses.
- */
-export const approvals = pgTable(
-  'approvals',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    toolCallId: uuid('tool_call_id')
-      .notNull()
-      .references(() => toolCalls.id, { onDelete: 'cascade' }),
-    accountId: uuid('account_id')
-      .notNull()
-      .references(() => accounts.id, { onDelete: 'cascade' }),
-    deviceId: uuid('device_id')
-      .notNull()
-      .references(() => devices.id, { onDelete: 'cascade' }),
-    sessionId: uuid('session_id').references(() => sessions.id, { onDelete: 'set null' }),
-    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-    consumedAt: timestamp('consumed_at', { withTimezone: true }),
-    decision: text('decision'),
-  },
-  (table) => [
-    check('ck_approvals_decision', sql`${table.decision} IN ('approved', 'denied', 'expired', 'auto')`),
-    index('idx_approvals_expires').on(table.expiresAt).where(sql`${table.consumedAt} is null`),
   ],
 );
 

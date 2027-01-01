@@ -6,7 +6,6 @@ export const COMPUTER = {
   description: 'Perform a guarded desktop operation.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -40,7 +39,6 @@ export const COMPUTER_OBSERVE = {
   description: 'Observe current foreground window and return preview plus an opaque observationId.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: 2 * MiB,
   input: z.object({
@@ -57,7 +55,6 @@ export const COMPUTER_ACT = {
   description: 'Perform one preview click from a recent computer_observe frame.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -76,7 +73,6 @@ export const COMPUTER_SEMANTIC_ACT = {
   description: 'Execute bounded exact Windows UIA assert/set/invoke steps with mandatory postconditions from a fresh computer_observe frame.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -93,7 +89,6 @@ export const COMPUTER_EXECUTE = {
   description: 'Given a recent computer_observe frame, prefer uniquely evidenced UIA invoke with an exact postcondition.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -114,7 +109,6 @@ export const COMPUTER_PLAN = {
   description: 'Choose a verified execution route for Windows, including locked RDP sessions.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -131,7 +125,6 @@ export const COMPUTER_BACKGROUND_TASK = {
   description: 'Execute a bounded authorized task without mouse or keyboard, even when Windows is locked.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -151,7 +144,6 @@ export const COMPUTER_CANCEL = {
   description: 'Cancel a guarded Computer operation by idempotency key.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -165,7 +157,6 @@ export const COMPUTER_RELEASE_INPUTS = {
   description: 'Release input held by the device agent.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({}),
@@ -177,7 +168,6 @@ export const COMPUTER_OPERATION_STATUS = {
   description: 'Read the persistent outcome of a guarded device operation.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   implemented: false,
   maxPayloadBytes: MiB,
   input: z.object({
@@ -191,7 +181,6 @@ export const COMPUTER_BROWSER_OBSERVE = {
   description: 'Guarded BACKGROUND browser observation.',
   scope: 'read',
   class: 'R',
-  requiresApproval: false,
   cdp: true,
   implemented: false,
   maxPayloadBytes: 2 * MiB,
@@ -207,7 +196,6 @@ export const COMPUTER_BROWSER_ACT = {
   description: 'Guarded BACKGROUND CDP click/type on one previously observed unique non-password DOM element.',
   scope: 'execute',
   class: 'M',
-  requiresApproval: true,
   cdp: true,
   implemented: false,
   maxPayloadBytes: MiB,

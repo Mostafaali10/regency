@@ -14,7 +14,7 @@ import { accounts, auditEvents, toolCalls } from '../db/schema.js';
 import type { createAuth } from '../lib/auth.js';
 import type { Config } from '../lib/config.js';
 import { createRateLimiter } from '../lib/rate-limit.js';
-import { Scope, can, requiresApproval } from '../policy/scopes.js';
+import { Scope, can } from '../policy/scopes.js';
 import type { AgentChannel } from '../ws/channel.js';
 
 /** The auth instance buildApp created: the same one every other route reads. */
@@ -201,7 +201,6 @@ export async function beginToolCall(
         tool: input.tool,
         argsShape: argsShapeOf(input.args),
         argsHash: argsDigestOf(input.args),
-        decision: requiresApproval(input.tool) ? 'requested' : 'not_required',
         outcome: 'running',
         idempotencyKey: input.idempotencyKey,
       })
@@ -216,21 +215,11 @@ export async function beginToolCall(
 }
 
 /**
- * What the call decided and how it ended, in the row and in the timeline.
+ * How the call ended, in the row and in the timeline.
  *
- * `decision` is only meaningful for a tool that needs an approval; the row it came from is the
- * `approvals` entry the device's answer created, and this is the summary beside it.
+ * There is no decision to record beside it (D29): the row's `outcome` and `error_code` are the
+ * whole of what happened.
  */
-function decisionFor(tool: string, ok: boolean, errorCode: string | null): string | undefined {
-  if (!requiresApproval(tool)) {
-    return undefined;
-  }
-  if (ok) {
-    return 'approved';
-  }
-  return errorCode === 'E_APPROVAL_REQUIRED' || errorCode === 'E_APPROVAL_DENIED' ? 'denied' : undefined;
-}
-
 export async function finishToolCall(
   input: ToolCallTrail & {
     toolCallId: string | null;
@@ -238,7 +227,6 @@ export async function finishToolCall(
     outcome: 'ok' | 'failed' | 'unknown';
     errorCode: string | null;
     durationMs: number;
-    decision?: string;
   },
 ): Promise<unknown> {
   try {
@@ -250,7 +238,6 @@ export async function finishToolCall(
             outcome: input.outcome,
             errorCode: input.errorCode,
             durationMs: input.durationMs,
-            ...(input.decision ? { decision: input.decision } : {}),
           })
           .where(eq(toolCalls.id, input.toolCallId)).returning({ id: toolCalls.id });
         if (!updated) throw new Error('Action audit unavailable');
@@ -493,8 +480,6 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             actionId: actionId ?? idempotencyKey(params) ?? randomUUID(),
             // The scopes the credential carried, not the ones the tool would like.
             scopes: [...caller.scopes],
-            // So the approval the device raises is stored against this call.
-            toolCallId: toolCallId ?? undefined,
             accountId: caller.accountId,
             clientId: caller.clientId,
           });
@@ -507,7 +492,6 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             outcome: answer.ok ? 'ok' : 'failed',
             errorCode,
             durationMs: Date.now() - startedAt,
-            decision: decisionFor(name, answer.ok, errorCode),
           });
           // The caller gets the tool's own result, so a command's output and a write's path
           // still reach the model. Only a retry, answered from the stored receipt, comes back
@@ -534,7 +518,6 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           // its reason. A dropped channel is not: nothing says whether the call ran, so the receipt
           // is the only honest answer, and the claim keeps a retry from running it a second time.
           const refused =
-            code === 'E_APPROVAL_REQUIRED' || code === 'E_APPROVAL_DENIED' ||
             code === 'E_UNKNOWN_TOOL' || code === 'E_SCOPE_DENIED' || code === 'E_DEVICE_BUSY';
           const outcome = claim && !refused ? 'unknown' : 'failed';
           const saved = await finishToolCall({
@@ -544,7 +527,6 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             outcome,
             errorCode: outcome === 'unknown' ? 'E_ACTION_UNKNOWN' : code,
             durationMs: Date.now() - startedAt,
-            decision: decisionFor(name, false, code),
           });
           if (outcome === 'unknown') {
             return saved ? json(rpcResult(id, saved)) : unknown();

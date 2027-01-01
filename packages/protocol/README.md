@@ -4,10 +4,15 @@ Every message between the server and the agent is defined here once. The server 
 
 ## Envelope
 ```
-{ "v": 1, "id": "<uuid>", "type": "<message-type>", "ts": "<iso8601>", "nonce": "<base64>", "payload": { } }
+{ "v": 3, "id": "<uuid>", "type": "<message-type>", "ts": "<iso8601>", "nonce": "<base64>", "payload": { } }
 ```
 
-## Message types (v1)
+Version rule: the current version is 3. A receiver accepts any `v` from 1 to 3 and refuses
+anything else. The server answers at the version the peer authenticated with, so a v1 agent keeps
+a v1 conversation. Before `auth` there is no peer version to use: the `challenge` goes out as v1,
+which every agent knows, and anything else before `auth` goes out at the current version.
+
+## Message types (v3)
 | Type | Direction | Payload |
 |---|---|---|
 | `challenge` | server -> agent | `{ nonce }` |
@@ -16,13 +21,17 @@ Every message between the server and the agent is defined here once. The server 
 | `hello` | agent -> server | `{ host, os, arch, agent_version, capabilities }` |
 | `heartbeat` | both | `{ seq }` |
 | `request` | server -> agent | `{ tool, args, action_id }` |
-| `response` | agent -> server | `{ ok, result?, error?, elapsed_ms, approval_id? }` |
-| `approval_pending` | agent -> server | `{ request_id, action_id, expires_at }` |
-| `approval_result` | agent -> server | `{ request_id, action_id, decision, approval_id? }` |
+| `response` | agent -> server | `{ ok, result?, error?, elapsed_ms }` |
 | `cancel` | server -> agent | `{ request_id, reason? }` |
 | `pause` | server -> agent | `{}` |
 | `revoke` | server -> agent | `{}` |
 | `stop_ack` | agent -> server | `{}` |
+
+`hello.capabilities` is the tool names this agent implements, read from its compiled catalogue.
+It is what `tools/list` filters on: a tool the machine does not implement is never offered, and a
+call to one is refused before it reaches the socket. An empty list means an agent from before the
+catalogue existed, and the server then answers with the seven original tools (`V1_TOOLS`) rather
+than offering nothing.
 
 The server sends a cancel for each pending request, followed by pause or revoke.
 The agent cancels all remaining work on that connection and waits for workers
@@ -30,17 +39,19 @@ to finish before echoing the control envelope ID in stop_ack. Pause leaves the
 connection available for later dispatch. Revoke ends the connection. A wrong
 ID or a different socket cannot acknowledge the stop.
 
-## Approval is not a field in the request
-There is no `approval` field on `request`, and there must never be one. The server cannot produce an approval, so a field for it would only ever be a way to smuggle a bypass through the wire format.
+## There is no approval on the device
+Nothing on the machine asks a person before a tool runs (D29). `request` carries no approval
+field, `response` carries no approval id, and the server does not wait for one.
 
-The flow is:
+What authorises a call is the access token's scopes intersected with the client's consent row for
+this device and with the device grant, plus the account's stop switch. On the machine the checks
+that remain are the file roots, the working-directory check, the action journal's replay refusal
+and the tool's own caps.
 
-1. Server sends `request` with `action_id`.
-2. Agent decides whether the tool needs approval (from the tool catalogue, not from the message).
-3. If it does, the agent shows the prompt locally, sends `approval_pending`, then `approval_result` with the decision and an `approval_id` when granted.
-4. The action runs only if the local decision was a grant. A mutating `response` carries the `approval_id` it ran under, so the server can refuse to relay a result that has no approval behind it.
-
-Read-only tools skip step 3 and answer directly.
+`approval_pending` and `approval_result` are gone from `MessageType`. An agent installed before
+D29 still sends them, so the channel parses both and ignores them for one release instead of
+closing the socket of a machine somebody is using. The next release deletes the two names along
+with the agent version floor.
 
 ## Rules
 - Adding a field is a minor version bump; changing meaning is a major one.
