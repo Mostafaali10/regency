@@ -27,8 +27,6 @@ export const SUPPORTED_KEYWORDS: readonly string[] = [
   'title', 'description', 'default', 'examples',
 ];
 
-const ANNOTATION_KEYWORDS = new Set(['$schema', 'title', 'description', 'default', 'examples']);
-
 function typeOf(value: unknown): string {
   if (value === null) return 'null';
   if (Array.isArray(value)) return 'array';
@@ -101,7 +99,7 @@ function check(schema: JsonSchema, value: unknown, path: string, errors: Argumen
     }
     const pattern = schema['pattern'];
     if (typeof pattern === 'string') {
-      let matches = true;
+      let matches: boolean;
       try {
         matches = new RegExp(pattern, 'u').test(value);
       } catch {

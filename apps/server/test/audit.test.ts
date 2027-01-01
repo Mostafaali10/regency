@@ -120,7 +120,6 @@ function connectDevice(port: number): Promise<WebSocket> {
       }
 
       const tool = message.payload.tool as string;
-      const actionId = message.payload.action_id as string;
 
       if (behaviour === 'fail') {
         envelope(
