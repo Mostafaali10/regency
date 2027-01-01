@@ -4,8 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { requireMcpAuth } from '@better-auth/mcp';
-import { z } from 'zod';
-import { ALL_TOOLS, V1_TOOLS, getTool } from '@regency/mcp-tools';
+import { ALL_TOOLS, V1_TOOLS, getTool, toMcpTool, validateArguments } from '@regency/mcp-tools';
 import { receiptFor, reserveMutation, saveReceipt, type MutationClaim } from './receipts.js';
 import { activeGrant, scopesFromGrant } from '../policy/device-grant.js';
 export { scopesFromGrant } from '../policy/device-grant.js';
@@ -352,13 +351,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             // offers a tool that is guaranteed to fail, which reads as a broken server.
             tools: ALL_TOOLS.filter(tool =>
               tool.implemented && can(caller.scopes, tool.name) && capabilities.includes(tool.name)
-            ).map(
-              (tool) => ({
-                name: tool.name,
-                description: tool.description,
-                inputSchema: z.toJSONSchema(tool.input, { io: 'input' }),
-              }),
-            ),
+            ).map(toMcpTool),
           }),
         );
       }
@@ -407,13 +400,14 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           );
         }
 
-        const parsed = tool.input.safeParse(params.arguments ?? {});
-        if (!parsed.success) {
-          const detail = parsed.error.issues
-            .map((issue) => issue.path.join('.') || issue.message)
-            .join(', ');
+        // D27: the schema in the catalogue is the contract, so a call is checked against the
+        // exact schema the client was shown rather than a second description of the tool.
+        const validation = validateArguments(tool.inputSchema, params.arguments ?? {});
+        if (!validation.ok) {
+          const detail = validation.errors.map((issue) => issue.message).join(', ');
           return json(rpcError(id, -32602, `Arguments for ${name} are not valid: ${detail}`));
         }
+        const parsed = { data: validation.value };
 
         if (!channel) {
           return json(rpcError(id, -32603, 'The agent channel is not running.'));

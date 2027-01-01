@@ -1,8 +1,29 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { z } from 'zod';
 import { ErrorCode } from '@regency/protocol';
-import { ALL_TOOLS, getTool } from '../src/index.js';
+import { ALL_TOOLS, getTool, toMcpTool, unsupportedKeywords } from '../src/index.js';
+
+/**
+ * The tools/list response the owner's YourHand account returned, delivered as
+ * `tools.json` and kept here unedited. D27 makes it the baseline the catalogue is
+ * measured against, so this file is the reference, not a copy of the code.
+ */
+interface BaselineTool {
+  name: string;
+  description: string;
+  inputSchema: { properties?: Record<string, unknown>; required?: string[] };
+  annotations: unknown;
+  execution: unknown;
+  _meta: unknown;
+  securitySchemes: unknown;
+  icons: { src: string; mimeType: string; sizes: string[] }[];
+}
+
+const baseline = JSON.parse(
+  readFileSync(new URL('./fixtures/yourhand-tools.json', import.meta.url), 'utf8'),
+) as { tools: BaselineTool[] };
+
+const REGENCY_ICON = 'https://regencyx.me/icon-512.png';
 
 it('defines 96 unique tools with bounded payloads, documented names and known errors', () => {
   const table = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
@@ -11,14 +32,81 @@ it('defines 96 unique tools with bounded payloads, documented names and known er
   for (const tool of ALL_TOOLS) {
     expect(table).toContain('| `' + tool.name + '` |');
     if (tool.aliasOf) expect(getTool(tool.aliasOf)?.class).toBe(tool.class);
-    const schema = z.toJSONSchema(tool.input, { io: 'input' });
-    expect(schema.properties).not.toHaveProperty('device');
-    expect(schema.properties).not.toHaveProperty('device_id');
     expect(tool).not.toHaveProperty('requiresApproval');
     expect(tool.maxPayloadBytes).toBeGreaterThan(0);
     expect(tool.maxPayloadBytes).toBeLessThanOrEqual(2 * 1024 * 1024);
     expect(tool.failureModes.length).toBeGreaterThan(0);
     for (const code of tool.failureModes) ErrorCode.parse(code);
+  }
+});
+
+it('declares device on the tools that route to a device, and only those', () => {
+  // D27: the device parameter is part of the definition, not a detail the server strips.
+  const named = ALL_TOOLS.filter(t => Object.hasOwn(t.inputSchema['properties'] ?? {}, 'device'));
+  const keyed = ALL_TOOLS.filter(t => Object.hasOwn(t.inputSchema['properties'] ?? {}, 'device_id'));
+  const neither = ALL_TOOLS.filter(t => {
+    const properties = t.inputSchema['properties'] ?? {};
+    return !Object.hasOwn(properties, 'device') && !Object.hasOwn(properties, 'device_id');
+  });
+
+  expect(named).toHaveLength(85);
+  expect(keyed.map(t => t.name)).toEqual(['checkpoint_save']);
+  expect(neither.map(t => t.name).sort()).toEqual(['checkpoint_get', 'checkpoint_list', 'list_devices']);
+
+  for (const tool of [...named, ...keyed]) {
+    const properties = tool.inputSchema['properties'] as Record<string, unknown>;
+    const parameter = Object.hasOwn(properties, 'device') ? 'device' : 'device_id';
+    expect(properties).toHaveProperty(parameter);
+    // YourHand requires it wherever it declares it, so a call that leaves it out is invalid.
+    expect(tool.inputSchema['required'] as string[]).toContain(parameter);
+  }
+});
+
+it('emits the baseline definitions, with Regency\'s icon and nothing else changed', () => {
+  expect(baseline.tools).toHaveLength(89);
+  const byName = new Map(baseline.tools.map(tool => [tool.name, tool]));
+
+  const compared: string[] = [];
+  for (const tool of ALL_TOOLS) {
+    const expected = byName.get(tool.name);
+    if (!expected) continue;
+    const emitted = toMcpTool(tool);
+
+    // The one deliberate difference: one icon, in YourHand's shape, pointing at our own asset.
+    expect(emitted.icons).toHaveLength(1);
+    expect(emitted.icons[0]).toMatchObject({ mimeType: 'image/png', sizes: ['512x512'] });
+    expect(emitted.icons[0].src).toBe(REGENCY_ICON);
+
+    // The icon is the one deliberate difference, and it is ours in full: the asset is 512px,
+    // so the size list differs too. Everything else has to match, in order.
+    const restored = { ...emitted, icons: expected.icons };
+    // Stringified, so the comparison covers the field order as well as the values.
+    expect(JSON.stringify(restored)).toBe(JSON.stringify(expected));
+    compared.push(tool.name);
+  }
+
+  expect(compared).toHaveLength(89);
+  expect(ALL_TOOLS.filter(tool => !byName.has(tool.name)).map(tool => tool.name).sort()).toEqual([
+    'fs_delete', 'fs_read', 'fs_write', 'run_command', 'search_files', 'ui_click', 'ui_type',
+  ]);
+});
+
+it('emits the baseline envelope and no bookkeeping', () => {
+  for (const tool of ALL_TOOLS) {
+    expect(Object.keys(toMcpTool(tool))).toEqual([
+      'name', 'description', 'inputSchema', 'annotations', 'execution', '_meta', 'securitySchemes', 'icons',
+    ]);
+    // The fields the server needs and a client must never see.
+    for (const field of ['scope', 'maxPayloadBytes', 'failureModes', 'class', 'implemented', 'broker', 'cdp', 'aliasOf']) {
+      expect(toMcpTool(tool)).not.toHaveProperty(field);
+    }
+  }
+});
+
+it('uses only schema keywords the validator understands', () => {
+  for (const tool of ALL_TOOLS) {
+    expect({ tool: tool.name, unsupported: unsupportedKeywords(tool.inputSchema) })
+      .toEqual({ tool: tool.name, unsupported: [] });
   }
 });
 

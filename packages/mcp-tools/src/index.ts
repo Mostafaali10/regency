@@ -1,5 +1,6 @@
 import type { ToolDefinition, ToolScope } from './definition.js';
 export * from './definition.js';
+export * from './validate.js';
 import { deviceTools } from './tools/device.js';
 export * from './tools/device.js';
 import { filesTools } from './tools/files.js';

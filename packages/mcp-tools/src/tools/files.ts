@@ -1,33 +1,330 @@
-import { z } from 'zod';
-import { KiB, MiB, type ToolDefinition } from '../definition.js';
+import type { ToolDefinition } from '../definition.js';
 
-export const FS_READ = {
-  name: 'fs_read',
-  description: 'Read one file inside the allowed roots, or one range of it. Returns path, offset, byte count, the file total size, sha256 of the whole file and the content. A file larger than max_bytes is refused with E_RANGE_TOO_LARGE until a range is asked for with offset.',
+/**
+ * Definitions in this file are the YourHand baseline, restored verbatim under D27: name,
+ * description, inputSchema, annotations, execution and securitySchemes match the owner's
+ * tools/list response exactly. Only the icon is Regency's. Do not reword them.
+ *
+ * The seven tools YourHand does not have keep Regency's own definitions, and their
+ * descriptions are the ones that ship.
+ */
+
+export const FS_STAT = {
+  name: 'fs_stat',
+  description: 'Get native filesystem metadata directly from YourHand.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      device: { type: 'string', description: 'Connected YourHand device name' },
+      path: { type: 'string' },
+    },
+    required: ['device', 'path'],
+  },
+  annotations: { readOnlyHint: true, openWorldHint: true, destructiveHint: false },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.read'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.read'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'read',
-  maxPayloadBytes: 1 * MiB,
-  input: z.object({
-    path: z.string().min(1),
-    encoding: z.enum(['utf8', 'base64']).default('utf8'),
-    max_bytes: z.number().int().positive().max(1 * MiB).default(1 * MiB),
-    offset: z.number().int().min(0).optional(),
-  }),
-  failureModes: ['E_NOT_FOUND', 'E_PATH_DENIED', 'E_RANGE_TOO_LARGE', 'E_TOO_LARGE', 'E_NOT_TEXT'],
+  maxPayloadBytes: 1048576,
+  failureModes: ['E_NOT_IMPLEMENTED'],
   class: 'R',
-  implemented: true,
+  implemented: false,
 } as const satisfies ToolDefinition;
 
 export const FS_LIST = {
   name: 'fs_list',
-  description: 'List a directory inside the allowed roots.',
+  description: 'List a directory directly through YourHand native filesystem.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      device: { type: 'string', description: 'Connected YourHand device name' },
+      path: { type: 'string' },
+    },
+    required: ['device', 'path'],
+  },
+  annotations: { readOnlyHint: true, openWorldHint: true, destructiveHint: false },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.read'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.read'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'read',
-  maxPayloadBytes: 256 * KiB,
-  input: z.object({
-    path: z.string().min(1),
-    depth: z.number().int().min(1).max(3).default(1),
-    limit: z.number().int().positive().max(500).default(200),
-  }),
+  maxPayloadBytes: 262144,
   failureModes: ['E_PATH_DENIED', 'E_NOT_DIR', 'E_LIMIT'],
+  class: 'R',
+  implemented: true,
+} as const satisfies ToolDefinition;
+
+export const FS_READ_TEXT = {
+  name: 'fs_read_text',
+  description: 'Read a text file directly with offset and bounded byte length.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      device: { type: 'string', description: 'Connected YourHand device name' },
+      path: { type: 'string' },
+      offset: { type: 'integer', minimum: 0, maximum: 9007199254740991 },
+      length: { type: 'integer', minimum: 0, maximum: 9007199254740991 },
+      max_bytes: { type: 'integer', minimum: 1, maximum: 20971520 },
+      encoding: { type: 'string' },
+    },
+    required: ['device', 'path'],
+  },
+  annotations: { readOnlyHint: true, openWorldHint: true, destructiveHint: false },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.read'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.read'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
+  scope: 'read',
+  maxPayloadBytes: 1048576,
+  failureModes: ['E_NOT_IMPLEMENTED'],
+  class: 'R',
+  implemented: false,
+  aliasOf: 'fs_read',
+} as const satisfies ToolDefinition;
+
+export const FS_READ_BINARY = {
+  name: 'fs_read_binary',
+  description: 'Read a bounded binary file directly as base64.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      device: { type: 'string', description: 'Connected YourHand device name' },
+      path: { type: 'string' },
+      max_bytes: { type: 'integer', minimum: 1, maximum: 20971520 },
+    },
+    required: ['device', 'path'],
+  },
+  annotations: { readOnlyHint: true, openWorldHint: true, destructiveHint: false },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.read'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.read'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
+  scope: 'read',
+  maxPayloadBytes: 1048576,
+  failureModes: ['E_NOT_IMPLEMENTED'],
+  class: 'R',
+  implemented: false,
+  aliasOf: 'fs_read',
+} as const satisfies ToolDefinition;
+
+export const FS_WRITE_TEXT = {
+  name: 'fs_write_text',
+  description: 'Create, overwrite or append a text file directly through YourHand.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      device: { type: 'string', description: 'Connected YourHand device name' },
+      path: { type: 'string' },
+      text: { type: 'string' },
+      append: { type: 'boolean' },
+      encoding: { type: 'string' },
+      create_parents: { type: 'boolean' },
+    },
+    required: ['device', 'path', 'text'],
+  },
+  annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
+  scope: 'write',
+  maxPayloadBytes: 1048576,
+  failureModes: ['E_NOT_IMPLEMENTED'],
+  class: 'M',
+  implemented: false,
+  aliasOf: 'fs_write',
+} as const satisfies ToolDefinition;
+
+export const FS_WRITE_BINARY = {
+  name: 'fs_write_binary',
+  description: 'Create, overwrite or append a binary file from base64 directly through YourHand.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      device: { type: 'string', description: 'Connected YourHand device name' },
+      path: { type: 'string' },
+      base64: { type: 'string' },
+      append: { type: 'boolean' },
+      create_parents: { type: 'boolean' },
+    },
+    required: ['device', 'path', 'base64'],
+  },
+  annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
+  scope: 'write',
+  maxPayloadBytes: 1048576,
+  failureModes: ['E_NOT_IMPLEMENTED'],
+  class: 'M',
+  implemented: false,
+} as const satisfies ToolDefinition;
+
+export const FS_MKDIR = {
+  name: 'fs_mkdir',
+  description: 'Create a directory directly through YourHand.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      device: { type: 'string', description: 'Connected YourHand device name' },
+      path: { type: 'string' },
+      recursive: { type: 'boolean' },
+    },
+    required: ['device', 'path'],
+  },
+  annotations: { readOnlyHint: false, openWorldHint: true, destructiveHint: false },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
+  scope: 'write',
+  maxPayloadBytes: 1048576,
+  failureModes: ['E_NOT_IMPLEMENTED'],
+  class: 'M',
+  implemented: false,
+} as const satisfies ToolDefinition;
+
+export const FS_MOVE = {
+  name: 'fs_move',
+  description: 'Move or rename a filesystem item directly through YourHand.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      device: { type: 'string', description: 'Connected YourHand device name' },
+      path: { type: 'string' },
+      destination: { type: 'string' },
+      create_parents: { type: 'boolean' },
+    },
+    required: ['device', 'path', 'destination'],
+  },
+  annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
+  scope: 'write',
+  maxPayloadBytes: 16384,
+  failureModes: ['E_PATH_DENIED', 'E_EXISTS', 'E_NOT_FOUND', 'E_TOO_LARGE', 'E_INTERNAL'],
+  class: 'M',
+  implemented: true,
+} as const satisfies ToolDefinition;
+
+export const FS_COPY = {
+  name: 'fs_copy',
+  description: 'Copy a file or directory directly through YourHand.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      device: { type: 'string', description: 'Connected YourHand device name' },
+      path: { type: 'string' },
+      destination: { type: 'string' },
+      recursive: { type: 'boolean' },
+      force: { type: 'boolean' },
+      create_parents: { type: 'boolean' },
+    },
+    required: ['device', 'path', 'destination'],
+  },
+  annotations: { readOnlyHint: false, openWorldHint: true, destructiveHint: true },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
+  scope: 'write',
+  maxPayloadBytes: 1048576,
+  failureModes: ['E_NOT_IMPLEMENTED'],
+  class: 'M',
+  implemented: false,
+} as const satisfies ToolDefinition;
+
+export const FS_REMOVE = {
+  name: 'fs_remove',
+  description: 'Remove a file or directory directly through YourHand.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      device: { type: 'string', description: 'Connected YourHand device name' },
+      path: { type: 'string' },
+      recursive: { type: 'boolean' },
+      force: { type: 'boolean' },
+    },
+    required: ['device', 'path'],
+  },
+  annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
+  scope: 'write',
+  maxPayloadBytes: 1048576,
+  failureModes: ['E_NOT_IMPLEMENTED'],
+  class: 'M',
+  implemented: false,
+  aliasOf: 'fs_delete',
+} as const satisfies ToolDefinition;
+
+export const FS_SEARCH = {
+  name: 'fs_search',
+  description: 'Search filenames/paths recursively on the device without Desktop Commander.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      device: { type: 'string', description: 'Connected YourHand device name' },
+      path: { type: 'string' },
+      query: { type: 'string' },
+      max_results: { type: 'integer', minimum: 1, maximum: 5000 },
+      max_depth: { type: 'integer', minimum: 0, maximum: 64 },
+      include_dirs: { type: 'boolean' },
+    },
+    required: ['device', 'path'],
+  },
+  annotations: { readOnlyHint: true, openWorldHint: true, destructiveHint: false },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.read'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.read'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
+  scope: 'read',
+  maxPayloadBytes: 1048576,
+  failureModes: ['E_NOT_IMPLEMENTED'],
+  class: 'R',
+  implemented: false,
+  aliasOf: 'search_files',
+} as const satisfies ToolDefinition;
+
+export const FS_READ = {
+  name: 'fs_read',
+  description: 'Read one file inside the allowed roots, or one range of it. Returns path, offset, byte count, the file total size, sha256 of the whole file and the content. A file larger than max_bytes is refused with E_RANGE_TOO_LARGE until a range is asked for with offset.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      path: { type: 'string', minLength: 1 },
+      encoding: { type: 'string', enum: ['utf8', 'base64'], default: 'utf8' },
+      max_bytes: { type: 'integer', minimum: 1, maximum: 1048576, default: 1048576 },
+      offset: { type: 'integer', minimum: 0 },
+    },
+    required: ['path'],
+  },
+  annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.read'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.read'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
+  scope: 'read',
+  maxPayloadBytes: 1048576,
+  failureModes: ['E_NOT_FOUND', 'E_PATH_DENIED', 'E_RANGE_TOO_LARGE', 'E_TOO_LARGE', 'E_NOT_TEXT'],
   class: 'R',
   implemented: true,
 } as const satisfies ToolDefinition;
@@ -35,14 +332,24 @@ export const FS_LIST = {
 export const SEARCH_FILES = {
   name: 'search_files',
   description: 'Search by file name or inside file content under a root.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      root: { type: 'string', minLength: 1 },
+      pattern: { type: 'string', minLength: 1 },
+      mode: { type: 'string', enum: ['name', 'content'], default: 'name' },
+      max_results: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
+    },
+    required: ['root', 'pattern'],
+  },
+  annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.read'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.read'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'read',
-  maxPayloadBytes: 512 * KiB,
-  input: z.object({
-    root: z.string().min(1),
-    pattern: z.string().min(1),
-    mode: z.enum(['name', 'content']).default('name'),
-    max_results: z.number().int().positive().max(100).default(50),
-  }),
+  maxPayloadBytes: 524288,
   failureModes: ['E_PATH_DENIED', 'E_BAD_PATTERN', 'E_TIMEOUT'],
   class: 'R',
   implemented: true,
@@ -51,14 +358,24 @@ export const SEARCH_FILES = {
 export const FS_WRITE = {
   name: 'fs_write',
   description: 'Write, create or append one file inside the allowed roots. Write permission is granted at consent and managed in the dashboard. No local prompt. Create never replaces an existing file.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: {
+      path: { type: 'string', minLength: 1 },
+      content: { type: 'string' },
+      mode: { type: 'string', enum: ['create', 'overwrite', 'append'], default: 'create' },
+      create_dirs: { type: 'boolean', default: false },
+    },
+    required: ['path', 'content'],
+  },
+  annotations: { readOnlyHint: false, openWorldHint: false, destructiveHint: true },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'write',
-  maxPayloadBytes: 1 * MiB,
-  input: z.object({
-    path: z.string().min(1),
-    content: z.string(),
-    mode: z.enum(['create', 'overwrite', 'append']).default('create'),
-    create_dirs: z.boolean().default(false),
-  }),
+  maxPayloadBytes: 1048576,
   failureModes: ['E_PATH_DENIED', 'E_EXISTS', 'E_TOO_LARGE', 'E_DISK_FULL'],
   class: 'M',
   implemented: true,
@@ -66,185 +383,28 @@ export const FS_WRITE = {
 
 export const FS_DELETE = {
   name: 'fs_delete',
-  description: 'Move one file or folder to the agent quarantine folder. Requires local approval on the device for every delete.',
+  description: 'Move one file or folder to the agent quarantine folder. The delete is a move: nothing is destroyed, and the quarantined copy can be restored by hand.',
+  inputSchema: {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: { path: { type: 'string', minLength: 1 }, recursive: { type: 'boolean', default: false } },
+    required: ['path'],
+  },
+  annotations: { readOnlyHint: false, openWorldHint: false, destructiveHint: true },
+  execution: { taskSupport: 'forbidden' },
+  _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }] },
+  securitySchemes: [{ type: 'oauth2', scopes: ['devices.control'] }],
+  icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'write',
-  maxPayloadBytes: 8 * KiB,
-  input: z.object({
-    path: z.string().min(1),
-    recursive: z.boolean().default(false),
-  }),
+  maxPayloadBytes: 8192,
   failureModes: ['E_NOT_FOUND', 'E_PATH_DENIED', 'E_NOT_EMPTY', 'E_QUARANTINE_FAILED'],
   class: 'M',
   implemented: true,
 } as const satisfies ToolDefinition;
 
-export const FS_STAT = {
-  name: 'fs_stat',
-  description: 'Get native filesystem metadata from Regency.',
-  scope: 'read',
-  class: 'R',
-  implemented: false,
-  maxPayloadBytes: MiB,
-  input: z.object({
-    path: z.string(),
-  }),
-  failureModes: ['E_NOT_IMPLEMENTED'],
-} as const satisfies ToolDefinition;
-
-export const FS_READ_TEXT = {
-  name: 'fs_read_text',
-  description: 'Read a text file with offset and bounded byte length.',
-  scope: 'read',
-  class: 'R',
-  aliasOf: 'fs_read',
-  implemented: false,
-  maxPayloadBytes: MiB,
-  input: z.object({
-    encoding: z.string().optional(),
-    length: z.int().min(0).optional(),
-    max_bytes: z.int().min(1).max(20971520).optional(),
-    offset: z.int().min(0).optional(),
-    path: z.string(),
-  }),
-  failureModes: ['E_NOT_IMPLEMENTED'],
-} as const satisfies ToolDefinition;
-
-export const FS_READ_BINARY = {
-  name: 'fs_read_binary',
-  description: 'Read a bounded binary file as base64.',
-  scope: 'read',
-  class: 'R',
-  aliasOf: 'fs_read',
-  implemented: false,
-  maxPayloadBytes: MiB,
-  input: z.object({
-    max_bytes: z.int().min(1).max(20971520).optional(),
-    path: z.string(),
-  }),
-  failureModes: ['E_NOT_IMPLEMENTED'],
-} as const satisfies ToolDefinition;
-
-export const FS_WRITE_TEXT = {
-  name: 'fs_write_text',
-  description: 'Create, overwrite or append a text file.',
-  scope: 'write',
-  class: 'M',
-  aliasOf: 'fs_write',
-  implemented: false,
-  maxPayloadBytes: MiB,
-  input: z.object({
-    append: z.boolean().optional(),
-    create_parents: z.boolean().optional(),
-    encoding: z.string().optional(),
-    path: z.string(),
-    text: z.string(),
-  }),
-  failureModes: ['E_NOT_IMPLEMENTED'],
-} as const satisfies ToolDefinition;
-
-export const FS_WRITE_BINARY = {
-  name: 'fs_write_binary',
-  description: 'Create, overwrite or append a binary file from base64.',
-  scope: 'write',
-  class: 'M',
-  implemented: false,
-  maxPayloadBytes: MiB,
-  input: z.object({
-    append: z.boolean().optional(),
-    base64: z.string(),
-    create_parents: z.boolean().optional(),
-    path: z.string(),
-  }),
-  failureModes: ['E_NOT_IMPLEMENTED'],
-} as const satisfies ToolDefinition;
-
-export const FS_MKDIR = {
-  name: 'fs_mkdir',
-  description: 'Create a directory.',
-  scope: 'write',
-  class: 'M',
-  implemented: false,
-  maxPayloadBytes: MiB,
-  input: z.object({
-    path: z.string(),
-    recursive: z.boolean().optional(),
-  }),
-  failureModes: ['E_NOT_IMPLEMENTED'],
-} as const satisfies ToolDefinition;
-
-export const FS_MOVE = {
-  name: 'fs_move',
-  description: 'Move or rename a file or folder within one allowed root after local approval. Never replaces an existing destination.',
-  scope: 'write',
-  class: 'M',
-  implemented: true,
-  maxPayloadBytes: 16 * KiB,
-  input: z.object({
-    path: z.string().min(1),
-    destination: z.string().min(1),
-    create_parents: z.boolean().default(false),
-  }),
-  failureModes: ['E_PATH_DENIED', 'E_EXISTS', 'E_NOT_FOUND', 'E_TOO_LARGE', 'E_INTERNAL'],
-} as const satisfies ToolDefinition;
-
-export const FS_COPY = {
-  name: 'fs_copy',
-  description: 'Copy a file or directory.',
-  scope: 'write',
-  class: 'M',
-  implemented: false,
-  maxPayloadBytes: MiB,
-  input: z.object({
-    create_parents: z.boolean().optional(),
-    destination: z.string(),
-    force: z.boolean().optional(),
-    path: z.string(),
-    recursive: z.boolean().optional(),
-  }),
-  failureModes: ['E_NOT_IMPLEMENTED'],
-} as const satisfies ToolDefinition;
-
-export const FS_REMOVE = {
-  name: 'fs_remove',
-  description: 'Move a file or directory into quarantine.',
-  scope: 'write',
-  class: 'M',
-  aliasOf: 'fs_delete',
-  implemented: false,
-  maxPayloadBytes: MiB,
-  input: z.object({
-    force: z.boolean().optional(),
-    path: z.string(),
-    recursive: z.boolean().optional(),
-  }),
-  failureModes: ['E_NOT_IMPLEMENTED'],
-} as const satisfies ToolDefinition;
-
-export const FS_SEARCH = {
-  name: 'fs_search',
-  description: 'Search file names and paths under an allowed root.',
-  scope: 'read',
-  class: 'R',
-  aliasOf: 'search_files',
-  implemented: false,
-  maxPayloadBytes: MiB,
-  input: z.object({
-    include_dirs: z.boolean().optional(),
-    max_depth: z.int().min(0).max(64).optional(),
-    max_results: z.int().min(1).max(5000).optional(),
-    path: z.string(),
-    query: z.string().optional(),
-  }),
-  failureModes: ['E_NOT_IMPLEMENTED'],
-} as const satisfies ToolDefinition;
-
 export const filesTools = {
-  fs_read: FS_READ,
-  fs_list: FS_LIST,
-  search_files: SEARCH_FILES,
-  fs_write: FS_WRITE,
-  fs_delete: FS_DELETE,
   fs_stat: FS_STAT,
+  fs_list: FS_LIST,
   fs_read_text: FS_READ_TEXT,
   fs_read_binary: FS_READ_BINARY,
   fs_write_text: FS_WRITE_TEXT,
@@ -254,4 +414,8 @@ export const filesTools = {
   fs_copy: FS_COPY,
   fs_remove: FS_REMOVE,
   fs_search: FS_SEARCH,
+  fs_read: FS_READ,
+  search_files: SEARCH_FILES,
+  fs_write: FS_WRITE,
+  fs_delete: FS_DELETE,
 } as const;

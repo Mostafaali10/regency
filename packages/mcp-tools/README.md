@@ -5,104 +5,111 @@ An empty capability list retains the seven original tools. Consent covers writes
 No tool asks for a decision on the machine (D29). Move stays within one allowed root and never
 overwrites the destination.
 
-| Tool | Scope | Implemented |
-|---|---|---|
-| `fs_read` | read | yes |
-| `fs_list` | read | yes |
-| `search_files` | read | yes |
-| `get_system_info` | read | yes |
-| `fs_write` | write | yes |
-| `fs_delete` | write | yes |
-| `run_command` | execute | yes |
-| `ui_click` | execute | no |
-| `ui_type` | execute | no |
-| `list_devices` | read | no |
-| `ping_device` | read | no |
-| `device_lock_status` | read | no |
-| `acquire_device_lock` | write | no |
-| `release_device_lock` | write | no |
-| `checkpoint_save` | write | no |
-| `checkpoint_get` | read | no |
-| `checkpoint_list` | read | no |
-| `session_state` | read | no |
-| `windows_admin_status` | read | no |
-| `windows_admin` | privileged | no |
-| `office_probe` | read | no |
-| `fs_stat` | read | no |
-| `fs_read_text` | read | no |
-| `fs_read_binary` | read | no |
-| `fs_write_text` | write | no |
-| `fs_write_binary` | write | no |
-| `fs_mkdir` | write | no |
-| `fs_move` | write | yes |
-| `fs_copy` | write | no |
-| `fs_remove` | write | no |
-| `fs_search` | read | no |
-| `exec_command` | execute | no |
-| `process_start` | execute | no |
-| `process_sessions` | read | no |
-| `process_read` | read | no |
-| `process_write` | execute | no |
-| `process_kill` | execute | no |
-| `process_close_stdin` | execute | no |
-| `process_forget` | execute | no |
-| `list_device_tools` | read | no |
-| `call_device_tool` | execute | no |
-| `start_process` | execute | no |
-| `interact_with_process` | execute | no |
-| `read_process_output` | read | no |
-| `list_directory` | read | no |
-| `read_file` | read | no |
-| `read_multiple_files` | read | no |
-| `write_file` | write | no |
-| `get_config` | read | no |
-| `screenshot` | read | no |
-| `observe_desktop` | read | no |
-| `click_preview` | execute | no |
-| `foreground_window` | read | no |
-| `list_windows` | read | no |
-| `focus_window` | execute | no |
-| `wait_window` | read | no |
-| `ui_tree` | read | no |
-| `ui_find` | read | no |
-| `ui_invoke` | execute | no |
-| `ui_set_value` | execute | no |
-| `semantic_snapshot` | read | no |
-| `semantic_batch` | execute | no |
-| `mouse` | execute | no |
-| `scroll` | execute | no |
-| `hotkey` | execute | no |
-| `type_text` | execute | no |
-| `clipboard_get` | read | no |
-| `clipboard_set` | write | no |
-| `launch_app` | execute | no |
-| `native_call` | execute | no |
-| `native_batch` | execute | no |
-| `desktop_batch` | execute | no |
-| `browser_status` | read | no |
-| `browser_start` | execute | no |
-| `browser_tabs` | read | no |
-| `browser_navigate` | execute | no |
-| `browser_text` | read | no |
-| `browser_eval` | execute | no |
-| `browser_click` | execute | no |
-| `browser_type` | execute | no |
-| `browser_wait_selector` | read | no |
-| `browser_screenshot` | read | no |
-| `browser_batch` | execute | no |
-| `computer` | execute | no |
-| `computer_observe` | read | no |
-| `computer_act` | execute | no |
-| `computer_semantic_act` | execute | no |
-| `computer_execute` | execute | no |
-| `computer_plan` | read | no |
-| `computer_background_task` | execute | no |
-| `computer_doctor` | read | no |
-| `computer_cancel` | execute | no |
-| `computer_release_inputs` | execute | no |
-| `computer_operation_status` | read | no |
-| `computer_browser_observe` | read | no |
-| `computer_browser_act` | execute | no |
+D27: the 89 definitions YourHand also serves are copied from its tools/list response. Name,
+description, inputSchema, annotations, execution and securitySchemes match that file exactly; the
+icon is Regency's. `test/fixtures/yourhand-tools.json` is the delivered baseline, and
+`test/catalogue.test.ts` fails if an emitted definition drifts from it. The seven tools YourHand
+does not have (fs_read, search_files, fs_write, fs_delete, run_command, ui_click, ui_type) keep
+Regency's own definitions. Parameters marked * are required.
+
+| Tool | Scope | Implemented | Parameters | Description |
+|---|---|---|---|---|
+| `list_devices` | read | no | none | List YourHand devices authorized for this account, including offline devices. |
+| `checkpoint_save` | write | no | `device_id`*, `task_id`*, `expected_revision`*, `status`* running/paused/completed/needs_review, `last_confirmed_step`*, `next_safe_step`*, `file_path`, `notes` | Persist a concise, confirmed task progress checkpoint. Use before and after lengthy work; do not replay an uncertain action after disconnect. |
+| `checkpoint_get` | read | no | `task_id`* | Read the latest persisted checkpoint for a task before attempting to resume it. Never assume an unconfirmed step finished. |
+| `checkpoint_list` | read | no | none | List persisted task checkpoints for the signed-in account. |
+| `device_lock_status` | read | no | `device`* | See whether a shared device is currently reserved for a task by any account. |
+| `acquire_device_lock` | write | no | `device`*, `task_id`* | Create an advisory coordination marker for a task. It does not block commands from this or other sessions; YourHand permits concurrent work on the same device. |
+| `release_device_lock` | write | no | `device`*, `task_id`* | Release your advisory task marker. Command execution is never blocked by this marker. |
+| `ping_device` | read | no | `device`* | Measure connectivity to a YourHand device. |
+| `get_system_info` | read | yes | `device`* | Get OS, CPU, memory, uptime and runtime information for a device. |
+| `windows_admin_status` | read | no | `device`* | Check whether the authenticated YourHand privileged Windows service is provisioned and list its approved capabilities. This never approves UAC or sends secure-desktop input. |
+| `windows_admin` | privileged | no | `device`*, `action`* service_query/service_control/process_start/file_read_text/file_write_text/native_interactive, `arguments`, `timeout_ms` | Run an explicitly authorized privileged Windows operation through the local authenticated SYSTEM broker. Supports services, elevated background processes, protected text files, and a SYSTEM worker in the active user session. It never automates UAC/Winlogon secure-desktop approval. |
+| `office_probe` | read | no | `device`*, `application` all/word/excel/powerpoint | Inspect Microsoft Office applications (Word, Excel, PowerPoint) availability and versions on the target device via COM automation without GUI intervention. |
+| `list_device_tools` | read | no | `device`* | List all local Desktop Commander tools exposed by a device. |
+| `call_device_tool` | execute | no | `device`*, `tool`*, `arguments` | Call any Desktop Commander MCP tool on a connected device. Use list_device_tools first for unfamiliar tools. |
+| `start_process` | execute | no | `device`*, `command`*, `timeout_ms`, `shell`, `verbose_timing` | Start a terminal command or interactive process on a device. |
+| `interact_with_process` | execute | no | `device`*, `pid`*, `input`*, `timeout_ms`, `wait_for_prompt`, `verbose_timing` | Send input to a running process and receive its response. |
+| `read_process_output` | read | no | `device`*, `pid`*, `offset`, `length`, `timeout_ms`, `verbose_timing` | Read buffered or new output from a running process. |
+| `list_directory` | read | no | `device`*, `path`*, `depth` | List files and folders on a device. |
+| `read_file` | read | no | `device`*, `path`*, `isUrl`, `offset`, `length`, `sheet`, `range`, `options` | Read a file using Desktop Commander format-aware readers. |
+| `read_multiple_files` | read | no | `device`*, `paths`* | Read several files from a device in one call. |
+| `write_file` | write | no | `device`*, `path`*, `content`*, `mode` rewrite/append | Create, rewrite or append a file on a device. |
+| `get_config` | read | no | `device`* | Read Desktop Commander configuration from a device. |
+| `session_state` | read | no | `device`* | Report whether the interactive Windows session is locked/unlocked and whether native input is currently available. |
+| `native_call` | execute | no | `device`*, `action`* ping/list_windows/foreground/focus_window/close_window/mouse/scroll/hotkey/type_text/clipboard_get/clipboard_set/screenshot/ui_tree/ui_find/ui_invoke/ui_set_value/semantic_snapshot/semantic_batch/wait_window/launch/sleep/session_state/desktop_context, `arguments`, `timeout_ms` | Call a fast YourHand native desktop action on a connected device. Actions include windows, UI Automation, mouse, keyboard, clipboard, screenshot, launch and waits. |
+| `native_batch` | execute | no | `device`*, `steps`*, `continue_on_error`, `timeout_ms` | Execute many native desktop actions locally on the device in one round trip. Use this for fast deterministic UI workflows. |
+| `desktop_batch` | execute | no | `device`*, `steps`*, `continue_on_error`, `timeout_ms`, `screenshot`, `coords` image/screen | FAST PATH: execute many native desktop actions locally in one round trip, then return one final screenshot. Prefer this over separate mouse/keyboard/screenshot calls for interactive workflows. |
+| `computer_operation_status` | read | no | `device`*, `idempotency_key`* | Read the persistent outcome of a guarded device operation. A running or unknown outcome MUST NOT be automatically replayed after reconnect. |
+| `computer_observe` | read | no | `device`*, `semantic`, `quality`, `maxWidth`, `maxHeight` | EXPERIMENTAL GUARDED EXECUTION: observe current foreground window and return preview plus an opaque observationId. Use computer_act with that exact ID; if pixels, window or geometry change the action is rejected as stale. Existing direct tools remain available. |
+| `computer_act` | execute | no | `device`*, `observation_id`*, `idempotency_key`*, `x`*, `y`*, `verify_title_contains` | EXPERIMENTAL GUARDED ACTION: perform one preview click from a recent computer_observe frame. Requires observation_id and a unique idempotency_key. The native agent rechecks foreground, bounds and pixels atomically before clicking; never retry a timed-out mutation with a different key. Success confirms input delivery, not a goal unless an explicit postcondition is verified. |
+| `computer_semantic_act` | execute | no | `device`*, `observation_id`*, `idempotency_key`*, `steps`* | EXPERIMENTAL GUARDED UIA: execute bounded exact Windows UIA assert/set/invoke steps with mandatory postconditions from a fresh computer_observe frame. The native agent validates the frame before any side effect; ambiguous effects are never auto-replayed. |
+| `computer_execute` | execute | no | `device`*, `observation_id`*, `idempotency_key`*, `selector`, `expect`, `x`, `y`, `allow_pixel_fallback` | EXPERIMENTAL AUTO ROUTER: given a recent computer_observe frame, prefer uniquely evidenced UIA invoke with an exact postcondition. Pixel fallback is allowed only with explicit allow_pixel_fallback and valid preview coordinates. Idempotency and stale-reference guards apply to either route. |
+| `computer_browser_observe` | read | no | `device`*, `tab_id`*, `selector`* | Guarded BACKGROUND browser observation. Supply an explicit CDP tab ID (from browser_tabs) and a CSS selector. Return a private observationId bound to account, device, tab session, URL and exact element state. Does not require the Windows foreground or start a browser automatically. |
+| `computer_browser_act` | execute | no | `device`*, `observation_id`*, `idempotency_key`*, `selector`*, `kind`* click/type, `text`, `expect_url_contains`, `expect_text_contains` | Guarded BACKGROUND CDP click/type on one previously observed unique non-password DOM element. Validates tab identity, URL and element state in the browser before input. Uses a one-shot observationId and idempotency_key; an uncertain mutation is never retried automatically. |
+| `computer_plan` | read | no | `device`*, `kind`* file_read/file_write/process_run/browser/desktop, `requires_admin`, `allow_browser_start`, `alternate_kind` file_read/file_write/process_run/browser | Choose a verified execution route for Windows, including locked RDP sessions. Never attempt GUI/UAC input when no interactive desktop; prefer authorized filesystem, process or isolated browser background execution. |
+| `computer_background_task` | execute | no | `device`*, `kind`* file_read/process_run, `path`, `command`, `shell` powershell/cmd, `timeout_ms`, `requires_admin`, `idempotency_key` | Execute a bounded authorized task without mouse or keyboard, even when Windows is locked. File reading works in background; process execution requires a fresh idempotency key, writes an operation journal on server AND agent, checks requested Administrator status, and never retries uncertain effects. |
+| `computer_doctor` | read | no | `device`* | Diagnose one of YOUR connected devices without modifying its state. Check remote session lock, native helper, OS/background capabilities, browser CDP status and RPC latency. Report which execution routes are currently available. |
+| `observe_desktop` | read | no | `device`*, `hwnd`, `autoRetarget`, `semantic`, `quality`, `maxWidth`, `maxHeight` | PRIMARY FAST OBSERVATION: detect the current foreground/modal window, return a compact semantic UI snapshot and a lightweight window screenshot in one round trip. Prefer this before interacting with GUI or after an action may open a popup. |
+| `click_preview` | execute | no | `device`*, `hwnd`, `x`*, `y`*, `imageWidth`*, `imageHeight`*, `kind` click/double/move, `button` left/right/middle, `count` | Click using coordinates from the latest observe_desktop preview image. Coordinates are mapped automatically from preview pixels to the real foreground/modal window, avoiding scaling/DPI click errors. |
+| `semantic_snapshot` | read | no | `device`*, `hwnd`, `pid`, `title`, `titleContains`, `requireForeground` | FAST semantic observation: return a compact Windows UI Automation control snapshot for one window without a screenshot. Use this to discover stable selectors before semantic_batch. |
+| `semantic_batch` | execute | no | `device`*, `hwnd`, `pid`, `title`, `titleContains`, `requireForeground`, `steps`* | FAST semantic execution: run 1-20 UIA assert/set/invoke steps locally with exact postconditions and no automatic replay. Prefer for accessible forms/buttons/fields. |
+| `screenshot` | read | no | `device`*, `hwnd`, `pid`, `titleContains`, `window`, `format` png/jpeg/jpg, `quality`, `maxWidth`, `maxHeight`, `keep` | Capture the full desktop or a specific window and return the actual image (JPEG unless you pass format "png"). For workflows that also click/type, prefer desktop_batch to avoid extra round trips. |
+| `list_windows` | read | no | `device`*, `pid`, `visibleOnly` | List top-level Windows windows with HWND, PID, title, process and bounds. |
+| `computer_cancel` | execute | no | `device`*, `idempotency_key`* | Cancel a guarded Computer operation by idempotency key. Core cancellation is account-scoped and fail-closed. If device dispatch may already have started, outcome becomes needs_review and is never replayed automatically. |
+| `computer_release_inputs` | execute | no | `device`* | Emergency release of input held by the P0 Agent native helper. Older Agents fail closed with UNSUPPORTED_AGENT. |
+| `computer` | execute | no | `device`*, `action`* status/doctor/observe/list_windows/plan/operation_status/cancel/release_inputs/click/invoke/set_value/type/key/scroll/drag/mouse_down/mouse_up/batch, `observation_id`, `idempotency_key`, `x`, `y`, `end_x`, `end_y`, `selector`, `expect`, `value`, `text`, `combo`, `delta`, `button` left/right/middle, `delay_ms`, `settle_ms`, `duration_ms`, `max_hold_ms`, `steps`, `verify_title_contains`, `arguments` | PRIMARY YourHand Computer Use entry point. P0 Core supports guarded click/UIA plus capability-gated guarded type/key/scroll/drag/held-input/batch, account-scoped cancellation, stale-frame protection, durable idempotency and verification-aware execution. Older Agents fail closed for new P0 input capabilities; no unsafe fallback is used. |
+| `foreground_window` | read | no | `device`* | Get the current foreground window. |
+| `focus_window` | execute | no | `device`*, `hwnd`, `pid`, `title`, `titleContains`, `settleMs`, `observe`, `settle_ms` | Bring a window to the foreground by HWND, PID, exact title or title substring. Add observe:true to get a screenshot of the screen after the action in the same result (YourHand waits briefly for the screen to settle; settle_ms adjusts the wait), instead of calling screenshot next. For several clicks/keys in a row, use desktop_batch (one call). |
+| `ui_tree` | read | no | `device`*, `hwnd`, `pid`, `titleContains`, `limit` | Read the Windows UI Automation tree directly, without screenshots. |
+| `ui_find` | read | no | `device`*, `hwnd`, `pid`, `titleContains`, `name`, `nameContains`, `automationId`, `controlType`, `className`, `limit` | Find UI elements by name, partial name, automation id, control type or class name. |
+| `ui_invoke` | execute | no | `device`*, `hwnd`, `pid`, `titleContains`, `name`, `nameContains`, `automationId`, `controlType`, `className`, `observe`, `settle_ms` | Invoke a UI Automation element directly; falls back to a native click on its bounds. Add observe:true to get a screenshot of the screen after the action in the same result (YourHand waits briefly for the screen to settle; settle_ms adjusts the wait), instead of calling screenshot next. For several clicks/keys in a row, use desktop_batch (one call). |
+| `ui_set_value` | execute | no | `device`*, `hwnd`, `pid`, `titleContains`, `name`, `nameContains`, `automationId`, `controlType`, `className`, `value`*, `observe`, `settle_ms` | Set the value of a UI Automation edit field directly; falls back to focus/select/type. Add observe:true to get a screenshot of the screen after the action in the same result (YourHand waits briefly for the screen to settle; settle_ms adjusts the wait), instead of calling screenshot next. For several clicks/keys in a row, use desktop_batch (one call). |
+| `mouse` | execute | no | `device`*, `x`*, `y`*, `kind` move/click/double, `button` left/right/middle, `count`, `coords` image/screen, `ignore_user_activity`, `observe`, `settle_ms` | Move or click the native mouse immediately. Add observe:true to get a screenshot of the screen after the action in the same result (YourHand waits briefly for the screen to settle; settle_ms adjusts the wait), instead of calling screenshot next. For several clicks/keys in a row, use desktop_batch (one call). |
+| `scroll` | execute | no | `device`*, `x`, `y`, `delta`, `coords` image/screen, `ignore_user_activity`, `observe`, `settle_ms` | Send native mouse-wheel input. Add observe:true to get a screenshot of the screen after the action in the same result (YourHand waits briefly for the screen to settle; settle_ms adjusts the wait), instead of calling screenshot next. For several clicks/keys in a row, use desktop_batch (one call). |
+| `hotkey` | execute | no | `device`*, `combo`*, `settleMs`, `ignore_user_activity`, `observe`, `settle_ms` | Send a native keyboard shortcut such as CTRL+S or ALT+F4. Add observe:true to get a screenshot of the screen after the action in the same result (YourHand waits briefly for the screen to settle; settle_ms adjusts the wait), instead of calling screenshot next. For several clicks/keys in a row, use desktop_batch (one call). |
+| `type_text` | execute | no | `device`*, `text`*, `delayMs`, `ignore_user_activity`, `observe`, `settle_ms` | Type Unicode text through native keyboard input. Add observe:true to get a screenshot of the screen after the action in the same result (YourHand waits briefly for the screen to settle; settle_ms adjusts the wait), instead of calling screenshot next. For several clicks/keys in a row, use desktop_batch (one call). |
+| `clipboard_get` | read | no | `device`* | Read text from the Windows clipboard. |
+| `clipboard_set` | write | no | `device`*, `text`* | Set text on the Windows clipboard. |
+| `launch_app` | execute | no | `device`*, `file`*, `arguments` | Launch an application or document through Windows. |
+| `wait_window` | read | no | `device`*, `pid`, `title`, `titleContains`, `timeoutMs`, `pollMs` | Wait locally until a matching window appears, avoiding repeated AI polling. |
+| `browser_status` | read | no | `device`* | Check YourHand isolated Chromium CDP status on a device. |
+| `browser_start` | execute | no | `device`*, `url`, `timeout_ms` | Start or attach to YourHand isolated Chromium browser with local CDP control. Works without mouse/keyboard. |
+| `browser_tabs` | read | no | `device`* | List controllable browser tabs/targets. |
+| `browser_navigate` | execute | no | `device`*, `url`*, `targetId`, `newTab`, `timeout_ms` | Navigate a CDP-controlled browser tab directly and wait for DOM readiness. |
+| `browser_eval` | execute | no | `device`*, `expression`*, `targetId`, `timeout_ms` | Evaluate JavaScript in a browser tab through Chrome DevTools Protocol. |
+| `browser_text` | read | no | `device`*, `targetId` | Read visible page text directly from the DOM. |
+| `browser_click` | execute | no | `device`*, `selector`*, `targetId` | Click a DOM element by CSS selector without screenshots or mouse movement. |
+| `browser_type` | execute | no | `device`*, `selector`*, `text`*, `targetId` | Set an input value by CSS selector and dispatch input/change events directly in the DOM. |
+| `browser_wait_selector` | read | no | `device`*, `selector`*, `targetId`, `timeout_ms`, `poll_ms` | Wait locally for a CSS selector to appear, avoiding repeated AI polling. |
+| `browser_batch` | execute | no | `device`*, `steps`*, `continue_on_error`, `timeout_ms` | Execute multiple browser/CDP actions locally in one round trip for high-speed deterministic workflows. |
+| `browser_screenshot` | read | no | `device`*, `targetId`, `format` png/jpeg, `captureBeyondViewport`, `timeout_ms` | Capture the browser page directly through CDP, including beyond the visible viewport. |
+| `exec_command` | execute | no | `device`*, `command`*, `shell` powershell/cmd, `cwd`, `timeout_ms`, `max_bytes`, `background` | Execute a one-shot PowerShell or cmd command through YourHand. It runs with normal user rights, not as Administrator. For work that needs Administrator, use windows_admin (for example action process_start) instead. For commands expected to run longer than an interactive RPC, set background=true; YourHand will return a managed process session immediately and use process_read for progress/result. |
+| `fs_stat` | read | no | `device`*, `path`* | Get native filesystem metadata directly from YourHand. |
+| `fs_list` | read | yes | `device`*, `path`* | List a directory directly through YourHand native filesystem. |
+| `fs_read_text` | read | no | `device`*, `path`*, `offset`, `length`, `max_bytes`, `encoding` | Read a text file directly with offset and bounded byte length. |
+| `fs_read_binary` | read | no | `device`*, `path`*, `max_bytes` | Read a bounded binary file directly as base64. |
+| `fs_write_text` | write | no | `device`*, `path`*, `text`*, `append`, `encoding`, `create_parents` | Create, overwrite or append a text file directly through YourHand. |
+| `fs_write_binary` | write | no | `device`*, `path`*, `base64`*, `append`, `create_parents` | Create, overwrite or append a binary file from base64 directly through YourHand. |
+| `fs_mkdir` | write | no | `device`*, `path`*, `recursive` | Create a directory directly through YourHand. |
+| `fs_move` | write | yes | `device`*, `path`*, `destination`*, `create_parents` | Move or rename a filesystem item directly through YourHand. |
+| `fs_copy` | write | no | `device`*, `path`*, `destination`*, `recursive`, `force`, `create_parents` | Copy a file or directory directly through YourHand. |
+| `fs_remove` | write | no | `device`*, `path`*, `recursive`, `force` | Remove a file or directory directly through YourHand. |
+| `fs_search` | read | no | `device`*, `path`*, `query`, `max_results`, `max_depth`, `include_dirs` | Search filenames/paths recursively on the device without Desktop Commander. |
+| `process_start` | execute | no | `device`*, `command`, `shell` powershell/cmd, `interactive`, `executable`, `arguments`, `cwd`, `show_window` | Start a native YourHand-managed process session. Interactive sessions keep stdin/stdout open for later calls. |
+| `process_sessions` | read | no | `device`* | List YourHand-managed process sessions. |
+| `process_read` | read | no | `device`*, `session_id`*, `offset` | Read incremental buffered stdout/stderr from a YourHand process session. |
+| `process_write` | execute | no | `device`*, `session_id`*, `input`* | Write stdin to a YourHand interactive process session. |
+| `process_kill` | execute | no | `device`*, `session_id`*, `signal` | Terminate a YourHand-managed process session. |
+| `process_close_stdin` | execute | no | `device`*, `session_id`* | Close stdin for a YourHand-managed process session. |
+| `process_forget` | execute | no | `device`*, `session_id`*, `force` | Forget a completed YourHand process session and release its buffered history. |
+| `fs_read` | read | yes | `path`*, `encoding` utf8/base64, `max_bytes`, `offset` | Read one file inside the allowed roots, or one range of it. Returns path, offset, byte count, the file total size, sha256 of the whole file and the content. A file larger than max_bytes is refused with E_RANGE_TOO_LARGE until a range is asked for with offset. |
+| `search_files` | read | yes | `root`*, `pattern`*, `mode` name/content, `max_results` | Search by file name or inside file content under a root. |
+| `fs_write` | write | yes | `path`*, `content`*, `mode` create/overwrite/append, `create_dirs` | Write, create or append one file inside the allowed roots. Write permission is granted at consent and managed in the dashboard. No local prompt. Create never replaces an existing file. |
+| `fs_delete` | write | yes | `path`*, `recursive` | Move one file or folder to the agent quarantine folder. The delete is a move: nothing is destroyed, and the quarantined copy can be restored by hand. |
+| `run_command` | execute | yes | `program`*, `args`, `cwd`*, `timeout_s` | Run one program with an argument list, no shell. Execute permission is granted at consent and managed in the dashboard. No local prompt. |
+| `ui_click` | execute | no | `window`*, `element`, `coords` | Click an element or a coordinate in a named window. |
+| `ui_type` | execute | no | `text`*, `target`* | Type text into a field of a named window. |
 
 Payloads are capped at 1 MiB for file reads and 2 MiB for screenshots.
 Every tool lists its failure modes in the catalogue. After changing a definition, build

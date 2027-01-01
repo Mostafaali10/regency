@@ -199,7 +199,8 @@ describe('P3 dispatch: server to device and back', () => {
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const endpoint = createJsonRpcHandler({ config, database: database.db, getChannel: () => channel });
     const action = randomUUID();
-    const args = { path: 'a.txt', destination: 'b.txt' };
+    // fs_move's restored schema requires the device; the server forwards what it validated.
+    const args = { device: 'test-device', path: 'a.txt', destination: 'b.txt' };
     const call = () => endpoint(new Request('http://localhost/mcp', {
       method: 'POST',
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
@@ -223,7 +224,7 @@ describe('P3 dispatch: server to device and back', () => {
       expect(await list.json()).toMatchObject({ result: { tools: [{ name: 'fs_move' }] } });
       expect(await (await call()).text()).toContain('moved');
       expect(await (await call()).text()).toContain(action);
-      expect(received).toEqual([{ tool: 'fs_move', parsed: { ...args, create_parents: false } }]);
+      expect(received).toEqual([{ tool: 'fs_move', parsed: args }]);
       const calls = await database.db.select().from(toolCalls).where(eq(toolCalls.deviceId, deviceId));
       expect(calls).toMatchObject([{ tool: 'fs_move', outcome: 'ok' }]);
     } finally {

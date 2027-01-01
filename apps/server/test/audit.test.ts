@@ -403,7 +403,9 @@ describe('the audit trail of a tool call', () => {
         jsonrpc: '2.0',
         id: 6,
         method: 'tools/call',
-        params: { name: 'get_system_info', arguments: {} },
+        // get_system_info is one of the restored YourHand definitions, and that schema
+        // requires the device it runs against.
+        params: { name: 'get_system_info', arguments: { device: DEVICE_ID } },
       },
     });
 
