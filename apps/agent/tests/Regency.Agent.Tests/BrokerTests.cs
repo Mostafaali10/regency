@@ -1,15 +1,59 @@
+extern alias service;
 using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using Regency.Agent.Journal;
-using Regency.PrivilegedService;
+using service::Regency.PrivilegedService;
+using Regency.Protocol;
+using System.Text.Json;
 using Xunit;
 
 namespace Regency.Agent.Tests;
 
 public class BrokerTests
 {
+    [Fact]
+    public void NoActionsAreEnabledAtEnrollment()
+    {
+        var policy = new ApprovedActions();
+        Assert.Empty(policy.Names);
+        foreach (var action in new[] { "service_query", "service_control", "process_start", "file_read_text",
+            "file_write_text", "native_interactive", "run", "SERVICE_QUERY" })
+            Assert.False(policy.Allows(action, "sample"));
+        Assert.Throws<InvalidDataException>(() => new ApprovedActions(["run:sample"]));
+    }
+
+    [Fact]
+    public async Task AuthenticatedStatusRequiresTheMatchingKey()
+    {
+        var secret = RandomNumberGenerator.GetBytes(32);
+        async Task Probe(byte[] clientKey)
+        {
+            var name = Guid.NewGuid().ToString("N");
+            using var ct = new CancellationTokenSource(5000);
+            using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await Task.WhenAll(server.WaitForConnectionAsync(ct.Token), client.ConnectAsync(ct.Token));
+            var serve = service::Regency.Protocol.BrokerProtocol.Serve(server, secret, () => true,
+                request => service::Regency.Protocol.BrokerReply.Ok(new { action = request.Action }), ct.Token);
+            try
+            {
+                var reply = await BrokerProtocol.Exchange(client, clientKey, new BrokerRequest(Guid.NewGuid(), "status", "",
+                    JsonSerializer.SerializeToElement(new { })), ct.Token);
+                Assert.Equal("status", reply.Result.GetProperty("action").GetString());
+            }
+            finally
+            {
+                client.Close();
+                try { await serve; } catch (IOException) when (clientKey != secret) { }
+            }
+        }
+        await Probe(secret);
+        await Assert.ThrowsAsync<CryptographicException>(() => Probe(RandomNumberGenerator.GetBytes(32)));
+    }
+
     [Fact]
     public void PipeOnlyAllowsEnrolledLogonToExchangeData()
     {

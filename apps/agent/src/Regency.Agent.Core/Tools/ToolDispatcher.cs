@@ -40,7 +40,8 @@ public sealed partial class ToolDispatcher : IDisposable
         FsTools fs,
         Regency.Agent.Journal.ActionJournal? journal = null,
         string? quarantineDirectory = null,
-        string? agentVersion = null)
+        string? agentVersion = null,
+        Guid deviceId = default)
     {
         _fs = fs ?? throw new ArgumentNullException(nameof(fs));
         _desktop = new Regency.Agent.Native.Desktop { AllowedPath = path => _fs.IsAllowed(path, out _) };
@@ -96,7 +97,14 @@ public sealed partial class ToolDispatcher : IDisposable
         };
         foreach (var name in AccountTools)
             _handlers[name] = (_, _, t, _) => Done(new { acknowledged = true }, t);
-        _handlers["windows_admin_status"] = (_, _, t, _) => Done(new { provisioned = false, capabilities = Array.Empty<string>() }, t);
+        var broker = new Privileged.BrokerClient(deviceId);
+        _handlers["windows_admin_status"] = async (_, id, t, ct) =>
+        {
+            var status = await broker.Request("status", id, JsonSerializer.SerializeToElement(new { }), ct);
+            if (status.Error == "E_NOT_IMPLEMENTED") return await Done(new { provisioned = false, capabilities = Array.Empty<string>() }, t);
+            return status.Error == null ? await Done(status.Result, t)
+                : ToolOutcome.Failed(status.Error, "Broker unavailable.", t.ElapsedMilliseconds);
+        };
         foreach (var name in new[] { "browser_status", "browser_start", "browser_tabs", "browser_navigate", "browser_eval", "browser_text", "browser_click", "browser_type", "browser_wait_selector", "browser_batch", "browser_screenshot", "computer_operation_status", "computer_observe", "computer_act", "computer_semantic_act", "computer_execute", "computer_browser_observe", "computer_browser_act", "computer_plan", "computer_background_task", "computer_cancel", "computer_release_inputs", "computer" })
             _handlers[name] = (a, id, t, ct) => PhaseThree(name, a, id, t, ct);
         foreach (var name in new[] { "observe_desktop", "semantic_snapshot", "screenshot", "list_windows", "foreground_window", "ui_tree", "ui_find", "clipboard_get", "wait_window" })

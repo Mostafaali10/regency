@@ -1,4 +1,10 @@
-// P7-01/02: no remote mapping or eligible signed maintenance target in this distribution.
-// Fail before opening an IPC endpoint, even when launched manually.
-Console.Error.WriteLine("No enrolled Regency maintenance service.");
-return 1;
+using System.ServiceProcess;
+using Regency.PrivilegedService;
+
+if (args is ["enroll", var id] && Guid.TryParse(id, out var device) && device != Guid.Empty)
+{
+    Enrollment.Create(device);
+    return;
+}
+if (args.Length != 0 || Environment.UserInteractive) throw new InvalidOperationException("Use the Windows service manager.");
+ServiceBase.Run(new BrokerHost());
