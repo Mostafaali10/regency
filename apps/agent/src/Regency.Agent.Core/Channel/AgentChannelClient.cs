@@ -489,20 +489,16 @@ public sealed class AgentChannelClient : IAsyncDisposable
             return;
         }
 
-        // A call that changes the machine is shown to the person sitting at it before anything
-        // runs. The server cannot produce this: an approval exists only because someone clicked
-        // on this PC, which is the whole reason it is worth anything.
+        // Consent covers writes and commands. Delete requires a fresh decision on this PC.
         string? approvalId = null;
         Tools.ApprovalToken? approvalToken = null;
 
         if (NeedsApproval(tool))
         {
-            var autoApproved = _dispatcher.AutoApproves(tool, args);
-
             // A window is an approval only if somebody can see it. A locked session, or one with no
             // desktop at all, would leave the prompt invisible until it expired and tell the caller
             // nothing, so it is refused with its own code instead of being opened.
-            if (!autoApproved && _onApproval is not null && _canPrompt is not null && !_canPrompt())
+            if (_onApproval is not null && _canPrompt is not null && !_canPrompt())
             {
                 await SendResponseAsync(
                     socket,
@@ -551,17 +547,14 @@ public sealed class AgentChannelClient : IAsyncDisposable
                 },
                 cancellationToken).ConfigureAwait(false);
 
-            var approved = autoApproved;
+            var approved = false;
 
             try
             {
-                if (!autoApproved)
-                {
-                    approved = await _onApproval(
-                            new ApprovalPrompt(tool, args, TimeSpan.FromSeconds(APPROVAL_WINDOW_SECONDS), callCancellation.Token))
-                        .WaitAsync(callCancellation.Token)
-                        .ConfigureAwait(false);
-                }
+                approved = await _onApproval(
+                        new ApprovalPrompt(tool, args, TimeSpan.FromSeconds(APPROVAL_WINDOW_SECONDS), callCancellation.Token))
+                    .WaitAsync(callCancellation.Token)
+                    .ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -610,7 +603,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
             // The token is what the dispatcher checks, and it is bound to this request and this
             // action id: an approval for one call cannot be replayed onto another.
-            approvalToken = new Tools.ApprovalToken(approvalId, requestId, actionId, expiresAt, autoApproved);
+            approvalToken = new Tools.ApprovalToken(approvalId, requestId, actionId, expiresAt);
 
             await SendAsync(
                 socket,
@@ -619,9 +612,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
                 {
                     request_id = requestId,
                     action_id = actionId,
-                    // "auto" is the machine's own policy, not a person's click: the trail has to
-                    // tell them apart, or it records consent that never happened.
-                    decision = autoApproved ? "auto" : "approved",
+                    decision = "approved",
                     approval_id = approvalId,
                 },
                 cancellationToken).ConfigureAwait(false);
@@ -707,10 +698,10 @@ public sealed class AgentChannelClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// Which tools change the machine. The device keeps its own list on purpose: the server's
+    /// Which calls require a local prompt. The device keeps its own list on purpose: the server's
     /// catalogue can say what it likes, and the machine still decides what it will ask about.
     /// </summary>
-    private static bool NeedsApproval(string tool) => tool is "fs_write" or "fs_delete" or "run_command";
+    private static bool NeedsApproval(string tool) => ApprovalPolicy.NeedsApproval(tool);
 
     /// <summary>http(s) becomes ws(s); the path is already /agent-ws.</summary>
     private static Uri ToWebSocketUri(Uri endpoint)

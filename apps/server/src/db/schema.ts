@@ -365,6 +365,8 @@ export const toolCalls = pgTable(
     deviceId: uuid('device_id')
       .notNull()
       .references(() => devices.id, { onDelete: 'cascade' }),
+    // Preserve attribution after client revocation. Older rows have no client ID.
+    clientId: text('client_id'),
     tool: text('tool').notNull(),
     /** Names and types only, no values: a path or a file body never lands in the database. */
     argsShape: jsonb('args_shape'),

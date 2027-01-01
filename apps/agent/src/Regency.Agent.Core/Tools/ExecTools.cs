@@ -45,8 +45,7 @@ public sealed record ExecResult(
 }
 
 /// <summary>
-/// Program execution. There is no method here that runs anything without an approval argument,
-/// and there is no shell: the program and its argument list are passed as separate values.
+/// The program and its argument list are passed as separate values after execute consent.
 /// Nothing in the request can turn into elevation: the agent never elevates because the command
 /// text or an argument prefix says so.
 /// </summary>
@@ -67,17 +66,12 @@ public sealed class ExecTools
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (approval is null)
-        {
-            return Task.FromResult(ExecResult.Denied("E_APPROVAL_REQUIRED"));
-        }
-
-        if (!approval.Matches(request))
+        if (approval is not null && !approval.Matches(request))
         {
             return Task.FromResult(ExecResult.Denied("E_APPROVAL_MISMATCH"));
         }
 
-        if (approval.IsExpired)
+        if (approval?.IsExpired == true)
         {
             return Task.FromResult(ExecResult.Denied("E_APPROVAL_EXPIRED"));
         }

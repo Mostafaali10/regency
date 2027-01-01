@@ -100,6 +100,34 @@ live session can pair a machine without a second factor. What remains in the way
 approval step, the per-device grant and the audit trail. If passkeys come back as mandatory, this
 is the row to reverse.
 
+## D25 — Consent grants write and execute access
+
+The owner supersedes D5, D8, D19 and the local approval rule in D24.
+The server checks the client's consent for this device and the current device
+grant before dispatch. The owner manages access in the dashboard. A consented
+client may call fs_write (including overwrite and append) and run_command
+without a local window. The D19 workspace exception no longer decides when
+to prompt. The agent still enforces file roots, working directory checks,
+cancellation and the action journal.
+
+The agent requires a fresh local decision for fs_delete. The relay checks
+the matching request, action and approval for every tool that declares
+requiresApproval. A missing decision or automatic response cannot authorize
+a delete. A program launched with execute access can itself remove files.
+The working directory check does not sandbox that program. A stolen client
+session with write or execute access can use that access without a second
+confirmation on the PC.
+
+A compromised server can dispatch writes and commands without any local
+authorization check. The agent does not independently verify the client's
+consent. An overwrite can destroy the previous contents of a file without
+calling fs_delete, so the delete approval offers no protection against it.
+
+Every mutation gets a tool_calls row before dispatch, including the client ID,
+device ID and timestamp. That row is the audit record for writes and commands.
+Neither produces a per-call approval row. A delete prompt also produces an
+approvals row with the local decision. Historical calls and calls without a client identity have a null client ID.
+
 ## Change history
 
 - 2026-12-28: added D24 (owner's decision): passkeys are optional for connecting a device;

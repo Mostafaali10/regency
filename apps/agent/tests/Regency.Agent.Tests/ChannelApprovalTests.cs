@@ -79,8 +79,8 @@ public sealed class ChannelApprovalTests : IDisposable
             await ReceiveAsync(socket);
             await SendAsync(socket, "auth_ok", new { session_id = Guid.NewGuid() });
             await ReceiveAsync(socket);
-            await SendAsync(socket, "request", new { tool = "fs_write",
-                args = new { path, content = "unexpected", mode = "overwrite" }, action_id = "wait" });
+            await SendAsync(socket, "request", new { tool = "fs_delete",
+                args = new { path }, action_id = "wait" });
             var window = await opened.Task.WaitAsync(stop.Token);
             var id = Guid.NewGuid().ToString();
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
@@ -221,8 +221,10 @@ public sealed class ChannelApprovalTests : IDisposable
         }
     }
 
-    [Fact]
-    public async Task AnApprovedWriteRunsAndIsAnsweredOnTheRequestIdItArrivedOn()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AConsentedCallRunsWithoutAPrompt(bool command)
     {
         var (listener, endpoint) = Listen();
 
@@ -244,7 +246,9 @@ public sealed class ChannelApprovalTests : IDisposable
                 await SendAsync(
                     socket,
                     "request",
-                    new { tool = "fs_write", args = new { path, content = "written through the channel", mode = "overwrite" }, action_id = "action-1" },
+                    command
+                        ? (object)new { tool = "run_command", args = new { program = "cmd.exe", args = new[] { "/c", "echo", "consented" }, cwd = _root }, action_id = "action-1" }
+                        : new { tool = "fs_write", args = new { path, content = "written through the channel", mode = "overwrite" }, action_id = "action-1" },
                     id: "request-1");
 
                 while (true)
@@ -269,7 +273,7 @@ public sealed class ChannelApprovalTests : IDisposable
                 TimeSpan.FromMinutes(5),
                 (_, _) => { },
                 _dispatcher,
-                _ => Task.FromResult(true));
+                onApproval: null);
 
             var run = client.RunAsync(stop.Token);
             var response = await server;
@@ -279,12 +283,10 @@ public sealed class ChannelApprovalTests : IDisposable
 
             Assert.Equal("request-1", response.GetProperty("id").GetString());
             Assert.True(response.GetProperty("payload").GetProperty("ok").GetBoolean());
-            Assert.Equal("written through the channel", File.ReadAllText(path));
-
-            // The order is the promise: the person was asked before anything ran.
-            Assert.Contains("approval_pending", seen);
-            Assert.Contains("approval_result", seen);
-            Assert.True(seen.IndexOf("approval_pending") < seen.IndexOf("response"));
+            if (command) Assert.Contains("consented", response.GetRawText());
+            else Assert.Equal("written through the channel", File.ReadAllText(path));
+            Assert.DoesNotContain("approval_pending", seen);
+            Assert.DoesNotContain("approval_result", seen);
         }
     }
 
@@ -311,7 +313,7 @@ public sealed class ChannelApprovalTests : IDisposable
                 await SendAsync(
                     socket,
                     "request",
-                    new { tool = "fs_write", args = new { path, content = "should never be written", mode = "overwrite" }, action_id = "action-2" },
+                    new { tool = "fs_delete", args = new { path }, action_id = "action-2" },
                     id: "request-2");
 
                 // Wait for the window to open, then take the caller away while it is still open.
@@ -374,7 +376,7 @@ public sealed class ChannelApprovalTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task D06_LockedSessionRefusesWritesOutsideWorkspace(bool existing)
+    public async Task LockedSessionRefusesDelete(bool existing)
     {
         var (listener, endpoint) = Listen();
 
@@ -396,7 +398,7 @@ public sealed class ChannelApprovalTests : IDisposable
                 await SendAsync(
                     socket,
                     "request",
-                    new { tool = "fs_write", args = new { path, content = "must not be written", mode = "overwrite" }, action_id = "action-4" },
+                    new { tool = "fs_delete", args = new { path }, action_id = "action-4" },
                     id: "request-4");
 
                 while (true)
@@ -458,13 +460,14 @@ public sealed class ChannelApprovalTests : IDisposable
         using (listener)
         {
             var marker = Path.Combine(_root, "late-result.txt");
+            var began = Path.Combine(_root, "started.txt");
             var script = Path.Combine(_root, "slow.cmd");
 
             // ping, not timeout: the agent redirects the streams, and timeout refuses redirected
             // input, so it would fail instantly and prove nothing.
             File.WriteAllText(
                 script,
-                "@echo off\r\nping -n 9 127.0.0.1 >nul\r\necho late > \"" + marker + "\"\r\n");
+                "@echo off\r\necho started > \"" + began + "\"\r\nping -n 9 127.0.0.1 >nul\r\necho late > \"" + marker + "\"\r\n");
 
             var server = Task.Run(async () =>
             {
@@ -485,19 +488,9 @@ public sealed class ChannelApprovalTests : IDisposable
                     },
                     id: "request-5");
 
-                // The approval is answered at once; the command is running by the time the socket
-                // goes away.
-                while (true)
-                {
-                    var message = await ReceiveAsync(socket);
-
-                    if (message.GetProperty("type").GetString() == "approval_result")
-                    {
-                        await Task.Delay(1500);
-                        socket.Abort();
-                        return;
-                    }
-                }
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                while (!File.Exists(began)) await Task.Delay(20, deadline.Token);
+                socket.Abort();
             });
 
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(40));
@@ -627,7 +620,7 @@ public sealed class ChannelApprovalTests : IDisposable
                 await SendAsync(
                     socket,
                     "request",
-                    new { tool = "fs_write", args = new { path, content = "nobody is left to answer", mode = "overwrite" }, action_id = "action-3" },
+                    new { tool = "fs_delete", args = new { path }, action_id = "action-3" },
                     id: "request-3");
 
                 while (true)

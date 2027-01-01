@@ -17,9 +17,7 @@ public sealed record ToolOutcome(bool Ok, object? Result, string? ErrorCode, str
 /// does not implement rather than guessing, and it re-checks the caps itself, because the server
 /// is not the only thing that can send a request down a socket.
 ///
-/// Only the read-only tools are wired here. fs_write, fs_delete and run_command change the machine
-/// and need the local approval window (P4); until that exists they answer E_APPROVAL_REQUIRED
-/// instead of running on the server's word alone.
+/// All mutations are journaled. Only delete needs a local approval token.
 /// </summary>
 public sealed class ToolDispatcher
 {
@@ -29,9 +27,6 @@ public sealed class ToolDispatcher
     private readonly SearchTools _search;
     private readonly string _quarantineDirectory;
     private readonly string? _agentVersion;
-
-    internal bool AutoApproves(string tool, JsonElement args) =>
-        Regency.Agent.Core.Channel.ApprovalPolicy.AutoApproves(tool, args, _fs);
 
     public ToolDispatcher(
         FsTools fs,
@@ -102,21 +97,20 @@ public sealed class ToolDispatcher
                 case "fs_delete":
                 case "run_command":
                 {
-                    // The channel asked the person at this machine before calling in; without the
-                    // token it produced, nothing here runs. This is the second check, on purpose.
-                    if (approval is null || (approval.Automatic && tool != "fs_write"))
+                    if ((Channel.ApprovalPolicy.NeedsApproval(tool) && approval is null) ||
+                        (approval?.Automatic == true && tool != "fs_write"))
                     {
                         return ToolOutcome.Failed("E_APPROVAL_REQUIRED", Describe("E_APPROVAL_REQUIRED"), started.ElapsedMilliseconds);
                     }
 
-                    if (approval.IsExpired)
+                    if (approval?.IsExpired == true)
                     {
                         return ToolOutcome.Failed("E_APPROVAL_EXPIRED", Describe("E_APPROVAL_EXPIRED"), started.ElapsedMilliseconds);
                     }
 
                     // The token names the action it was given for. A token for a different action
                     // is not consent for this one, however fresh it is.
-                    if (!string.Equals(approval.ActionId, actionId, StringComparison.Ordinal))
+                    if (approval is not null && !string.Equals(approval.ActionId, actionId, StringComparison.Ordinal))
                     {
                         return ToolOutcome.Failed("E_APPROVAL_MISMATCH", "The approval was given for a different action.", started.ElapsedMilliseconds);
                     }
@@ -197,7 +191,7 @@ public sealed class ToolDispatcher
 
     private async Task<ToolOutcome> WriteAsync(
         JsonElement args,
-        ApprovalToken approval,
+        ApprovalToken? approval,
         System.Diagnostics.Stopwatch started,
         CancellationToken cancellationToken)
     {
@@ -214,7 +208,7 @@ public sealed class ToolDispatcher
 
         // An automatic approval was given because the target did not exist. If something created it
         // in the meantime, this call has no consent to replace it: the write refuses with E_EXISTS.
-        var mayReplace = !approval.Automatic;
+        var mayReplace = approval?.Automatic != true;
 
         var written = await _fs
             .WriteAsync(path, content, mode, createDirectories, cancellationToken, mayReplace)
@@ -258,7 +252,7 @@ public sealed class ToolDispatcher
     private async Task<ToolOutcome> RunCommandAsync(
         JsonElement args,
         string actionId,
-        ApprovalToken approval,
+        ApprovalToken? approval,
         System.Diagnostics.Stopwatch started,
         CancellationToken cancellationToken)
     {
@@ -282,7 +276,7 @@ public sealed class ToolDispatcher
         }
 
         var request = new ExecRequest(
-            approval.RequestId,
+            approval?.RequestId ?? actionId,
             actionId,
             program,
             arguments,

@@ -5,7 +5,7 @@ import type { ErrorCode } from '@regency/protocol';
  * The tool catalogue. One entry per tool, defined once, used by the server's policy
  * checks, by the docs and by the tests. See packages/mcp-tools/README.md.
  *
- * A tool that changes state always needs an approval. There is no "safe write".
+ * Consent grants scopes. requiresApproval adds a device-local decision for each call.
  */
 
 export const ToolScope = z.enum(['read', 'write', 'execute']);
@@ -87,9 +87,9 @@ export const GET_SYSTEM_INFO = {
 
 export const FS_WRITE = {
   name: 'fs_write',
-  description: 'Write, create or append one file inside the allowed roots. Requires local approval except for new plain .txt files within the device data workspace quota. Create never replaces an existing file.',
+  description: 'Write, create or append one file inside the allowed roots. Write permission is granted at consent and managed in the dashboard. No local prompt. Create never replaces an existing file.',
   scope: 'write',
-  requiresApproval: true,
+  requiresApproval: false,
   maxPayloadBytes: 1 * MiB,
   input: z.object({
     path: z.string().min(1),
@@ -103,7 +103,7 @@ export const FS_WRITE = {
 
 export const FS_DELETE = {
   name: 'fs_delete',
-  description: 'Move one file or folder to the agent quarantine folder. Needs a device approval, always.',
+  description: 'Move one file or folder to the agent quarantine folder. Requires local approval on the device for every delete.',
   scope: 'write',
   requiresApproval: true,
   maxPayloadBytes: 8 * KiB,
@@ -117,9 +117,9 @@ export const FS_DELETE = {
 
 export const RUN_COMMAND = {
   name: 'run_command',
-  description: 'Run one program with an argument list, no shell. Needs a device approval for every call.',
+  description: 'Run one program with an argument list, no shell. Execute permission is granted at consent and managed in the dashboard. No local prompt.',
   scope: 'execute',
-  requiresApproval: true,
+  requiresApproval: false,
   maxPayloadBytes: 1 * MiB,
   input: z.object({
     program: z.string().min(1),

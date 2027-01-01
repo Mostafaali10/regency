@@ -175,6 +175,7 @@ function clientIp(request: Request): string | null {
 
 /** What one call carries from its first row to its last. */
 interface ToolCallTrail {
+  clientId?: string;
   database: Database;
   log?: FastifyBaseLogger;
   accountId: string;
@@ -185,8 +186,7 @@ interface ToolCallTrail {
 
 /**
  * Open the row for a call before anything leaves the server, so a call that never comes back
- * still left a trace. A failure here is logged and the call continues: an audit write must never
- * be the reason a person's request fails.
+ * still left a trace. If the insert fails, the caller stops before dispatch.
  */
 export async function beginToolCall(
   input: ToolCallTrail & { args: Record<string, unknown>; idempotencyKey: string | null },
@@ -196,6 +196,7 @@ export async function beginToolCall(
       .insert(toolCalls)
       .values({
         accountId: input.accountId,
+        clientId: input.clientId,
         deviceId: input.deviceId,
         tool: input.tool,
         argsShape: argsShapeOf(input.args),
@@ -427,6 +428,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           log: options.log,
           accountId: caller.accountId,
           deviceId: caller.deviceId,
+          clientId: caller.clientId,
           tool: name,
           ip: sealIp(clientIp(request), options.config.keyRing),
         };
@@ -438,7 +440,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             ? {
                 actionId,
                 accountId: caller.accountId,
-                clientId: caller.clientId ?? '',
+                clientId: caller.clientId ?? null,
                 deviceId: caller.deviceId,
                 tool: name,
                 argsHash: argsDigestOf(parsed.data as Record<string, unknown>),
