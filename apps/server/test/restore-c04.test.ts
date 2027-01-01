@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
 import { accounts, deviceAccounts, devices, invitedEmails, revocations } from '../src/db/schema.js';
+import { authOauthClient, authOauthConsent } from '../src/db/auth-schema.js';
 import { hashEmail } from '../src/lib/accounts.js';
 import { loadConfig } from '../src/lib/config.js';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -93,5 +94,59 @@ describe('C04: a revocation survives the restore that undoes it', () => {
       .from(deviceAccounts)
       .where(and(eq(deviceAccounts.deviceId, deviceId), eq(deviceAccounts.accountId, account!.id)));
     expect(grants).toHaveLength(0);
+  });
+
+  it('drops the consent of a client revoked after the snapshot', async () => {
+    const email = 'c04-client-' + Date.now() + '@example.test';
+    await database.db.insert(invitedEmails).values({ emailHash: hashEmail(email) }).onConflictDoNothing();
+    const [account] = await database.db
+      .insert(accounts)
+      .values({
+        googleSub: 'google-c04-client-' + randomUUID(),
+        email: 'not-read-here',
+        emailHash: hashEmail(email),
+        name: 'Restore Drill',
+        status: 'active',
+      })
+      .returning({ id: accounts.id });
+    expect(account?.id).toBeTruthy();
+
+    const deviceId = randomUUID();
+    const clientId = 'c04-client-' + randomUUID();
+    await database.db.insert(authOauthClient).values({
+      id: randomUUID(),
+      clientId,
+      name: 'Regency CLI',
+      redirectUris: ['http://localhost:9999/callback'],
+      grantTypes: ['authorization_code'],
+      authMethod: 'none',
+    });
+    // The consent the connections page reads, restored exactly as the snapshot had it.
+    await database.db.insert(authOauthConsent).values({
+      id: randomUUID(),
+      clientId,
+      referenceId: deviceId,
+      scopes: ['read', 'write'],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    // The revocation the dump cannot carry, in the shape the ledger and restore.sh use.
+    await database.db.insert(revocations).values({
+      accountId: account!.id,
+      subjectType: 'client',
+      subjectId: clientId + ':' + deviceId,
+      reason: 'client.revoked',
+    });
+
+    const { reconcileAfterRestore } = await import('../scripts/reconcile-restore.mjs');
+    const outcome = await reconcileAfterRestore(config.DATABASE_URL);
+    expect(outcome.clients).toBeGreaterThanOrEqual(1);
+
+    const left = await database.db
+      .select({ id: authOauthConsent.id })
+      .from(authOauthConsent)
+      .where(and(eq(authOauthConsent.clientId, clientId), eq(authOauthConsent.referenceId, deviceId)));
+    expect(left).toHaveLength(0);
   });
 });

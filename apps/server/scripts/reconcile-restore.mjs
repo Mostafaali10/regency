@@ -9,7 +9,10 @@ import pg from 'pg';
  * `pg_restore` and before the server is allowed to serve again:
  *
  *   1. every live session and OAuth token goes, because none of them were issued by this database;
- *   2. every passkey, device and device grant named in the ledger is removed again.
+ *   2. every passkey, device, device grant and client consent named in the ledger is removed
+ *      again. A client revocation is stored as `clientId:deviceId`, which is the shape the ledger
+ *      CSV and restore.sh can carry; without this step the consent rows come back with the dump and
+ *      the connections page lists a revoked client as connected.
  *
  * The ledger table is excluded from the dump, so it is the one record a restore cannot roll back.
  */
@@ -59,6 +62,15 @@ export async function reconcileAfterRestore(connectionString = process.env.DATAB
             "(SELECT subject_id::uuid FROM revocations WHERE subject_type IN ('device', 'device_grant'))",
         )
       : none;
+    // The consent row is what the connections page reads, so a revoked client that comes back with
+    // the dump shows as connected again and keeps the scopes it was granted. The ledger names the
+    // pair as `clientId:deviceId`, which is exactly how the row is keyed here.
+    const clients = ledger && (await has('auth_oauth_consent'))
+      ? await client.query(
+          "DELETE FROM auth_oauth_consent WHERE client_id || ':' || reference_id IN " +
+            "(SELECT subject_id FROM revocations WHERE subject_type = 'client')",
+        )
+      : none;
 
     await client.query('COMMIT');
     return {
@@ -69,6 +81,7 @@ export async function reconcileAfterRestore(connectionString = process.env.DATAB
       passkeys: passkeys.rowCount ?? 0,
       devices: devices.rowCount ?? 0,
       grants: grants.rowCount ?? 0,
+      clients: clients.rowCount ?? 0,
     };
   } catch (error) {
     await client.query('ROLLBACK');
