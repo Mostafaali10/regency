@@ -332,10 +332,12 @@ public sealed class ProcessSessions : IDisposable
         private long _droppedOut;
         private long _droppedErr;
         private bool _stdinClosed;
+        private IntPtr _job;
 
         public Session(Process process)
         {
             _process = process;
+            _job = JobObject.Attach(process);
             Id = Guid.NewGuid().ToString("n")[..12];
             StartedUtc = DateTime.UtcNow;
             LastAccessUtc = StartedUtc;
@@ -559,6 +561,9 @@ public sealed class ProcessSessions : IDisposable
 
         public void Dispose()
         {
+            // Closing the job handle is what takes the children with it, so it comes first.
+            JobObject.Release(_job);
+            _job = IntPtr.Zero;
             try
             {
                 _process.Dispose();
