@@ -473,16 +473,29 @@ public sealed class ProcessSessions : IDisposable
                 return false;
             }
 
-            try
+            // A child that stops reading would otherwise park this thread for as long as it lives.
+            // The write gets a deadline, and one that misses it closes stdin for good so the same
+            // session cannot be driven into the block twice.
+            var write = Task.Run(() =>
             {
-                _process.StandardInput.Write(input);
-                _process.StandardInput.Flush();
-                return true;
-            }
-            catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException)
+                try
+                {
+                    _process.StandardInput.Write(input);
+                    _process.StandardInput.Flush();
+                    return true;
+                }
+                catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException)
+                {
+                    return false;
+                }
+            });
+            if (write.Wait(TimeSpan.FromSeconds(10)))
             {
-                return false;
+                return write.Result;
             }
+
+            _stdinClosed = true;
+            return false;
         }
 
         public void CloseStdin()

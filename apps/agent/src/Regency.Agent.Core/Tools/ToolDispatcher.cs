@@ -170,8 +170,9 @@ public sealed partial class ToolDispatcher : IDisposable
 
             var outcome = await handler(args, actionId, started, cancellationToken).ConfigureAwait(false);
             if (reserved && outcome.Ok) _journal!.Commit(actionId, "completed");
-            else if (reserved && (tool == "windows_admin" && outcome.ErrorCode is "E_TIMEOUT" or "E_INTERNAL" or "E_AUTH_FAILED"
-                || tool.StartsWith("computer", StringComparison.Ordinal) || tool.StartsWith("browser_", StringComparison.Ordinal)))
+            // Only an outcome nobody can know is Unknown. A clean refusal changed nothing, and
+            // marking it Unknown spends the action id on a call that never ran.
+            else if (reserved && outcome.ErrorCode is "E_TIMEOUT" or "E_INTERNAL" or "E_AUTH_FAILED")
                 _journal!.MarkUnknown(actionId);
             return outcome;
         }
