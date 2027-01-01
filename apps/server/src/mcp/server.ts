@@ -431,6 +431,22 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           return json(rpcError(id, -32602, `Arguments for ${name} are not valid: ${detail}`));
         }
         const parsed = { data: validation.value };
+        const fields = parsed.data as Record<string, unknown>;
+        if (Buffer.byteLength(JSON.stringify(fields)) > tool.maxPayloadBytes) {
+          return json(rpcError(id, -32602, 'Arguments exceed the tool limit.'));
+        }
+        const targetDevice = name === 'checkpoint_save' ? fields.device_id : fields.device;
+        if (typeof targetDevice === 'string' && targetDevice.toLowerCase() !== caller.deviceId.toLowerCase()) {
+          const [bound] = await options.database.select({ name: devices.name }).from(devices)
+            .where(eq(devices.id, caller.deviceId));
+          if (name === 'checkpoint_save' || bound?.name.toLowerCase() !== targetDevice.toLowerCase()) {
+            await auditToolRefused({ database: options.database, log: options.log, accountId: caller.accountId,
+              deviceId: caller.deviceId, clientId: caller.clientId, tool: name,
+              ip: sealIp(clientIp(request), options.config.keyRing), reason: 'device' });
+            return json(rpcError(id, -32602, 'Device unavailable.'));
+          }
+        }
+        if (name === 'checkpoint_save') fields.device_id = caller.deviceId;
         if (name === 'call_device_tool') {
           const outer = parsed.data as Record<string, unknown>;
           const target = getTool(String(outer.tool));
@@ -519,7 +535,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             clientId: caller.clientId,
           });
 
-          const answer = accountTool && ack.ok
+          let answer = accountTool && ack.ok
             ? await taskState(options.database, caller.accountId, caller.deviceId, name, args, id => channel.isConnected(id))
             : ack;
           if (answer.ok && (name === 'ping_device' || name === 'computer_doctor')) {
@@ -527,6 +543,12 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             const [hello] = await options.database.select({ last_seen: devices.lastSeen, agent_version: devices.agentVersion })
               .from(devices).where(eq(devices.id, caller.deviceId));
             answer.result = { ...Object(answer.result), ...hello, online: channel.isConnected(caller.deviceId), rpc_latency_ms: latency };
+          }
+          const image = answer.ok && answer.result && typeof answer.result === 'object' && 'image_base64' in answer.result
+            ? answer.result as Record<string, unknown> : undefined;
+          const data = image?.image_base64;
+          if (typeof data === 'string' && data.length > 2 * 1024 * 1024) {
+            answer = { ok: false, elapsed_ms: ack.elapsed_ms, error: errorBody('E_RANGE_TOO_LARGE') };
           }
           const errorCode = answer.ok ? null : (answer.error?.code ?? 'E_INTERNAL');
           const saved = await finishToolCall({
@@ -548,8 +570,11 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
               content: [
                 {
                   type: 'text',
-                  text: JSON.stringify(answer.ok ? answer.result : { error: errorBody(errorCode ?? 'E_INTERNAL') }),
+                  text: JSON.stringify(answer.ok ? (image ? { ...image, image_base64: undefined } : answer.result)
+                    : { error: errorBody(errorCode ?? 'E_INTERNAL') }),
                 },
+                ...(answer.ok && typeof data === 'string'
+                  ? [{ type: 'image', data, mimeType: image?.mimeType === 'image/png' ? 'image/png' : 'image/jpeg' }] : []),
               ],
               isError: !answer.ok,
             }),

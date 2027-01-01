@@ -8,8 +8,8 @@
 | `Regency.Agent` | Host, tray, config, WebSocket client | The signed-in user |
 | `Regency.Agent.Core` | Tools: files, exec, processes, system info | The signed-in user |
 | `Regency.Agent.Journal` | Guarded-action journal: hash, fsync, fail-closed | The signed-in user |
-| `Regency.Agent.Native` | UI automation and CDP | The signed-in user |
-| `Regency.PrivilegedService` | Privileged broker over a named pipe | LocalSystem, opt-in |
+| `Regency.Agent.Native` | Windows desktop tools. CDP is planned for Phase 3. | The signed-in user |
+| `Regency.PrivilegedService` | Named pipe placeholder. No privileged operations are implemented. | Planned opt-in LocalSystem service |
 
 ## No prompt, and the journal that replaces it
 Nothing on this machine asks a person before a tool runs (D29). The token's scope, the client's

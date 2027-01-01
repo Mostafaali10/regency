@@ -128,8 +128,9 @@ it('uses only schema keywords the validator understands', () => {
   }
 });
 
-it('implements exactly the catalogue through Phase 2c', () => {
+it('implements exactly the catalogue through Phase 2d', () => {
   expect(ALL_TOOLS.filter(t => t.implemented).map(t => t.name).sort()).toEqual([
+    'observe_desktop', 'semantic_snapshot', 'screenshot', 'list_windows', 'foreground_window', 'ui_tree', 'ui_find', 'clipboard_get', 'wait_window',
     'exec_command', 'fs_copy', 'fs_delete', 'fs_list', 'fs_mkdir', 'fs_move', 'fs_read', 'fs_read_binary',
     'fs_read_text', 'fs_remove', 'fs_search', 'fs_stat', 'fs_write', 'fs_write_binary', 'fs_write_text',
     'get_system_info', 'process_close_stdin', 'process_forget', 'process_kill', 'process_read',

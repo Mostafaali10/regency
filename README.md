@@ -11,7 +11,7 @@ Decisions already made: `docs/decisions.md`. What actually runs today: `docs/sta
 - No model, no prompt logic, no chat UI of our own.
 - No public signup. The beta is invite-only, 5-10 known people.
 - No Mac or Linux agent.
-- No content stored on the server: not screenshots, not file contents, not command output. Metadata only.
+- The server stores metadata and account task state (D31). It never persists screenshots, file results or command output.
 
 ## Stack (decided)
 | Layer | Choice |
@@ -35,5 +35,5 @@ Decisions already made: `docs/decisions.md`. What actually runs today: `docs/sta
 
 ## The three guarantees that define the product
 1. Every call is checked before it is dispatched - the token's scopes, the client's consent for that device and the device grant - and the device enforces its own roots. Every mutation is journaled there, a repeated action id is refused, and the dashboard can stop a device or the whole account.
-2. Nothing is stored on the server beyond metadata.
+2. Only account checkpoints and advisory locks may persist task content (D31).
 3. Path roots, scopes and the private key are enforced **on the device**, not only on the server.

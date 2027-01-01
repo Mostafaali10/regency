@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>Regency.Agent.Core</RootNamespace>
+    <TargetFramework>net10.0-windows</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
     <!-- Ed25519 for the device key. Pure managed: the agent ships to Windows machines with no
@@ -12,6 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Regency.Agent.Journal\Regency.Agent.Journal.csproj" />
+    <ProjectReference Include="..\Regency.Agent.Native\Regency.Agent.Native.csproj" />
     <Compile Include="../../../../packages/protocol/StopMessages.cs" Link="Channel/StopMessages.cs" />
   </ItemGroup>
   <ItemGroup>

@@ -69,7 +69,7 @@ public sealed partial class ToolDispatcher
             {
                 var text = chunk.Text[..(int)Math.Min(length, chunk.Text.Length)];
                 return await Done(new { pid, text, next_offset = chunk.NextOffset - chunk.Text.Length + text.Length,
-                    running = chunk.Running, truncated = chunk.Truncated, duration_ms = timer.ElapsedMilliseconds }, timer);
+                    stderr = chunk.Stderr, running = chunk.Running, truncated = chunk.Truncated, duration_ms = timer.ElapsedMilliseconds }, timer);
             }
             await Task.Delay(20, ct);
         }

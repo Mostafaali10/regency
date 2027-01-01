@@ -26,10 +26,20 @@ public sealed class ProcessToolsTests : IDisposable
 
     public void Dispose()
     {
+        _dispatcher.Dispose();
         TryDelete(_root);
     }
 
     private static JsonElement Args(object value) => JsonSerializer.SerializeToElement(value);
+
+    [Fact]
+    public async Task DispatcherEnforcesCatalogueSizeAndReportsHostResources()
+    {
+        var info = Result(await Call("get_system_info", new { }));
+        Assert.True(info.GetProperty("memory_bytes").GetInt64() > 0);
+        Assert.False(string.IsNullOrEmpty(info.GetProperty("cpu").GetString()));
+        Assert.Equal("E_RANGE_TOO_LARGE", (await Call("ping_device", new { device = new string('x', 1048577) })).ErrorCode);
+    }
 
     [Fact]
     public async Task BridgeUsesManagedSessionsOnly()

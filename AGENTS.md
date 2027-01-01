@@ -6,7 +6,7 @@ This repository is the hosted product only (D0c). The personal build is a separa
 
 ## Non-negotiable invariants
 1. D29 supersedes the original plan, D5, D8, D19, the local approval part of D24 and D25's delete rule. There is no approval on the device: no tool prompts, and `requiresApproval` is gone from the catalogue. Enforce the token's scope, the client's consent and the device grant before dispatch. Record every mutation in tool_calls with client, device and time.
-2. Nothing is written to server storage except metadata. No screenshots, no file contents, no command output, no temporary objects.
+2. Only metadata and D31 account task state in task_checkpoints and device_locks may be stored. No screenshots, file results, command output or temporary objects.
 3. Path roots are enforced in the agent. The server may narrow them, never widen them.
 4. The device private key lives in DPAPI. It never touches a file, a log, or a request.
 5. No stack traces or internal paths are returned to the server. Error code and a short message only.

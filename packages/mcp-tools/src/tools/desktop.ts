@@ -155,9 +155,9 @@ export const OBSERVE_DESKTOP = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 2097152,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_WINDOW_NOT_FOUND', 'E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const CLICK_PREVIEW = {
@@ -214,9 +214,9 @@ export const SEMANTIC_SNAPSHOT = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 2097152,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_WINDOW_NOT_FOUND', 'E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const SEMANTIC_BATCH = {
@@ -282,7 +282,7 @@ export const SCREENSHOT = {
   maxPayloadBytes: 2097152,
   failureModes: ['E_CAPTURE_FAILED', 'E_NO_SESSION', 'E_RANGE_TOO_LARGE', 'E_TOO_LARGE'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const LIST_WINDOWS = {
@@ -305,9 +305,9 @@ export const LIST_WINDOWS = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_WINDOW_NOT_FOUND', 'E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const FOREGROUND_WINDOW = {
@@ -326,9 +326,9 @@ export const FOREGROUND_WINDOW = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_WINDOW_NOT_FOUND', 'E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const FOCUS_WINDOW = {
@@ -391,9 +391,9 @@ export const UI_TREE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_WINDOW_NOT_FOUND', 'E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const UI_FIND = {
@@ -423,9 +423,9 @@ export const UI_FIND = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_WINDOW_NOT_FOUND', 'E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const UI_INVOKE = {
@@ -697,9 +697,9 @@ export const CLIPBOARD_GET = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_WINDOW_NOT_FOUND', 'E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const CLIPBOARD_SET = {
@@ -774,9 +774,9 @@ export const WAIT_WINDOW = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_WINDOW_NOT_FOUND', 'E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const UI_CLICK = {

@@ -194,6 +194,17 @@ afterAll(async () => {
 });
 
 describe('P3 MCP endpoint', () => {
+  it('refuses mismatched names and ids before dispatch', async () => {
+    const dispatch = vi.spyOn(channel!, 'request');
+    try {
+      for (const device of ['another', randomUUID()]) {
+        const response = await call({ jsonrpc: '2.0', id: 4, method: 'tools/call',
+          params: { name: 'ping_device', arguments: { device } } });
+        expect(response.json()).toMatchObject({ error: { code: -32602, message: 'Device unavailable.' } });
+      }
+      expect(dispatch).not.toHaveBeenCalled();
+    } finally { dispatch.mockRestore(); }
+  });
   it('journals a checkpoint action without sending its content to the device', async ({ onTestFinished }) => {
     const grant = (scope: string[]) => database.db.update(deviceAccounts).set({ scope })
       .where(eq(deviceAccounts.deviceId, DEVICE_ID));
@@ -322,9 +333,22 @@ describe('P3 MCP endpoint', () => {
     // server rather than a refusal.
     expect(names).not.toContain('run_command');
     expect(names).not.toContain('fs_write');
-    // Post-beta tools are not in the beta catalogue at all.
-    expect(names).not.toContain('screenshot');
+    expect(names).toContain('screenshot');
     expect(body.result.tools.find((tool) => tool.name === 'fs_read')?.inputSchema).toBeDefined();
+  });
+
+  it('returns a separate image block and never repeats the image in text', async () => {
+    const request = vi.spyOn(channel!, 'request').mockResolvedValueOnce({
+      ok: true, result: { image_base64: 'YWJj', mimeType: 'image/png', width: 1 }, elapsed_ms: 2,
+    });
+    try {
+      const response = await call({ jsonrpc: '2.0', id: 5, method: 'tools/call',
+        params: { name: 'screenshot', arguments: { device: DEVICE_ID } } });
+      const content = response.json().result.content;
+      expect(content[1]).toEqual({ type: 'image', data: 'YWJj', mimeType: 'image/png' });
+      expect(JSON.parse(content[0].text)).toMatchObject({ width: 1 });
+      expect(content[0].text).not.toContain('YWJj');
+    } finally { request.mockRestore(); }
   });
 
   it('refuses a write tool that this token has no scope for', async () => {

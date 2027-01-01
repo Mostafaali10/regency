@@ -51,7 +51,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
     /// The largest message this agent will assemble. The server sends a bounded frame, so a message
     /// that passes this is not a result: it is a peer that will not stop, and the socket goes.
     /// </summary>
-    private const int MaxMessageBytes = 8 * 1024 * 1024;
+    private const int MaxMessageBytes = 4 * 1024 * 1024;
 
     private static readonly TimeSpan[] Backoff =
     [

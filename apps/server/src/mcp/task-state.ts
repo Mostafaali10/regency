@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, arrayOverlaps, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { deviceAccounts, devices, deviceLocks as locks, taskCheckpoints as tasks } from '../db/schema.js';
 
@@ -14,7 +14,8 @@ export async function taskState(db: Database, accountId: string, deviceId: strin
     const rows = await db.select({ device_id: devices.id, name: devices.name, last_seen: devices.lastSeen })
       .from(devices).innerJoin(deviceAccounts, and(eq(deviceAccounts.deviceId, devices.id),
         eq(deviceAccounts.accountId, accountId)))
-      .where(and(eq(devices.accountId, accountId), eq(devices.status, 'active'), isNull(devices.revokedAt)));
+      .where(and(eq(devices.accountId, accountId), eq(devices.status, 'active'), isNull(devices.revokedAt),
+        arrayOverlaps(deviceAccounts.scope, ['devices.read', 'devices.control'])));
     return success({ devices: rows.map(row => ({ ...row, online: connected(row.device_id) })) });
   }
   const taskId = args.task_id as string;
@@ -39,7 +40,11 @@ export async function taskState(db: Database, accountId: string, deviceId: strin
       const list = name === 'checkpoint_list';
       const rows = await db.select().from(tasks).where(list ? owner : task);
       const checkpoints = rows.map(row => ({ ...row.content, task_id: row.taskId, revision: row.revision }));
-      if (list) return success({ checkpoints });
+      if (list) {
+        if (Buffer.byteLength(JSON.stringify({ checkpoints })) > 1048576)
+          return { ok: false as const, error: { code: 'E_RANGE_TOO_LARGE' as const } };
+        return success({ checkpoints });
+      }
       return checkpoints.length ? success(checkpoints[0]) : failure('E_NOT_FOUND');
     }
     case 'device_lock_status': {

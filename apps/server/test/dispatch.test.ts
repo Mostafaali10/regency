@@ -200,7 +200,7 @@ describe('P3 dispatch: server to device and back', () => {
     const endpoint = createJsonRpcHandler({ config, database: database.db, getChannel: () => channel });
     const action = randomUUID();
     // fs_move's restored schema requires the device; the server forwards what it validated.
-    const args = { device: 'test-device', path: 'a.txt', destination: 'b.txt' };
+    const args = { device: 'dispatch pc', path: 'a.txt', destination: 'b.txt' };
     const call = () => endpoint(new Request('http://localhost/mcp', {
       method: 'POST',
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',

@@ -21,8 +21,9 @@ public sealed record ToolOutcome(bool Ok, object? Result, string? ErrorCode, str
 /// credential and the device grant decided the call before it arrived, and the journal is what
 /// stops the same action id running twice.
 /// </summary>
-public sealed partial class ToolDispatcher
+public sealed partial class ToolDispatcher : IDisposable
 {
+    public void Dispose() => Sessions.Dispose();
     private delegate Task<ToolOutcome> ToolHandler(JsonElement args, string actionId,
         System.Diagnostics.Stopwatch started, CancellationToken token);
     private readonly Dictionary<string, ToolHandler> _handlers;
@@ -44,6 +45,7 @@ public sealed partial class ToolDispatcher
         _fs = fs ?? throw new ArgumentNullException(nameof(fs));
         _journal = journal;
         _exec = new ExecTools(_fs);
+        Sessions = new ProcessSessions(directory => _fs.IsAllowed(directory, out _));
         _search = new SearchTools(_fs);
         _agentVersion = agentVersion;
         _quarantineDirectory = quarantineDirectory
@@ -78,7 +80,7 @@ public sealed partial class ToolDispatcher
             ["ping_device"] = (_, _, t, _) => Done(new { pong = true }, t),
             ["session_state"] = (_, _, t, _) => Done(SessionState(), t),
             ["computer_doctor"] = (_, _, t, _) => Done(new { session = SessionState(), os = Environment.OSVersion.VersionString,
-                background = true, native_helper = false, cdp = false }, t),
+                background = true, native_helper = true, cdp = false }, t),
             ["office_probe"] = (a, _, t, _) => Task.FromResult(Office.OfficeProbe.Run(OptionalString(a, "application") ?? "all", t)),
             ["list_device_tools"] = (_, _, t, _) => Done(new { tools = HandledTools.Where(BridgeTarget).Order().ToArray() }, t),
             ["call_device_tool"] = CallDeviceTool,
@@ -93,6 +95,8 @@ public sealed partial class ToolDispatcher
         };
         foreach (var name in AccountTools)
             _handlers[name] = (_, _, t, _) => Done(new { acknowledged = true }, t);
+        foreach (var name in new[] { "observe_desktop", "semantic_snapshot", "screenshot", "list_windows", "foreground_window", "ui_tree", "ui_find", "clipboard_get", "wait_window" })
+            _handlers[name] = (a, _, t, ct) => DesktopCall(name, a, t, ct);
     }
 
     /// <summary>Tools that change the machine, and therefore have to be journaled before they run.</summary>
@@ -108,6 +112,11 @@ public sealed partial class ToolDispatcher
 
         if (!_handlers.TryGetValue(tool, out var handler) || !ToolCatalogue.All[tool].Implemented)
             return ToolOutcome.Failed("E_UNKNOWN_TOOL", $"There is no tool named '{tool}'.", started.ElapsedMilliseconds);
+
+        if (args.ValueKind != JsonValueKind.Object)
+            return ToolOutcome.Failed("E_BAD_ARGS", "Expected an object.", started.ElapsedMilliseconds);
+        if (System.Text.Encoding.UTF8.GetByteCount(args.GetRawText()) > ToolCatalogue.All[tool].MaxPayloadBytes)
+            return ToolOutcome.Failed("E_RANGE_TOO_LARGE", Describe("E_RANGE_TOO_LARGE"), started.ElapsedMilliseconds);
 
         // Reserve first, and let a refusal stop the call. The reservation is the proof that this
         // action id had not already run, and it reaches the disk before anything is touched: a
@@ -505,6 +514,8 @@ public sealed partial class ToolDispatcher
             runtime = Environment.Version.ToString(),
             agent_version = _agentVersion,
             processors = Environment.ProcessorCount,
+            cpu = Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(),
+            memory_bytes = new Microsoft.VisualBasic.Devices.ComputerInfo().TotalPhysicalMemory,
             uptime_seconds = Environment.TickCount64 / 1000,
             free_disk_bytes = freeDisk,
             total_disk_bytes = totalDisk,

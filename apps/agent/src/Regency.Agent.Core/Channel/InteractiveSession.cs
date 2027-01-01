@@ -3,17 +3,7 @@ using System.Text;
 
 namespace Regency.Agent.Core.Channel;
 
-/// <summary>
-/// Whether a person could answer a window on this machine right now.
-///
-/// The approval window is the product's whole safety story, and it only means something if somebody
-/// is looking at the screen it opens on. A locked session still has a desktop, but it is Winlogon's,
-/// so a prompt drawn there is invisible: it would sit for its twenty-five seconds, expire, and tell
-/// the caller nothing. A session with no desktop at all is the same problem with a different cause.
-///
-/// The probe is the input desktop itself: if it belongs to Winlogon the machine is locked, and if it
-/// cannot be opened at all there is nothing to draw on.
-/// </summary>
+/// <summary>Whether the current Windows session has an accessible input desktop.</summary>
 public static class InteractiveSession
 {
     private const uint DesktopReadObjects = 0x0001;
@@ -34,10 +24,6 @@ public static class InteractiveSession
         int length,
         out int needed);
 
-    /// <summary>
-    /// True while the lock screen owns this session. LogonUI runs in the user's own session for as
-    /// long as the machine is locked, and the approval window would be drawn behind it.
-    /// </summary>
     private static bool LockScreenIsUp(int sessionId)
     {
         try
@@ -55,7 +41,7 @@ public static class InteractiveSession
         }
         catch (Exception)
         {
-            // A process list that cannot be read must not stop a prompt that might be visible.
+            // Fall back to probing the input desktop.
         }
 
         return false;
@@ -79,7 +65,7 @@ public static class InteractiveSession
         }
         catch (Exception)
         {
-            // An unreadable session id is not a reason to refuse a prompt that might be visible.
+            return false;
         }
 
         // Session 0 is where a service runs: no person, no desktop to ask on.
@@ -88,9 +74,8 @@ public static class InteractiveSession
             return false;
         }
 
-        // Measured on Windows 11: OpenInputDesktop keeps returning the session's "Default" desktop
-        // while the machine is locked, so the desktop name alone says a prompt would be visible when
-        // it would not. What does change is LogonUI, which owns the lock screen inside the session.
+        // Measured on Windows 11: OpenInputDesktop keeps returning the default desktop
+        // while Windows is locked. Check LogonUI in this session first.
         if (sessionId > 0 && LockScreenIsUp(sessionId))
         {
             desktopName = LockedDesktop;
