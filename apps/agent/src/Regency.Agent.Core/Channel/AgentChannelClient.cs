@@ -68,6 +68,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
     private readonly string _agentVersion;
     private readonly TimeSpan _heartbeatInterval;
     private readonly Action<ChannelState, string> _onState;
+    private bool _authenticated;
     private readonly Tools.ToolDispatcher? _dispatcher;
     private ClientWebSocket? _socket;
 
@@ -272,6 +273,7 @@ public sealed class AgentChannelClient : IAsyncDisposable
             heartbeatTimer.Dispose();
             await Task.WhenAny(heartbeatTask, Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None)).ConfigureAwait(false);
             _socket = null;
+            _authenticated = false;
         }
 
         return ConnectionOutcome.Closed;
@@ -317,6 +319,8 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
             case "auth_ok":
             {
+                // Nothing executes on this connection until the handshake reached this point.
+                _authenticated = true;
                 await SendAsync(
                     socket,
                     "hello",
@@ -341,6 +345,9 @@ public sealed class AgentChannelClient : IAsyncDisposable
 
             case "request":
             {
+                // A server that never authenticated does not get to run anything on the device,
+                // however correct its frame looks. This makes the handshake a precondition.
+                if (!_authenticated) return;
                 // Off the receive loop on purpose. A long program keeps this method busy, and a
                 // loop parked there cannot read the cancel that arrives when the caller gives up.
                 // The element is cloned because the document it came from is disposed at the end

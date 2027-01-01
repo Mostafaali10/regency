@@ -458,17 +458,20 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
         if (name === 'call_device_tool') {
           const outer = parsed.data as Record<string, unknown>;
           const target = getTool(String(outer.tool));
-          if (target?.implemented && !target.broker && target.name !== name && !accountTools.has(target.name)) {
-            if (!capabilities.includes(target.name) || !can(caller.scopes, target.name)) {
-              return json(rpcError(id, -32602, 'Unavailable device tool.'));
-            }
-            const args = outer.arguments ?? {};
-            const nested = validateArguments(target.inputSchema, {
-              ...args, ...(Object.hasOwn(target.inputSchema.properties ?? {}, 'device') ? { device: outer.device } : {}),
-            });
-            if (!nested.ok) return json(rpcError(id, -32602, 'Invalid device tool arguments.'));
-            outer.arguments = nested.value;
+          // A nested target the server cannot vouch for is refused here. It must never fall through
+          // to the device, where it would run on the outer call's authority.
+          if (!target?.implemented || target.broker || target.name === name || accountTools.has(target.name)) {
+            return json(rpcError(id, -32602, 'Unavailable device tool.'));
           }
+          if (!capabilities.includes(target.name) || !can(caller.scopes, target.name)) {
+            return json(rpcError(id, -32602, 'Unavailable device tool.'));
+          }
+          const args = outer.arguments ?? {};
+          const nested = validateArguments(target.inputSchema, {
+            ...args, ...(Object.hasOwn(target.inputSchema.properties ?? {}, 'device') ? { device: outer.device } : {}),
+          });
+          if (!nested.ok) return json(rpcError(id, -32602, 'Invalid device tool arguments.'));
+          outer.arguments = nested.value;
         }
 
         if (!channel) {

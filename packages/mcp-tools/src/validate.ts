@@ -42,7 +42,8 @@ function matchesType(value: unknown, type: string): boolean {
     case 'string': return typeof value === 'string';
     case 'boolean': return typeof value === 'boolean';
     case 'null': return value === null;
-    default: return true;
+    // A type this build does not understand is a schema defect, not a value to wave through.
+    default: return false;
   }
 }
 
@@ -103,9 +104,10 @@ function check(schema: JsonSchema, value: unknown, path: string, errors: Argumen
       try {
         matches = new RegExp(pattern, 'u').test(value);
       } catch {
-        // A pattern the engine cannot compile is a catalogue defect, and the package test
-        // refuses one, so it constrains nothing here rather than refusing every call.
-        matches = true;
+        // A pattern the engine cannot compile is a catalogue defect. A catalogue test refuses one,
+        // and until it is fixed this call is refused too: failing open here would silently accept
+        // any value for a field the catalogue meant to constrain.
+        matches = false;
       }
       if (!matches) errors.push({ path, message: `${at} must match ${pattern}` });
     }
