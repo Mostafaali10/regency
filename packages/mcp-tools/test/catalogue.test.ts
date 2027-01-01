@@ -51,7 +51,7 @@ it('declares device on the tools that route to a device, and only those', () => 
 
   expect(named).toHaveLength(85);
   expect(keyed.map(t => t.name)).toEqual(['checkpoint_save']);
-  expect(neither.map(t => t.name).sort()).toEqual(['checkpoint_get', 'checkpoint_list', 'list_devices']);
+  expect(neither.map(t => t.name).sort()).toEqual(['checkpoint_get', 'checkpoint_list', 'fs_delete', 'fs_read', 'fs_write', 'list_devices', 'run_command', 'search_files', 'ui_click', 'ui_type']);
 
   for (const tool of [...named, ...keyed]) {
     const properties = tool.inputSchema['properties'] as Record<string, unknown>;

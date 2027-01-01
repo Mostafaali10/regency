@@ -164,14 +164,24 @@ function check(schema: JsonSchema, value: unknown, path: string, errors: Argumen
 }
 
 /** Check arguments against the schema a client was shown. Extra keys are allowed, as the schemas allow them. */
+function withDefaults(schema: JsonSchema, value: Record<string, unknown>): Record<string, unknown> {
+  const properties = (schema['properties'] ?? {}) as Record<string, JsonSchema>;
+  const out: Record<string, unknown> = { ...value };
+  for (const [key, child] of Object.entries(properties)) {
+    if (out[key] === undefined && child && Object.hasOwn(child, 'default')) out[key] = child['default'];
+  }
+  return out;
+}
+
 export function validateArguments(schema: JsonSchema, value: unknown): ArgumentValidation {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return { ok: false, errors: [{ path: '', message: 'arguments must be an object' }] };
   }
   const errors: ArgumentError[] = [];
-  check(schema, value, '', errors);
+  const filled = withDefaults(schema, value as Record<string, unknown>);
+  check(schema, filled, '', errors);
   return errors.length === 0
-    ? { ok: true, value: value as Record<string, unknown> }
+    ? { ok: true, value: filled }
     : { ok: false, errors };
 }
 
