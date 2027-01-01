@@ -154,7 +154,10 @@ describe('E06: a connection can be revoked per client, which is what the consent
     });
     expect(revoked.statusCode, revoked.body).toBe(200);
     const outcome = revoked.json();
-    const subject = JSON.stringify({ clientId, deviceId: target });
+    // The ledger stores the pair as one plain token, so the exported CSV row and the shape check
+    // in restore.sh both accept it.
+    const subject = clientId + ':' + target;
+    expect(subject).toMatch(/^[A-Za-z0-9_:-]+$/);
     const rows = await database.db.select().from(revocations).where(eq(revocations.subjectId, subject));
     expect(rows).toHaveLength(1);
     expect(outcome.tokens).toBe(1);
