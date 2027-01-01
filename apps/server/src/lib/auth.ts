@@ -94,13 +94,15 @@ export function authOptions(config: Config, database?: Database) {
     plugins: [
       jwt({ disableSettingJwtHeader: true }),
       mcp({
-        scopes: ['openid', 'profile', 'email', 'offline_access', 'read', 'write', 'execute'],
+        // D30: the two tool scopes are YourHand's. `fs.admin` is not here on purpose: it is a
+        // device grant the privileged broker requires and never a token scope.
+        scopes: ['openid', 'profile', 'email', 'offline_access', 'devices.read', 'devices.control'],
         // A connector that registers without naming scopes still has to work: the default
         // registration is what a client gets when it asks for nothing, and a client that gets no
-        // tool scope is refused at every call. Consent, the device grant and the local approval
-        // still decide what any of them may actually do.
-        clientRegistrationDefaultScopes: ['openid', 'profile', 'email', 'offline_access', 'read', 'write', 'execute'],
-        clientRegistrationAllowedScopes: ['read', 'write', 'execute'],
+        // tool scope is refused at every call. Consent and the device grant still decide what any
+        // of them may actually do.
+        clientRegistrationDefaultScopes: ['openid', 'profile', 'email', 'offline_access', 'devices.read', 'devices.control'],
+        clientRegistrationAllowedScopes: ['devices.read', 'devices.control'],
         postLogin: {
           page: '/consent',
           shouldRedirect: () => false,
@@ -111,7 +113,7 @@ export function authOptions(config: Config, database?: Database) {
             const device = database && await activeGrant(database, selected);
             const permitted: readonly string[] = device ? scopesFromGrant(device.grant) : [];
             if (!device || device.authUserId !== user.id || scopes.some(scope =>
-              (scope === 'read' || scope === 'write' || scope === 'execute') && !permitted.includes(scope)
+              (scope === 'devices.read' || scope === 'devices.control') && !permitted.includes(scope)
             )) {
               throw new APIError('BAD_REQUEST', { message: 'Choose an active device and allowed scopes.' });
             }

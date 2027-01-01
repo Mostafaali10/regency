@@ -99,7 +99,7 @@ function ask(tool = 'fs_read') {
     tool,
     args: { path: 'C:\\notes.txt' },
     actionId: randomUUID(),
-    scopes: ['read'],
+    scopes: ['devices.read'],
   });
 }
 
@@ -144,7 +144,7 @@ beforeAll(async () => {
     .onConflictDoNothing();
 
   await authenticator().enrol(database.db, accountId);
-  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.read', 'fs.write'] });
+  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['devices.read', 'devices.control'] });
 
   server = createServer();
   channel = attachAgentChannel(server, { log, database: database.db });
@@ -184,7 +184,7 @@ describe('the channel refuses what it cannot honestly answer', () => {
       send('response', { ok: true, result: { moved: true }, elapsed_ms: 1 }, id);
     });
     await expect(channel.request(DEVICE_ID, {
-      accountId, actionId, tool: 'fs_move', args: { path: 'a', destination: 'b' }, scopes: ['write'],
+      accountId, actionId, tool: 'fs_move', args: { path: 'a', destination: 'b' }, scopes: ['devices.control'],
     })).resolves.toMatchObject({ ok: true });
     expect(seen).not.toContain('approval_pending');
     expect(seen).not.toContain('approval_result');
@@ -209,7 +209,7 @@ describe('the channel refuses what it cannot honestly answer', () => {
       send('response', { ok: true, result: { moved: true }, elapsed_ms: 1 }, id);
     });
     await expect(channel.request(DEVICE_ID, {
-      accountId, actionId, tool: 'fs_move', args: { path: 'a', destination: 'b' }, scopes: ['write'],
+      accountId, actionId, tool: 'fs_move', args: { path: 'a', destination: 'b' }, scopes: ['devices.control'],
     })).resolves.toMatchObject({ ok: true });
     expect(ws.readyState).toBe(WebSocket.OPEN);
     ws.close();

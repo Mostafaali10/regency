@@ -51,13 +51,17 @@ function ConsentRequest({ params }: { params: ReturnType<typeof useSearchParams>
     return () => controller.abort();
   }, [clientId]);
   const device = devices.find(row => row.id === selected);
+  // D30: two tool scopes. The machine's grant is the ceiling, so a scope the machine does not
+  // carry is not shown as something this client will get.
   const scopes = (params.get('scope') ?? '').split(' ').filter(scope => {
     if (!Object.hasOwn(permissions, scope)) return false;
-    if (scope === 'read') return device?.scopes.some(name => ['fs.read', 'fs.write', 'fs.execute'].includes(name));
-    if (scope === 'write' || scope === 'execute') return device?.scopes.includes('fs.' + scope);
+    if (scope === 'devices.read') {
+      return device?.scopes.some(name => ['devices.read', 'devices.control'].includes(name));
+    }
+    if (scope === 'devices.control') return device?.scopes.includes('devices.control');
     return true;
   });
-  const hasTools = scopes.some(scope => ['read', 'write', 'execute'].includes(scope));
+  const hasTools = scopes.some(scope => ['devices.read', 'devices.control'].includes(scope));
 
   async function answer(accept: boolean): Promise<void> {
     setBusy(true);

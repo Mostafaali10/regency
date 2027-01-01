@@ -96,7 +96,7 @@ describe("R10 device panel", () => {
   ] as const)("R20 shows real setup progress without a passkey for %s connected=%s",
     async (status, connected, progress, next) => {
       const rows = status === "new" ? [] : [{
-        id: "pc", name: "Study PC", status, connected, last_seen: null, agent_version: null, scopes: ["fs.read"],
+        id: "pc", name: "Study PC", status, connected, last_seen: null, agent_version: null, scopes: ["devices.read"],
       }];
       request.mockResolvedValueOnce(Response.json(rows));
       render();
@@ -111,7 +111,7 @@ describe("R10 device panel", () => {
   it("shows one pending row after Add a device without reload or automatic approval", async () => {
     await issueCode();
     request.mockResolvedValueOnce(Response.json([
-      { id: "pc", name: "Study PC", status: "pending", last_seen: null, agent_version: null, scopes: ["fs.read"] },
+      { id: "pc", name: "Study PC", status: "pending", last_seen: null, agent_version: null, scopes: ["devices.read"] },
     ]));
     await vi.advanceTimersByTimeAsync(3000);
     const html = render();
@@ -154,8 +154,8 @@ describe("R13 device rows", () => {
 
   it("links each row to its own device, so the list opens the right one", async () => {
     request.mockResolvedValueOnce(Response.json([
-      { id: "pc-a", name: "Study PC", status: "active", connected: true, last_seen: null, agent_version: null, scopes: ["fs.read"] },
-      { id: "lt b/1", name: "Work laptop", status: "pending", connected: false, last_seen: null, agent_version: null, scopes: ["fs.read"] },
+      { id: "pc-a", name: "Study PC", status: "active", connected: true, last_seen: null, agent_version: null, scopes: ["devices.read"] },
+      { id: "lt b/1", name: "Work laptop", status: "pending", connected: false, last_seen: null, agent_version: null, scopes: ["devices.read"] },
     ]));
     render();
     await vi.advanceTimersByTimeAsync(0);

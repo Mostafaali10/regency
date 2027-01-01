@@ -93,7 +93,9 @@ as values. On the machine the journal refuses a repeated action id, so a lost
 reply can be retried safely.
 
 ## Policy
-- Scopes: `read`, `write`, `execute`, `privileged`. Nothing executes without the scope that permits it.
+- Scopes: `devices.read` and `devices.control`, YourHand's two (D30). Nothing runs without the
+  scope that permits it. `fs.admin` is a device grant the privileged broker requires on top of
+  `devices.control`; it is never a token scope, so a stolen token cannot reach the broker.
 - Path roots are narrowed here and enforced in the agent. The server may narrow a root; it may never widen one.
 - Rate limits per account and per device; every call logged as metadata.
 

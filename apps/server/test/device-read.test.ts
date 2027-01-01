@@ -103,7 +103,7 @@ describe('reading a file from the dashboard', () => {
     const url = '/api/devices/' + device!.id;
     const headers = { cookie };
     const read = await app.inject({ method: 'POST', url: url + '/read', headers, payload: { path: 'notes.txt' } });
-    const update = await app.inject({ method: 'PUT', url: url + '/scopes', headers, payload: { scopes: ['fs.read'] } });
+    const update = await app.inject({ method: 'PUT', url: url + '/scopes', headers, payload: { scopes: ['devices.read'] } });
     expect([read.statusCode, update.statusCode]).toEqual([404, 404]);
     expect(asked.some(call => call.deviceId === device!.id)).toBe(false);
   });
@@ -112,7 +112,7 @@ describe('reading a file from the dashboard', () => {
     const { cookie, accountId } = await signedIn();
     const [device] = await database.db.insert(devices)
       .values({ accountId, name: 'Pending', publicKey: Buffer.alloc(32), status: 'pending' }).returning();
-    await database.db.insert(deviceAccounts).values({ accountId, deviceId: device!.id, scope: ['fs.read'] });
+    await database.db.insert(deviceAccounts).values({ accountId, deviceId: device!.id, scope: ['devices.read'] });
     const read = () => app.inject({ method: 'POST', url: '/api/devices/' + device!.id + '/read',
       headers: { cookie }, payload: { path: 'notes.txt' } });
     expect.soft((await read()).statusCode).toBe(404);
@@ -134,7 +134,7 @@ describe('reading a file from the dashboard', () => {
 
     await database.db
       .insert(deviceAccounts)
-      .values({ deviceId: device!.id, accountId, scope: ['fs.read'] });
+      .values({ deviceId: device!.id, accountId, scope: ['devices.read'] });
 
     const response = await app.inject({
       method: 'POST',
@@ -165,7 +165,7 @@ describe('reading a file from the dashboard', () => {
 
     await database.db
       .insert(deviceAccounts)
-      .values({ deviceId: device!.id, accountId, scope: ['fs.read'] });
+      .values({ deviceId: device!.id, accountId, scope: ['devices.read'] });
 
     failWith = 'E_DEVICE_OFFLINE';
     try {

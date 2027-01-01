@@ -4,7 +4,7 @@ import type { Database } from '../db/client.js';
 import { authOauthConsent } from '../db/auth-schema.js';
 import { accounts, deviceAccounts, devices } from '../db/schema.js';
 import { admittedAccount } from '../lib/accounts.js';
-import { Scope } from './scopes.js';
+import { BROKER_GRANT, Scope } from './scopes.js';
 
 export async function activeGrant(database: Database, deviceId: string, clientId?: string) {
   if (!z.uuid().safeParse(deviceId).success) return null;
@@ -35,12 +35,32 @@ export async function activeGrant(database: Database, deviceId: string, clientId
   return rows.length === 1 ? rows[0]! : null;
 }
 
+/**
+ * The tool scopes a machine's grant allows (D30).
+ *
+ * The grant carries the same two names a token does, plus `fs.admin`, which is not a tool scope
+ * and is deliberately ignored here: it authorises the privileged broker and nothing else, so it
+ * cannot widen what a token may call.
+ */
 export function scopesFromGrant(grant: readonly string[]): readonly Scope[] {
   const scopes = new Set<Scope>();
   for (const name of grant) {
-    if (name === 'fs.read' || name === 'fs.write' || name === 'fs.execute') scopes.add(Scope.Read);
-    if (name === 'fs.write') scopes.add(Scope.Write);
-    if (name === 'fs.execute') scopes.add(Scope.Execute);
+    if (name === Scope.Read) scopes.add(Scope.Read);
+    if (name === Scope.Control) {
+      scopes.add(Scope.Read);
+      scopes.add(Scope.Control);
+    }
   }
   return [...scopes];
+}
+
+/**
+ * True when this machine carries the broker grant.
+ *
+ * `windows_admin` needs `devices.control` from the token and this from the machine. Because
+ * `fs.admin` never appears in a token claim (`TOOL_SCOPES` in mcp/server.ts filters it out), a
+ * stolen token cannot reach the broker even when it carries control.
+ */
+export function brokerGranted(grant: readonly string[]): boolean {
+  return grant.includes(BROKER_GRANT);
 }

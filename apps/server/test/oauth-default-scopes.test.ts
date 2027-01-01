@@ -41,8 +41,9 @@ describe('A01: a client that registers without naming scopes still gets the tool
     const scopes = (registered.scope ?? '').split(/\s+/).filter(Boolean);
     // The consent page can only show what the client asked for, and the token can only carry
     // what consent recorded, so a missing default here means every call answers 403.
-    expect(scopes).toContain('read');
-    expect(scopes).toContain('write');
-    expect(scopes).toContain('execute');
+    expect(scopes).toContain('devices.read');
+    expect(scopes).toContain('devices.control');
+    // D30: `fs.admin` is a device grant, never a token scope.
+    expect(scopes).not.toContain('fs.admin');
   });
 });

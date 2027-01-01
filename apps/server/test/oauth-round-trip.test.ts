@@ -80,7 +80,7 @@ async function addDevice(accountId: string) {
   const [device] = await database.db.insert(devices)
     .values({ accountId, name: 'Test PC', publicKey: randomBytes(32), status: 'active' })
     .returning();
-  await database.db.insert(deviceAccounts).values({ accountId, deviceId: device!.id, scope: ['fs.write'] });
+  await database.db.insert(deviceAccounts).values({ accountId, deviceId: device!.id, scope: ['devices.control'] });
   createdDevices.push(device!.id);
   return device!.id;
 }
@@ -171,7 +171,7 @@ async function issue(toolScopes: string, address = primaryEmail) {
     method: 'POST',
     url: '/api/auth/oauth2/consent',
     headers: { cookie: cookies.header(), 'content-type': 'application/json' },
-    payload: { accept: true, device_id: selected, scope: scope.replace(' execute', ''), oauth_query: consentQuery.replace(/^\?/, '') },
+    payload: { accept: true, device_id: selected, scope, oauth_query: consentQuery.replace(/^\?/, '') },
   });
   cookies.absorb(consent.headers['set-cookie']);
   // The consent endpoint answers with JSON: the redirect it would have sent, code included.
@@ -191,7 +191,7 @@ async function issue(toolScopes: string, address = primaryEmail) {
   const grants = await app.inject({ method: 'GET', url: '/api/clients', headers: { cookie: cookies.header() } });
   expect(grants.json()).toContainEqual(expect.objectContaining({
     client_id: clientId, device_id: selected, name: 'round trip',
-    scopes: scope.replace(' execute', '').split(' '),
+    scopes: scope.split(' '),
   }));
 
   const token = await app.inject({
@@ -223,13 +223,13 @@ function list(token: string) {
 }
 
 beforeAll(async () => {
-  ({ accessToken, refreshToken, clientId } = await issue('read write execute'));
+  ({ accessToken, refreshToken, clientId } = await issue('devices.read devices.control'));
 });
 
 describe('a client walks the whole OAuth flow and gets a token', () => {
   it('R05 refuses consent when admission is pending despite a valid session and device grant', async () => {
     const { account, clientId, cookies, scope, selected, consentQuery } =
-      await beginAuthorization('read', 'waiting-' + primaryEmail);
+      await beginAuthorization('devices.read', 'waiting-' + primaryEmail);
     expect(consentQuery.length).toBeGreaterThan(1);
     await database.db.update(accounts).set({ admission: 'waiting' }).where(eq(accounts.id, account.id));
     const response = await app.inject({
@@ -275,17 +275,21 @@ describe('a client walks the whole OAuth flow and gets a token', () => {
       expect(response.statusCode, response.body).toBe(200);
       return response.json().result.tools.map((tool: { name: string }) => tool.name);
     };
+    // D30: there is no write-only grant any more. One `devices.control` grant covers writing a
+    // file and running a program, so a control token sees both; per-client consent is what
+    // narrows a connector back to reading.
     expect(await permissions()).toContain('fs_write');
-    expect(await permissions()).not.toContain('run_command');
-    await database.db.update(deviceAccounts).set({ scope: ['fs.read'] }).where(eq(deviceAccounts.deviceId, deviceId));
+    expect(await permissions()).toContain('run_command');
+    await database.db.update(deviceAccounts).set({ scope: ['devices.read'] }).where(eq(deviceAccounts.deviceId, deviceId));
     expect(await permissions()).not.toContain('fs_write');
-    await database.db.update(deviceAccounts).set({ scope: ['fs.write'] }).where(eq(deviceAccounts.deviceId, deviceId));
-    await database.db.update(authOauthConsent).set({ scopes: ['read'] })
+    expect(await permissions()).not.toContain('run_command');
+    await database.db.update(deviceAccounts).set({ scope: ['devices.control'] }).where(eq(deviceAccounts.deviceId, deviceId));
+    await database.db.update(authOauthConsent).set({ scopes: ['devices.read'] })
       .where(eq(authOauthConsent.clientId, clientId));
     expect(await permissions()).not.toContain('fs_write');
     expect(await permissions()).toContain('fs_read');
-    const other = await issue('read');
-    await database.db.update(authOauthConsent).set({ scopes: ['read', 'write'] })
+    const other = await issue('devices.read');
+    await database.db.update(authOauthConsent).set({ scopes: ['devices.read', 'devices.control'] })
       .where(eq(authOauthConsent.clientId, other.clientId));
     expect((await list(other.accessToken)).json().result.tools).not.toContainEqual(expect.objectContaining({ name: 'fs_write' }));
     await database.db.delete(authOauthConsent).where(eq(authOauthConsent.clientId, other.clientId));
@@ -301,7 +305,7 @@ describe('a client walks the whole OAuth flow and gets a token', () => {
     }
   });
   it('A02 never switches to another connected device or crosses accounts', async () => {
-    const other = await issue('read', 'other-' + primaryEmail);
+    const other = await issue('devices.read', 'other-' + primaryEmail);
     const [owner] = await database.db.select().from(devices).where(eq(devices.id, deviceId));
     const alternate = await addDevice(owner!.accountId);
     const read = (token: string, target: string) => app.inject({

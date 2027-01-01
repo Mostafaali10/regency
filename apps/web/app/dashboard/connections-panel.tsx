@@ -4,15 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import { sendWithStepUp, stepUpMessage } from "./passkey-client";
 
 /**
- * The three things a connection can be allowed to do, in the names its token carries.
+ * The two things a connection can be allowed to do, in the names its token carries (D30).
  *
  * The consent row is what every call is filtered through, so these checkboxes are the ceiling for
- * that connection, on top of the machine's own grant.
+ * that connection, on top of the machine's own grant. There is no write-only grant: control
+ * covers changing files and running programs together, as YourHand's does.
  */
 const CLIENT_SCOPES: { scope: string; label: string }[] = [
-  { scope: "read", label: "read" },
-  { scope: "write", label: "change files" },
-  { scope: "execute", label: "run programs" },
+  { scope: "devices.read", label: "read" },
+  { scope: "devices.control", label: "change files and run programs" },
 ];
 
 type Connection = {
@@ -128,16 +128,15 @@ export function ConnectionsPanel({ device }: { device?: { id: string; name: stri
                 <p>
                   {CLIENT_SCOPES.map(({ scope, label }) => {
                     const on = connection.scopes.includes(scope);
-                    // Write and execute imply read, so the server turns a cleared read back on.
+                    // Control implies read, so the server turns a cleared read straight back on.
                     const implied =
-                      scope === "read" &&
-                      (connection.scopes.includes("write") || connection.scopes.includes("execute"));
+                      scope === "devices.read" && connection.scopes.includes("devices.control");
                     return (
                       <label key={scope} title={label}>
                         <input
                           type="checkbox"
                           checked={on || implied}
-                          disabled={busy !== null || implied || !on || scope === "read" || !connection.device_id}
+                          disabled={busy !== null || implied || !on || scope === "devices.read" || !connection.device_id}
                           onChange={() => {
                             const next = connection.scopes.filter(entry =>
                               entry !== scope && CLIENT_SCOPES.some(item => item.scope === entry));
