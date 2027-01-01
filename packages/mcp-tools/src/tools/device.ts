@@ -226,9 +226,9 @@ export const WINDOWS_ADMIN_STATUS = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
   broker: true,
 } as const satisfies ToolDefinition;
 

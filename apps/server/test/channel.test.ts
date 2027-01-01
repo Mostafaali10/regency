@@ -191,6 +191,21 @@ describe('the channel refuses what it cannot honestly answer', () => {
     ws.close();
   });
 
+  it('cancels only the pending action on the matching account and device', async () => {
+    socket = await connectSilentDevice((server.address() as AddressInfo).port);
+    const ws = socket;
+    const actionId = randomUUID();
+    const received = new Promise<void>(resolve => ws.once('message', () => resolve()));
+    const call = channel.request(DEVICE_ID, { accountId, actionId, tool: 'fs_read', args: { path: 'a' }, scopes: ['devices.read'] });
+    await received;
+    expect(channel.cancelByActionId?.(DEVICE_ID, actionId, randomUUID())).toBe(false);
+    expect(channel.cancelByActionId?.(randomUUID(), actionId, accountId)).toBe(false);
+    expect(channel.cancelByActionId?.(DEVICE_ID, actionId, accountId)).toBe(true);
+    await expect(call).rejects.toMatchObject({ code: 'E_CANCELLED' });
+    expect(channel.cancelByActionId?.(DEVICE_ID, actionId, accountId)).toBe(false);
+    ws.close();
+  });
+
   it('accepts an approval_result from an older agent and ignores it', async () => {
     socket = await connectSilentDevice((server.address() as AddressInfo).port);
     const ws = socket;

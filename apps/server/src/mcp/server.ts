@@ -411,7 +411,15 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
         // D09: a mutating call names the action it performs, and names it once. A read may be
         // repeated freely; a write or a command may not run twice because a response was lost.
         const mutating = tool.class !== 'R';
-        const actionId = actionIdOf(params);
+        const guarded = name === 'computer' || name.startsWith('computer_');
+        const raw = params.arguments as Record<string, unknown> | undefined;
+        const cancel = name === 'computer_cancel' || (name === 'computer' && raw?.action === 'cancel');
+        const lookup = cancel || name === 'computer_operation_status' || (name === 'computer' && raw?.action === 'operation_status');
+        const key = guarded && typeof raw?.idempotency_key === 'string' ? raw.idempotency_key : null;
+        if (key && !lookup && params.action_id !== undefined && params.action_id !== key)
+          return json(rpcError(id, -32602, 'The call contains conflicting action IDs.'));
+        const actionId = key && !lookup ? actionIdOf({ action_id: key }) : actionIdOf(params);
+        if (cancel && (!key || key === actionId)) return json(rpcError(id, -32602, 'Cancellation needs a separate action ID.'));
         if (mutating && actionId === null) {
           return json(
             rpcError(
@@ -535,6 +543,9 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             clientId: caller.clientId,
           });
 
+          if (ack.ok && cancel && key && channel.cancelByActionId?.(caller.deviceId, key, caller.accountId)) {
+            ack.result = { state: 'needs_review' };
+          }
           let answer = accountTool && ack.ok
             ? await taskState(options.database, caller.accountId, caller.deviceId, name, args, id => channel.isConnected(id))
             : ack;

@@ -19,7 +19,8 @@ public sealed partial class ToolDispatcher
     }
 
     private static bool BridgeTarget(string name) =>
-        name is not ("windows_admin" or "call_device_tool") && !AccountTools.Contains(name);
+        name is not ("windows_admin" or "windows_admin_status" or "call_device_tool" or "computer") &&
+        !name.StartsWith("computer_", StringComparison.Ordinal) && !AccountTools.Contains(name);
 
     private Task<ToolOutcome> CallDeviceTool(JsonElement args, string action, Stopwatch timer, CancellationToken ct)
     {

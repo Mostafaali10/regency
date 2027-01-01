@@ -28,9 +28,9 @@ export const COMPUTER_OPERATION_STATUS = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const COMPUTER_OBSERVE = {
@@ -55,9 +55,9 @@ export const COMPUTER_OBSERVE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 2097152,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_CAPTURE_FAILED', 'E_WINDOW_NOT_FOUND', 'E_RANGE_TOO_LARGE'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const COMPUTER_ACT = {
@@ -83,9 +83,9 @@ export const COMPUTER_ACT = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_TARGET_GONE', 'E_FOCUS_LOST', 'E_BAD_ARGS'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const COMPUTER_SEMANTIC_ACT = {
@@ -114,9 +114,9 @@ export const COMPUTER_SEMANTIC_ACT = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_TARGET_GONE', 'E_ELEMENT_NOT_FOUND', 'E_BAD_ARGS'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const COMPUTER_EXECUTE = {
@@ -144,9 +144,9 @@ export const COMPUTER_EXECUTE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_INTERACTIVE_SESSION', 'E_TARGET_GONE', 'E_ELEMENT_NOT_FOUND', 'E_BAD_ARGS'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const COMPUTER_BROWSER_OBSERVE = {
@@ -169,9 +169,9 @@ export const COMPUTER_BROWSER_OBSERVE = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 2097152,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NOT_FOUND', 'E_ELEMENT_NOT_FOUND', 'E_TARGET_GONE', 'E_LIMIT'],
   class: 'R',
-  implemented: false,
+  implemented: true,
   cdp: true,
 } as const satisfies ToolDefinition;
 
@@ -200,9 +200,9 @@ export const COMPUTER_BROWSER_ACT = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_TARGET_GONE', 'E_BAD_ARGS', 'E_NOT_FOUND', 'E_TIMEOUT'],
   class: 'M',
-  implemented: false,
+  implemented: true,
   cdp: true,
 } as const satisfies ToolDefinition;
 
@@ -228,9 +228,9 @@ export const COMPUTER_PLAN = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.read',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_INTERNAL'],
   class: 'R',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const COMPUTER_BACKGROUND_TASK = {
@@ -258,9 +258,9 @@ export const COMPUTER_BACKGROUND_TASK = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_PATH_DENIED', 'E_NOT_FOUND', 'E_SCOPE_DENIED', 'E_TIMEOUT'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const COMPUTER_CANCEL = {
@@ -282,9 +282,9 @@ export const COMPUTER_CANCEL = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const COMPUTER_RELEASE_INPUTS = {
@@ -303,9 +303,9 @@ export const COMPUTER_RELEASE_INPUTS = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_NO_JOURNAL', 'E_ACTION_REPLAYED'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const COMPUTER = {
@@ -374,9 +374,9 @@ export const COMPUTER = {
   icons: [{ src: 'https://regencyx.me/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] }],
   scope: 'devices.control',
   maxPayloadBytes: 1048576,
-  failureModes: ['E_NOT_IMPLEMENTED'],
+  failureModes: ['E_BAD_ARGS', 'E_NO_INTERACTIVE_SESSION', 'E_TARGET_GONE', 'E_FOCUS_LOST'],
   class: 'M',
-  implemented: false,
+  implemented: true,
 } as const satisfies ToolDefinition;
 
 export const computerTools = {

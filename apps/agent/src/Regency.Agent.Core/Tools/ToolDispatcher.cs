@@ -23,7 +23,7 @@ public sealed record ToolOutcome(bool Ok, object? Result, string? ErrorCode, str
 /// </summary>
 public sealed partial class ToolDispatcher : IDisposable
 {
-    public void Dispose() => Sessions.Dispose();
+    public void Dispose() { Sessions.Dispose(); _browser.Dispose(); }
     private delegate Task<ToolOutcome> ToolHandler(JsonElement args, string actionId,
         System.Diagnostics.Stopwatch started, CancellationToken token);
     private readonly Dictionary<string, ToolHandler> _handlers;
@@ -81,7 +81,7 @@ public sealed partial class ToolDispatcher : IDisposable
             ["ping_device"] = (_, _, t, _) => Done(new { pong = true }, t),
             ["session_state"] = (_, _, t, _) => Done(SessionState(), t),
             ["computer_doctor"] = (_, _, t, _) => Done(new { session = SessionState(), os = Environment.OSVersion.VersionString,
-                background = true, native_helper = true, cdp = false }, t),
+                background = true, native_helper = true, cdp = _browser.Running }, t),
             ["office_probe"] = (a, _, t, _) => Task.FromResult(Office.OfficeProbe.Run(OptionalString(a, "application") ?? "all", t)),
             ["list_device_tools"] = (_, _, t, _) => Done(new { tools = HandledTools.Where(BridgeTarget).Order().ToArray() }, t),
             ["call_device_tool"] = CallDeviceTool,
@@ -96,6 +96,9 @@ public sealed partial class ToolDispatcher : IDisposable
         };
         foreach (var name in AccountTools)
             _handlers[name] = (_, _, t, _) => Done(new { acknowledged = true }, t);
+        _handlers["windows_admin_status"] = (_, _, t, _) => Done(new { provisioned = false, capabilities = Array.Empty<string>() }, t);
+        foreach (var name in new[] { "browser_status", "browser_start", "browser_tabs", "browser_navigate", "browser_eval", "browser_text", "browser_click", "browser_type", "browser_wait_selector", "browser_batch", "browser_screenshot", "computer_operation_status", "computer_observe", "computer_act", "computer_semantic_act", "computer_execute", "computer_browser_observe", "computer_browser_act", "computer_plan", "computer_background_task", "computer_cancel", "computer_release_inputs", "computer" })
+            _handlers[name] = (a, id, t, ct) => PhaseThree(name, a, id, t, ct);
         foreach (var name in new[] { "observe_desktop", "semantic_snapshot", "screenshot", "list_windows", "foreground_window", "ui_tree", "ui_find", "clipboard_get", "wait_window" })
             _handlers[name] = (a, _, t, ct) => DesktopCall(name, a, t, ct);
         foreach (var name in new[] { "native_call", "native_batch", "desktop_batch", "click_preview", "semantic_batch", "focus_window", "ui_invoke", "ui_set_value", "mouse", "scroll", "hotkey", "type_text", "clipboard_set", "launch_app", "ui_click", "ui_type" })
@@ -112,6 +115,9 @@ public sealed partial class ToolDispatcher : IDisposable
         CancellationToken cancellationToken)
     {
         var started = System.Diagnostics.Stopwatch.StartNew();
+
+        // ADR 0002 P7-01 leaves the remote privileged mapping empty.
+        if (tool == "windows_admin") return ToolOutcome.Failed("E_NOT_IMPLEMENTED", "No remote broker operation is provisioned.", 0);
 
         if (!_handlers.TryGetValue(tool, out var handler) || !ToolCatalogue.All[tool].Implemented)
             return ToolOutcome.Failed("E_UNKNOWN_TOOL", $"There is no tool named '{tool}'.", started.ElapsedMilliseconds);
@@ -157,13 +163,15 @@ public sealed partial class ToolDispatcher : IDisposable
 
             var outcome = await handler(args, actionId, started, cancellationToken).ConfigureAwait(false);
             if (reserved && outcome.Ok) _journal!.Commit(actionId, "completed");
+            else if (reserved && (tool.StartsWith("computer", StringComparison.Ordinal) || tool.StartsWith("browser_", StringComparison.Ordinal)))
+                _journal!.MarkUnknown(actionId);
             return outcome;
         }
         catch (OperationCanceledException)
         {
             if (reserved)
             {
-                _journal?.Fail(actionId, "cancelled");
+                _journal?.MarkUnknown(actionId);
             }
 
             throw;
@@ -172,10 +180,10 @@ public sealed partial class ToolDispatcher : IDisposable
         {
             // The message stays here. A .NET exception message carries full local paths, and the
             // protocol is not the place to send a person's directory layout to the server.
-            System.Diagnostics.Debug.WriteLine($"{tool} failed: {error}");
+            System.Diagnostics.Debug.WriteLine($"{tool} failed: {error.GetType().Name}");
             if (reserved)
             {
-                _journal?.Fail(actionId, "exception");
+                _journal?.MarkUnknown(actionId);
             }
 
             return ToolOutcome.Failed("E_INTERNAL", "The tool failed on this machine.", started.ElapsedMilliseconds);

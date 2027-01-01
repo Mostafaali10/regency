@@ -100,6 +100,7 @@ public sealed class ActionJournal
     public JournalEntry Commit(string actionId, string? detail = null) => Finish(actionId, JournalState.Done, detail);
 
     public JournalEntry Fail(string actionId, string? detail = null) => Finish(actionId, JournalState.Failed, detail);
+    public JournalEntry MarkUnknown(string actionId) => Finish(actionId, JournalState.Unknown, "outcome uncertain");
 
     public JournalEntry? Query(string actionId)
     {

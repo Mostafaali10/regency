@@ -1,4 +1,4 @@
-import { V1_TOOLS } from '@regency/mcp-tools';
+import { getTool, V1_TOOLS } from '@regency/mcp-tools';
 import { sealIp } from '../lib/ip.js';
 import { increment, setGauge } from '../lib/metrics.js';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -19,7 +19,7 @@ import type { Database } from '../db/client.js';
 import { accounts, auditEvents, devices } from '../db/schema.js';
 import { verifyDeviceSignature } from '../lib/ed25519.js';
 import type { Config } from '../lib/config.js';
-import { activeGrant, scopesFromGrant } from '../policy/device-grant.js';
+import { activeGrant, brokerGranted, scopesFromGrant } from '../policy/device-grant.js';
 import { can, type Scope } from '../policy/scopes.js';
 
 /**
@@ -87,6 +87,7 @@ export interface ChannelRequest {
 }
 
 export interface AgentChannel {
+  cancelByActionId?(deviceId: string, actionId: string, accountId: string): boolean;
   capabilities?(deviceId: string): readonly string[];
   /** Send a request to one device and wait for its response. */
   request(deviceId: string, message: ChannelRequest): Promise<Response['payload']>;
@@ -588,6 +589,17 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
   });
 
   return {
+    cancelByActionId(deviceId, actionId, accountId) {
+      for (const [id, call] of pending) {
+        if (call.deviceId !== deviceId || call.accountId !== accountId || call.actionId !== actionId) continue;
+        pending.delete(id);
+        clearTimeout(call.timer);
+        call.reject(new ProtocolError('E_CANCELLED'));
+        send(call.socket, 'cancel', { request_id: id, reason: 'cancelled' });
+        return true;
+      }
+      return false;
+    },
     capabilities(deviceId) {
       const socket = deviceSockets.get(deviceId);
       return (socket && advertised.get(socket)) ?? V1_TOOLS;
@@ -621,7 +633,7 @@ export function attachAgentChannel(server: HttpServer, deps: AgentChannelDeps): 
         const allowed = scopesFromGrant(current.grant);
         const scopes = message.scopes.filter(scope => allowed.includes(scope) &&
           (message.clientId === undefined || current.consent?.includes(scope)));
-        if (!can(scopes, message.tool)) {
+        if (!can(scopes, message.tool) || (getTool(message.tool)?.broker && !brokerGranted(current.grant))) {
           throw new ProtocolError('E_SCOPE_DENIED');
         }
 
