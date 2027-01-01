@@ -11,9 +11,10 @@ import { eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@regency/protocol';
 import { authenticator } from './authenticator.js';
+import { createJsonRpcHandler } from '../src/mcp/server.js';
 import { buildApp } from '../src/app.js';
 import { createDb } from '../src/db/client.js';
-import { accounts, deviceAccounts, devices, invitedEmails } from '../src/db/schema.js';
+import { accounts, deviceAccounts, devices, invitedEmails, mutationReceipts, toolCalls } from '../src/db/schema.js';
 import { loadConfig } from '../src/lib/config.js';
 import { resetAllRateLimiters } from '../src/lib/rate-limit.js';
 import { attachAgentChannel, type AgentChannel } from '../src/ws/channel.js';
@@ -121,6 +122,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await database.db.delete(mutationReceipts).where(eq(mutationReceipts.deviceId, deviceId));
   await database.db.delete(accounts).where(eq(accounts.emailHash, emailHash(EMAIL)));
   await app.close();
   await database.close();
@@ -191,6 +193,49 @@ function connectDevice(
 }
 
 describe('P3 dispatch: server to device and back', () => {
+  it('dispatches parsed move arguments once and closes the audit row before answering a retry', async () => {
+    const server = createServer();
+    const channel = attachAgentChannel(server, { log: app.log, database: database.db });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const endpoint = createJsonRpcHandler({ config, database: database.db, getChannel: () => channel });
+    const action = randomUUID();
+    const args = { path: 'a.txt', destination: 'b.txt' };
+    const call = () => endpoint(new Request('http://localhost/mcp', {
+      method: 'POST',
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+        params: { name: 'fs_move', arguments: args, action_id: action } }),
+    }), { accountId, deviceId, scopes: ['write'] });
+    const received: unknown[] = [];
+    try {
+      const approval = randomUUID();
+      const socket = await connectDevice((server.address() as AddressInfo).port, (tool, parsed) => {
+        received.push({ tool, parsed });
+        return { payload: { ok: true, result: { moved: true }, approval_id: approval, elapsed_ms: 1 }, delayMs: 20 };
+      });
+      expect(await (await call()).json()).toMatchObject({ error: { code: -32602, message: expect.stringContaining('fs_move') } });
+      const send = (type: string, payload: object) => socket.send(JSON.stringify({
+        type, payload, id: randomUUID(), v: PROTOCOL_VERSION, ts: new Date().toISOString(), nonce: randomBytes(16).toString('base64url'),
+      }));
+      send('hello', { host: 'test', os: 'Windows', arch: 'x64', agent_version: '2', capabilities: ['fs_move'] });
+      await expect.poll(() => channel.capabilities?.(deviceId)).toEqual(['fs_move']);
+      const list = await endpoint(new Request('http://localhost/mcp', {
+        method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+      }), { accountId, deviceId, scopes: ['write'] });
+      expect(await list.json()).toMatchObject({ result: { tools: [{ name: 'fs_move' }] } });
+      socket.once('message', raw => send('approval_result', {
+        request_id: JSON.parse(raw.toString()).id, action_id: action, decision: 'approved', approval_id: approval,
+      }));
+      expect(await (await call()).text()).toContain('moved');
+      expect(await (await call()).text()).toContain(action);
+      expect(received).toEqual([{ tool: 'fs_move', parsed: { ...args, create_parents: false } }]);
+      const calls = await database.db.select().from(toolCalls).where(eq(toolCalls.deviceId, deviceId));
+      expect(calls).toMatchObject([{ tool: 'fs_move', outcome: 'ok' }]);
+    } finally {
+      channel.close();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
+
   it('A04 rechecks the account before sending on an already authenticated socket', async () => {
     const server = createServer();
     const channel = attachAgentChannel(server, { log: app.log, database: database.db });

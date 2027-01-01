@@ -103,6 +103,12 @@ jobs:
         id: typecheck
         run: pnpm typecheck
 
+      - name: Verify agent catalogue
+        id: catalogue
+        run: |
+          pnpm --filter @regency/mcp-tools emit-agent-catalogue
+          git diff --exit-code apps/agent/src/Regency.Agent.Core/Tools/ToolCatalogue.g.cs
+
       - name: Install rclone
         id: rclone
         run: curl -fsSL https://rclone.org/install.sh | sudo bash

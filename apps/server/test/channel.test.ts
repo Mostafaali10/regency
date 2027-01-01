@@ -64,7 +64,7 @@ let socket: WebSocket | null = null;
  * A device that authenticates and then says nothing. Silence is the point: a request answered the
  * moment it arrives can never pile up, and the ceiling only exists for the ones that wait.
  */
-function connectSilentDevice(port: number): Promise<WebSocket> {
+function connectSilentDevice(port: number, version: 1 | 2 = PROTOCOL_VERSION): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/agent-ws`);
     ws.on('error', reject);
@@ -75,7 +75,7 @@ function connectSilentDevice(port: number): Promise<WebSocket> {
         const signature = sign(null, Buffer.from(message.payload.nonce as string, 'utf8'), privateKeyPem).toString('base64');
         ws.send(
           JSON.stringify({
-            v: PROTOCOL_VERSION,
+            v: version,
             id: randomUUID(),
             type: 'auth',
             ts: new Date().toISOString(),
@@ -144,7 +144,7 @@ beforeAll(async () => {
     .onConflictDoNothing();
 
   await authenticator().enrol(database.db, accountId);
-  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.read'] });
+  await database.db.insert(deviceAccounts).values({ accountId, deviceId: DEVICE_ID, scope: ['fs.read', 'fs.write'] });
 
   server = createServer();
   channel = attachAgentChannel(server, { log, database: database.db });
@@ -165,6 +165,48 @@ describe('the channel refuses what it cannot honestly answer', () => {
 
     expect(refused).toBeInstanceOf(ProtocolError);
     expect((refused as ProtocolError).code).toBe('E_DEVICE_OFFLINE');
+  });
+
+  it.each([false, true])('gates move responses, with explicit denial %s', async denied => {
+    socket = await connectSilentDevice((server.address() as AddressInfo).port);
+    const ws = socket;
+    const send = (type: string, payload: object, id: string = randomUUID()) => ws.send(JSON.stringify({
+      type, payload, id, v: PROTOCOL_VERSION, ts: new Date().toISOString(), nonce: randomBytes(16).toString('base64url'),
+    }));
+    expect(channel.capabilities?.(DEVICE_ID)).toHaveLength(7);
+    send('hello', { host: 'test', os: 'Windows', arch: 'x64', agent_version: '2', capabilities: ['fs_move'] });
+    await expect.poll(() => channel.capabilities?.(DEVICE_ID)).toEqual(['fs_move']);
+    const actionId = randomUUID();
+    ws.once('message', raw => {
+      const { id } = JSON.parse(raw.toString());
+      if (denied) send('approval_result', { request_id: id, action_id: actionId, decision: 'denied' });
+      send('response', denied
+        ? { ok: false, error: { code: 'E_APPROVAL_DENIED', message: 'Denied' }, elapsed_ms: 1 }
+        : { ok: true, result: {}, elapsed_ms: 1 }, id);
+    });
+    await expect(channel.request(DEVICE_ID, {
+      accountId, actionId, tool: 'fs_move', args: { path: 'a', destination: 'b' }, scopes: ['write'],
+    })).rejects.toMatchObject({ code: denied ? 'E_APPROVAL_DENIED' : 'E_APPROVAL_REQUIRED' });
+    ws.close();
+  });
+
+  it('keeps the seven original capabilities after a v1 reconnect with an empty hello', async () => {
+    socket = await connectSilentDevice((server.address() as AddressInfo).port, 1);
+    const ws = socket;
+    ws.send(JSON.stringify({
+      type: 'hello', id: randomUUID(), v: 1, ts: new Date().toISOString(), nonce: randomBytes(16).toString('base64url'),
+      payload: { host: 'test', os: 'Windows', arch: 'x64', agent_version: '1', capabilities: [] },
+    }));
+    ws.once('message', raw => {
+      const { id, v } = JSON.parse(raw.toString());
+      ws.send(JSON.stringify({ type: 'response', id, v, ts: new Date().toISOString(),
+        nonce: randomBytes(16).toString('base64url'), payload: { ok: true, result: { v }, elapsed_ms: 1 } }));
+    });
+    await expect(ask()).resolves.toMatchObject({ ok: true, result: { v: 1 } });
+    expect(channel.capabilities?.(DEVICE_ID)).toEqual([
+      'fs_read', 'fs_list', 'search_files', 'get_system_info', 'fs_write', 'fs_delete', 'run_command',
+    ]);
+    ws.close();
   });
 
   it('refuses the fifth open call on one device instead of queueing it', async () => {

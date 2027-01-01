@@ -5,7 +5,7 @@ import { z } from 'zod';
  * a receiver that does not know the version must reject the message rather than guess.
  * See packages/protocol/README.md ("Envelope" and "Rules").
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /**
  * Every message type on the channel. This list is the README's table, nothing more:
@@ -31,10 +31,10 @@ export type MessageType = z.infer<typeof MessageType>;
 
 /**
  * One envelope per message, one message per frame.
- *   { "v": 1, "id": "<uuid>", "type": "<message-type>", "ts": "<iso8601>", "nonce": "<base64>", "payload": { } }
+ *   { "v": 2, "id": "<uuid>", "type": "<message-type>", "ts": "<iso8601>", "nonce": "<base64>", "payload": { } }
  */
 export const EnvelopeSchema = z.object({
-  v: z.literal(PROTOCOL_VERSION),
+  v: z.literal([1, PROTOCOL_VERSION]),
   /** Message id. For a `request` this is also the request id an approval is bound to. */
   id: z.uuid(),
   type: MessageType,

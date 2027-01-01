@@ -5,7 +5,7 @@ import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest }
 import { eq } from 'drizzle-orm';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
-import { BETA_TOOLS, getTool } from '@regency/mcp-tools';
+import { ALL_TOOLS, V1_TOOLS, getTool } from '@regency/mcp-tools';
 import { receiptFor, reserveMutation, saveReceipt, type MutationClaim } from './receipts.js';
 import { activeGrant, scopesFromGrant } from '../policy/device-grant.js';
 export { scopesFromGrant } from '../policy/device-grant.js';
@@ -228,7 +228,7 @@ function decisionFor(tool: string, ok: boolean, errorCode: string | null): strin
   if (ok) {
     return 'approved';
   }
-  return errorCode === 'E_APPROVAL_REQUIRED' ? 'denied' : undefined;
+  return errorCode === 'E_APPROVAL_REQUIRED' || errorCode === 'E_APPROVAL_DENIED' ? 'denied' : undefined;
 }
 
 export async function finishToolCall(
@@ -357,12 +357,15 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
       case 'ping':
         return json(rpcResult(id, {}));
 
-      case 'tools/list':
+      case 'tools/list': {
+        const capabilities = options.getChannel()?.capabilities?.(caller.deviceId) ?? V1_TOOLS;
         return json(
           rpcResult(id, {
             // Only what this token could actually call. Listing fs_write to a read-only token
             // offers a tool that is guaranteed to fail, which reads as a broken server.
-            tools: BETA_TOOLS.filter((tool) => can(caller.scopes, tool.name)).map(
+            tools: ALL_TOOLS.filter(tool =>
+              tool.implemented && can(caller.scopes, tool.name) && capabilities.includes(tool.name)
+            ).map(
               (tool) => ({
                 name: tool.name,
                 description: tool.description,
@@ -371,6 +374,7 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
             ),
           }),
         );
+      }
 
       case 'tools/call': {
         const params = body.params ?? {};
@@ -395,9 +399,15 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           return json(rpcError(id, -32602, `This token may not call ${name}.`));
         }
 
+        const channel = options.getChannel();
+        const capabilities = channel?.capabilities?.(caller.deviceId) ?? V1_TOOLS;
+        if (!tool.implemented || !capabilities.includes(name)) {
+          return json(rpcError(id, -32602, 'This device does not advertise the ' + name + ' capability.'));
+        }
+
         // D09: a mutating call names the action it performs, and names it once. A read may be
         // repeated freely; a write or a command may not run twice because a response was lost.
-        const mutating = tool.scope !== 'read';
+        const mutating = tool.class !== 'R';
         const actionId = actionIdOf(params);
         if (mutating && actionId === null) {
           return json(
@@ -418,7 +428,6 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           return json(rpcError(id, -32602, `Arguments for ${name} are not valid: ${detail}`));
         }
 
-        const channel = options.getChannel();
         if (!channel) {
           return json(rpcError(id, -32603, 'The agent channel is not running.'));
         }
@@ -525,7 +534,8 @@ export function createJsonRpcHandler(options: McpOptions): McpRequestHandler {
           // its reason. A dropped channel is not: nothing says whether the call ran, so the receipt
           // is the only honest answer, and the claim keeps a retry from running it a second time.
           const refused =
-            code === 'E_APPROVAL_REQUIRED' || code === 'E_SCOPE_DENIED' || code === 'E_DEVICE_BUSY';
+            code === 'E_APPROVAL_REQUIRED' || code === 'E_APPROVAL_DENIED' ||
+            code === 'E_UNKNOWN_TOOL' || code === 'E_SCOPE_DENIED' || code === 'E_DEVICE_BUSY';
           const outcome = claim && !refused ? 'unknown' : 'failed';
           const saved = await finishToolCall({
             ...trail,
